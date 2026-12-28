@@ -16,6 +16,7 @@ import (
 	"github.com/qiangli/bash/interp"
 
 	"github.com/qiangli/coreutils/tool"
+	outgit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/atlas"
 	_ "github.com/qiangli/yoke/pkg/fleet/fleetkinds"
 	"github.com/qiangli/yoke/pkg/handoff"
@@ -144,18 +145,22 @@ var gitGlobalFlagsWithValue = map[string]bool{
 // re-dispatch spawns — leaves the guard conditional on a re-exec that the plain
 // and --external doors never perform.
 func gitArgvDir(cwd string, args []string) string {
-	dir, place := cwd, ""
+	dir, err := outgit.ResolvePath("", cwd, false)
+	if err != nil {
+		return ""
+	}
+	place := ""
 	// The repository named by --git-dir is the one that is written, wherever
 	// the command runs; its path counts from the last -C.
 	target := func() string {
 		if place == "" {
 			return dir
 		}
-		p := place
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(dir, p)
+		p, err := outgit.ResolvePath(dir, place, false)
+		if err != nil {
+			return ""
 		}
-		if p = filepath.Clean(p); filepath.Base(p) == ".git" {
+		if filepath.Base(p) == ".git" {
 			return filepath.Dir(p)
 		}
 		return p
@@ -172,10 +177,9 @@ func gitArgvDir(cwd string, args []string) string {
 			if i+1 >= len(args) {
 				return target() // malformed; real git fails on it too
 			}
-			if d := args[i+1]; filepath.IsAbs(d) {
-				dir = d
-			} else {
-				dir = filepath.Join(dir, d)
+			dir, err = outgit.ResolvePath(dir, args[i+1], false)
+			if err != nil {
+				return ""
 			}
 			i++
 		case gitGlobalFlagsWithValue[a]:
@@ -272,7 +276,12 @@ func coordGuard(args []string) int {
 		return 0
 	}
 	cwd, _ := os.Getwd()
-	roots := handoff.ProjectRoots(projectRootOf(gitArgvDir(cwd, args)))
+	target := gitArgvDir(cwd, args)
+	if target == "" {
+		fmt.Fprintln(os.Stderr, "bashy: refusing git write: cannot resolve repository path")
+		return coordExitRefused
+	}
+	roots := handoff.ProjectRoots(projectRootOf(target))
 	if err := coordEnforceFn(roots, "git "+strings.Join(args, " ")); err != nil {
 		var conf *coord.Conflict
 		if errors.As(err, &conf) {

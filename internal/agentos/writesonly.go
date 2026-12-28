@@ -25,6 +25,7 @@ import (
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/pathconv"
 	"github.com/qiangli/bash/syntax"
+	outgit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/policy/advice"
 )
 
@@ -117,61 +118,31 @@ func parseClaim(list, dir string) (c writeClaim, err error) {
 	return c, nil
 }
 
-// realPath resolves the links in path, also where its end does not exist yet.
-// The last name itself is followed only if last is set. A `..` leaves the
-// folder that the link before it leads to, as for the system.
+// realPath uses the same physical path rule as native git.
 func realPath(path string, last bool) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%s: not an absolute path", path)
 	}
-	vol := filepath.VolumeName(path)
-	done, rest := vol+string(filepath.Separator), splitPath(path[len(vol):])
-	for links := 0; len(rest) > 0; {
-		name := rest[0]
-		rest = rest[1:]
-		if name == ".." {
-			done = filepath.Dir(done)
-			continue
-		}
-		next := filepath.Join(done, name)
-		if len(rest) > 0 || last {
-			if target, err := os.Readlink(next); err == nil {
-				if links++; links > 64 {
-					return "", fmt.Errorf("%s: too many links", path)
-				}
-				if filepath.IsAbs(target) {
-					vol = filepath.VolumeName(target)
-					done, target = vol+string(filepath.Separator), target[len(vol):]
-				}
-				rest = append(splitPath(target), rest...)
-				continue
-			}
-		}
-		done = next
+	if last {
+		return outgit.ResolvePath("", path, true)
 	}
-	return done, nil
+	return outgit.ResolvePathEntry("", path)
 }
 
 // realPaths are the places that path can mean: after a link, `..` is another
 // folder for the system than for a command that takes the name before it away.
 func realPaths(dir, path string, last bool) ([]string, error) {
-	real, err := realPath(pathconv.ToOS(dir, pathconv.JoinAbs(dir, path)), last)
-	if err != nil || !slices.Contains(splitPath(path), "..") {
-		return []string{real}, err
+	if runtime.GOOS == "windows" {
+		path = pathconv.ToOS(dir, path)
 	}
-	raw := pathconv.ToOS(dir, path)
-	if !filepath.IsAbs(raw) {
-		raw = pathconv.ToOS(dir, dir) + string(filepath.Separator) + path
+	var real string
+	var err error
+	if last {
+		real, err = outgit.ResolvePath(dir, path, true)
+	} else {
+		real, err = outgit.ResolvePathEntry(dir, path)
 	}
-	other, err := realPath(raw, last)
-	if err != nil || other == real {
-		return []string{real}, err
-	}
-	return []string{real, other}, nil
-}
-
-func splitPath(p string) []string {
-	return slices.DeleteFunc(strings.Split(filepath.ToSlash(p), "/"), func(s string) bool { return s == "" || s == "." })
+	return []string{real}, err
 }
 
 // covers reports whether real, a resolved path, is one of the claimed places
@@ -338,7 +309,12 @@ func writesOnlyHandler() func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 				return err
 			}
 			dir, call := safeHandlerDir(ctx), args
-			native := func(p string) string { return pathconv.ToOS(dir, pathconv.JoinAbs(dir, p)) }
+			native := func(p string) string {
+				if runtime.GOOS == "windows" {
+					p = pathconv.ToOS(dir, p)
+				}
+				return inFolder(dir, p)
+			}
 			git, isGit := ownGit(dir, args)
 			r := readerFor(ctx)
 			r.limit, r.uncapped = true, true

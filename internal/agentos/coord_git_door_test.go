@@ -177,6 +177,11 @@ func TestFrontDoorGitWriteGuardHonoursClaimOff(t *testing.T) {
 func TestGitArgvDir(t *testing.T) {
 	cwd := filepath.Join(t.TempDir(), "w")
 	abs := filepath.Join(t.TempDir(), "b")
+	for _, dir := range []string{filepath.Join(cwd, "sub", "r", ".git"), filepath.Join(cwd, "a", "b"), filepath.Join(abs, ".git")} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -192,8 +197,12 @@ func TestGitArgvDir(t *testing.T) {
 		{[]string{"--git-dir", "r/.git", "--work-tree", abs, "-C", "sub", "add", "x"}, filepath.Join(cwd, "sub", "r")},
 		{[]string{"--git-dir=" + abs, "update-ref"}, abs}, // a bare repository
 	} {
-		if got := gitArgvDir(cwd, tc.args); got != tc.want {
-			t.Errorf("gitArgvDir(%q, %v) = %q, want %q", cwd, tc.args, got, tc.want)
+		want, err := filepath.EvalSymlinks(tc.want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := gitArgvDir(cwd, tc.args); got != want {
+			t.Errorf("gitArgvDir(%q, %v) = %q, want %q", cwd, tc.args, got, want)
 		}
 	}
 }

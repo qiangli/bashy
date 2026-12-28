@@ -214,6 +214,11 @@ func operandCount(args []string) (n int) {
 // gitPlaces finds the repository that dir is in: its folder, and the places of
 // its records, of which a linked worktree has two.
 func gitPlaces(dir string) (root string, records []string, ok bool) {
+	var err error
+	dir, err = outgit.ResolvePath("", dir, false)
+	if err != nil {
+		return "", nil, false
+	}
 	for {
 		dot := filepath.Join(dir, ".git")
 		if _, err := os.Stat(dot); err == nil {
@@ -240,15 +245,26 @@ func gitRecords(dot string) (records []string, ok bool) {
 			return nil, false
 		}
 		if to = strings.TrimSpace(to); !filepath.IsAbs(to) {
-			to = filepath.Join(filepath.Dir(dot), to)
+			to, err = outgit.ResolvePath(filepath.Dir(dot), to, false)
+			if err != nil {
+				return nil, false
+			}
 		}
 		dot = to
+	}
+	var err error
+	dot, err = outgit.ResolvePath("", dot, false)
+	if err != nil {
+		return nil, false
 	}
 	records = []string{dot}
 	common := dot
 	if text, err := os.ReadFile(filepath.Join(dot, "commondir")); err == nil {
 		if common = strings.TrimSpace(string(text)); !filepath.IsAbs(common) {
-			common = filepath.Join(dot, common)
+			common, err = outgit.ResolvePath(dot, common, false)
+			if err != nil {
+				return nil, false
+			}
 		}
 		records = append(records, common)
 	}
