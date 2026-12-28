@@ -24,6 +24,7 @@ meet-invite|examples/google/register.sh
 notes|examples/notes/register.sh
 ntfy|examples/comms/ntfy/register.sh
 paid-work|examples/paid-work/register.sh
+payment-options|examples/payment-options/register.sh
 paypal|examples/paypal/register.sh
 release-mirror|examples/release-mirror/register.sh
 session|examples/session/register.sh

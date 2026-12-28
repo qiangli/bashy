@@ -45,7 +45,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261228050541-420240c7acfe
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261228123258-7358605a97a0
 
 tool (
 	github.com/qiangli/bash/cmd/bash
@@ -105,11 +105,11 @@ require (
 	github.com/qiangli/bash v0.0.0-20261227234503-0672f3f70ef1
 	github.com/qiangli/bashy/yoke v0.0.0
 	github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d
-	github.com/qiangli/ycode v0.3.1-dev.0.20261228050541-420240c7acfe
+	github.com/qiangli/ycode v0.3.1-dev.0.20261228123258-7358605a97a0
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261228044427-032333e11602
+	github.com/qiangli/yoke v0.0.0-20261228121153-20bb592aa2c7
 	github.com/qiangli/yoke/external/otel v0.0.0-20261226210835-0435cbe6a378
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261228044427-032333e11602
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261228121153-20bb592aa2c7
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -624,4 +624,4 @@ replace github.com/qiangli/bashy/custom => ./custom
 
 // bashy git needs the changes in this copy (Sprint 980); a replace is not
 // passed on by the module that declares it.
-replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261228044427-032333e11602
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261228121153-20bb592aa2c7
