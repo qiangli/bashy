@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -1601,6 +1602,69 @@ func TestRecoverLegacyTodayCopiesOnlyAndReportsConflicts(t *testing.T) {
 	}
 }
 
+// makeLegacyTestDirectory tracks only directories created by this test.
+// Cleanup uses Remove, so an unexpected non-empty directory is left alone.
+func makeLegacyTestDirectory(t *testing.T, legacyRoot, old string) {
+	t.Helper()
+	if os.Getenv("BASHY_TEST_LEGACY_ROOT") != "1" {
+		t.Skip("set BASHY_TEST_LEGACY_ROOT=1 to create a private C:\\c fixture")
+	}
+	if _, err := os.Lstat(legacyRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy profile is not new: %v", err)
+	}
+	var missing []string
+	for p := old; ; p = filepath.Dir(p) {
+		info, err := os.Lstat(p)
+		if err == nil {
+			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				t.Fatalf("unsafe fixture parent %s", p)
+			}
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		missing = append(missing, p)
+		if filepath.Dir(p) == p {
+			t.Fatal("no fixture parent")
+		}
+	}
+	var created []string
+	t.Cleanup(func() {
+		for i := len(created) - 1; i >= 0; i-- {
+			if err := os.Remove(created[i]); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("remove empty fixture directory %s: %v", created[i], err)
+			}
+		}
+	})
+	for i := len(missing) - 1; i >= 0; i-- {
+		if err := os.Mkdir(missing[i], 0700); err != nil {
+			t.Fatal(err)
+		}
+		created = append(created, missing[i])
+	}
+}
+
+func writeLegacyTestFile(t *testing.T, name, data string) {
+	t.Helper()
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("remove fixture file %s: %v", name, err)
+		}
+	})
+	if _, err := f.WriteString(data); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWindowsRecoveryConflictsAppearInToday(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows drive spelling")
@@ -1608,25 +1672,14 @@ func TestWindowsRecoveryConflictsAppearInToday(t *testing.T) {
 	profile := filepath.Join(t.TempDir(), "profile with spaces")
 	volume := filepath.VolumeName(profile)
 	legacyProfile := filepath.Join(volume+`\`, strings.ToLower(volume[:1]), strings.TrimLeft(profile[len(volume):], `\/`))
-	if err := os.MkdirAll(filepath.Dir(legacyProfile), 0700); err != nil {
-		t.Fatal(err)
-	}
-	// Only remove a profile that this test created exclusively.
-	if err := os.Mkdir(legacyProfile, 0700); err != nil {
-		t.Fatalf("create legacy fixture: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(legacyProfile) })
 	old := filepath.Join(legacyProfile, ".bashy", "apps", "today")
 	current := filepath.Join(profile, ".bashy", "apps", "today")
-	for _, dir := range []string{old, current} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	oldFile, newFile := filepath.Join(old, "choice"), filepath.Join(current, "choice")
-	if err := os.WriteFile(oldFile, []byte("old folder"), 0600); err != nil {
+	makeLegacyTestDirectory(t, legacyProfile, old)
+	if err := os.MkdirAll(current, 0700); err != nil {
 		t.Fatal(err)
 	}
+	oldFile, newFile := filepath.Join(old, "choice"), filepath.Join(current, "choice")
+	writeLegacyTestFile(t, oldFile, "old folder")
 	if err := os.WriteFile(newFile, []byte("native folder"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -2183,22 +2236,12 @@ func TestWindowsRecoverySettledConflictDoesNotRunHelper(t *testing.T) {
 	profile := filepath.Join(t.TempDir(), "profile with spaces")
 	vol := filepath.VolumeName(profile)
 	legacyProfile := filepath.Join(vol+`\`, strings.ToLower(vol[:1]), strings.TrimLeft(profile[len(vol):], `\/`))
-	if err := os.MkdirAll(filepath.Dir(legacyProfile), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(legacyProfile, 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(legacyProfile) })
 	old, current := filepath.Join(legacyProfile, ".bashy", "apps", "today"), filepath.Join(profile, ".bashy", "apps", "today")
-	for _, dir := range []string{old, current} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(old, "choice"), []byte("old"), 0600); err != nil {
+	makeLegacyTestDirectory(t, legacyProfile, old)
+	if err := os.MkdirAll(current, 0700); err != nil {
 		t.Fatal(err)
 	}
+	writeLegacyTestFile(t, filepath.Join(old, "choice"), "old")
 	if err := os.WriteFile(filepath.Join(current, "choice"), []byte("new"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -2217,5 +2260,206 @@ func TestWindowsRecoverySettledConflictDoesNotRunHelper(t *testing.T) {
 	notices, err = recoverWindowsToday(profile, filepath.Join(profile, ".bashy"))
 	if err != nil || len(notices) != 0 {
 		t.Fatalf("settled: %v %v", notices, err)
+	}
+}
+
+func TestRecoveryDestinationBlockersDoNotStopOtherFiles(t *testing.T) {
+	for _, kind := range []string{"file", "link"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+			external := filepath.Join(root, "external")
+			for _, d := range []string{old, current, external, filepath.Join(old, "groups")} {
+				if err := os.MkdirAll(d, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(old, "groups", "item"), []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(old, "unrelated"), []byte("copied"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			blocker := filepath.Join(current, "groups")
+			if kind == "file" {
+				if err := os.WriteFile(blocker, []byte("block"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Symlink(external, blocker); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			ownRecoveryFixture(t, old)
+			notices, err := recoverLegacyToday(old, current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(current, "unrelated"))
+			if err != nil || string(data) != "copied" {
+				t.Fatalf("other file: %q %v", data, err)
+			}
+			if len(notices) != 1 || !strings.Contains(notices[0], blocker) || !strings.Contains(notices[0], "remove or rename") {
+				t.Fatalf("conflict notice: %v", notices)
+			}
+		})
+	}
+}
+
+func TestRecoveryMarkerLinkIsReplacedWithoutFollowing(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	for _, d := range []string{old, current} {
+		if err := os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := filepath.Join(root, "target")
+	if err := os.WriteFile(target, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(current, recoveryMarker)); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	ownRecoveryFixture(t, old)
+	if _, err := recoverLegacyTodayAt(old, root, "current"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(target)
+	if err != nil || string(data) != "keep" {
+		t.Fatalf("target: %q %v", data, err)
+	}
+	if _, valid, err := readRecoveryMark(old, current); err != nil || !valid {
+		t.Fatalf("record valid=%v err=%v", valid, err)
+	}
+}
+
+func TestRecoveryMarkerFolderReportsMove(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	for _, d := range []string{old, current, filepath.Join(current, recoveryMarker)} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notices, valid, err := readRecoveryMark(old, current)
+	if err != nil || !valid || len(notices) != 1 || !strings.Contains(notices[0], filepath.Join(current, recoveryMarker)) || !strings.Contains(notices[0], "move") {
+		t.Fatalf("folder: %v %v %v", notices, valid, err)
+	}
+}
+
+func TestRecoveryDefaultHomeWindowsCase(t *testing.T) {
+	if !isDefaultRecoveryHome("/Users/Example", "/users/example/.BASHY", true) {
+		t.Fatal("Windows home comparison must ignore case")
+	}
+	if isDefaultRecoveryHome("/Users/Example", "/users/example/.bashy", false) {
+		t.Fatal("Unix comparison must be case-sensitive")
+	}
+}
+
+func TestRecoveryHelperHasFiveMinuteDeadline(t *testing.T) {
+	if recoveryHelperTimeout != 5*time.Minute {
+		t.Fatalf("timeout %v", recoveryHelperTimeout)
+	}
+	oldTimeout, oldRun := recoveryHelperTimeout, recoveryHelperRun
+	t.Cleanup(func() { recoveryHelperTimeout, recoveryHelperRun = oldTimeout, oldRun })
+	recoveryHelperTimeout = 10 * time.Millisecond
+	recoveryHelperRun = func(ctx context.Context, _ string, _ ...string) ([]byte, error) { <-ctx.Done(); return nil, ctx.Err() }
+	if err := runRecoveryHelper("binary", "helper", "old", "base", "relative"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("timeout: %v", err)
+	}
+}
+
+func TestRecoveryUnreadableMarkerIsReplaced(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission fixture")
+	}
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	for _, d := range []string{old, current} {
+		if err := os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := filepath.Join(current, recoveryMarker)
+	if err := os.WriteFile(marker, []byte("[]"), 0000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(marker); err == nil {
+		t.Skip("process can read mode-000 file")
+	}
+	if _, valid, err := readRecoveryMark(old, current); err != nil || valid {
+		t.Fatalf("unreadable: valid=%v err=%v", valid, err)
+	}
+	if _, err := recoverLegacyTodayAt(old, root, "current"); err != nil {
+		t.Fatal(err)
+	}
+	if _, valid, err := readRecoveryMark(old, current); err != nil || !valid {
+		t.Fatalf("repaired: valid=%v err=%v", valid, err)
+	}
+}
+
+func TestRecoveryLinkedParentDoesNotHideOtherNotices(t *testing.T) {
+	root := t.TempDir()
+	old, current, external := filepath.Join(root, "old"), filepath.Join(root, "current"), filepath.Join(root, "external")
+	for _, d := range []string{old, current, external, filepath.Join(old, "groups")} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, v := range map[string]string{filepath.Join(old, "groups", "item"): "old", filepath.Join(old, "other"): "old", filepath.Join(current, "other"): "new", filepath.Join(external, "item"): "outside"} {
+		if err := os.WriteFile(p, []byte(v), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(external, filepath.Join(current, "groups")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	records := []recoveryRecord{{Old: filepath.Join("groups", "item"), Current: filepath.Join("groups", "item")}, {Old: "other", Current: "other"}}
+	data, _ := json.Marshal(records)
+	if err := os.WriteFile(filepath.Join(current, recoveryRecordName), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	notices, valid, err := readRecoveryMark(old, current)
+	if err != nil || !valid || len(notices) != 2 {
+		t.Fatalf("notices=%v valid=%v err=%v", notices, valid, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(external, "item")); err != nil || string(data) != "outside" {
+		t.Fatalf("external changed: %q %v", data, err)
+	}
+}
+
+func TestWindowsRecoveryUnreadableMarkerIsReplaced(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows ACL fixture")
+	}
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	for _, dir := range []string{old, current} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := filepath.Join(current, recoveryMarker)
+	if err := os.WriteFile(marker, []byte("[]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("icacls.exe", marker, "/deny", account.Username+":(R)").CombinedOutput(); err != nil {
+		t.Fatalf("deny fixture read: %v %s", err, out)
+	}
+	if _, err := os.ReadFile(marker); err == nil {
+		t.Fatal("ACL fixture remained readable")
+	}
+	ownRecoveryFixture(t, old)
+	if _, valid, err := readRecoveryMark(old, current); err != nil || valid {
+		t.Fatalf("unreadable: valid=%v err=%v", valid, err)
+	}
+	if _, err := recoverLegacyTodayAt(old, root, "current"); err != nil {
+		t.Fatal(err)
+	}
+	if _, valid, err := readRecoveryMark(old, current); err != nil || !valid {
+		t.Fatalf("repaired: valid=%v err=%v", valid, err)
 	}
 }

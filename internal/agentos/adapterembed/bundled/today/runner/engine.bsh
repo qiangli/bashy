@@ -1687,6 +1687,8 @@ type recoveryRecord struct {
 
 const recoveryRecordName = ".windows-path-recovery-v1.json"
 
+var errRecoveryBlocked = errors.New("recovery path is blocked")
+
 // recoveryFile checks each component without following links. It is only used
 // to read existing entries; recovery itself performs the secure copy.
 func recoveryFile(root, relative string) (string, os.FileInfo, error) {
@@ -1699,7 +1701,7 @@ func recoveryFile(root, relative string) (string, os.FileInfo, error) {
 		return root, nil, err
 	}
 	if rootInfo.Mode()&os.ModeSymlink != 0 || !rootInfo.IsDir() {
-		return root, nil, errors.New("root link is not accepted")
+		return root, nil, errRecoveryBlocked
 	}
 	components := strings.Split(relative, string(filepath.Separator))
 	for i, component := range components {
@@ -1712,7 +1714,7 @@ func recoveryFile(root, relative string) (string, os.FileInfo, error) {
 			return path, nil, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 || (i < len(components)-1 && !info.IsDir()) {
-			return path, nil, errors.New("link or non-directory parent is not accepted")
+			return path, nil, errRecoveryBlocked
 		}
 	}
 	info, err := os.Lstat(path)
@@ -1727,14 +1729,17 @@ func readRecoveryMark(old, current string) ([]string, bool, error) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, nil
+	}
+	if info.IsDir() {
+		return []string{fmt.Sprintf("Today recovery record %s is a folder; move it away and retry.", marker)}, true, nil
 	}
 	if !info.Mode().IsRegular() {
 		return nil, false, nil
 	}
 	data, err := os.ReadFile(marker)
 	if err != nil {
-		return nil, false, err
+		return nil, false, nil
 	}
 	var pairs []recoveryRecord
 	if json.Unmarshal(data, &pairs) != nil || pairs == nil {
@@ -1771,11 +1776,19 @@ func readRecoveryMark(old, current string) ([]string, bool, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
+		if errors.Is(err, errRecoveryBlocked) {
+			notices = append(notices, recoveryConflictNotice(a, b))
+			continue
+		}
 		if err != nil {
 			return nil, true, err
 		}
 		_, bi, err := recoveryFile(current, pair.Current)
 		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if errors.Is(err, errRecoveryBlocked) {
+			notices = append(notices, recoveryConflictNotice(a, b))
 			continue
 		}
 		if err != nil {
@@ -1812,18 +1825,54 @@ func readRecoveryMark(old, current string) ([]string, bool, error) {
 			} else if bi.ModTime().After(ai.ModTime()) {
 				newer = b + " is newer"
 			}
-			notices = append(notices, fmt.Sprintf("Today found both %s and %s; %s; both were left unchanged.", a, b, newer))
+			notices = append(notices, fmt.Sprintf("Today found both %s and %s; %s; both were left unchanged. Keep the copy you want and remove or rename the other.", a, b, newer))
 		} else {
-			notices = append(notices, fmt.Sprintf("Earlier Today data at %s conflicts with %s; both were left unchanged.", a, b))
+			notices = append(notices, recoveryConflictNotice(a, b))
 		}
 	}
 	return notices, true, nil
 }
 
+// A custom BASHY_HOME intentionally does not take over data from the default home.
+func isDefaultRecoveryHome(userHome, home string, windows bool) bool {
+	expected := filepath.Join(userHome, ".bashy")
+	actual := filepath.Clean(home)
+	if windows {
+		return strings.EqualFold(actual, expected)
+	}
+	return actual == expected
+}
+
+var recoveryHelperTimeout = 5 * time.Minute
+var recoveryHelperRun = func(ctx context.Context, binary string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, binary, args...).Output()
+}
+
+func runRecoveryHelper(binary, helper, legacy, base, relative string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), recoveryHelperTimeout)
+	defer cancel()
+	_, err := recoveryHelperRun(ctx, binary, "--bashsharp", helper, legacy, base, relative)
+	if ctx.Err() != nil {
+		return fmt.Errorf("Today recovery: %w", ctx.Err())
+	}
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+			return fmt.Errorf("Today recovery: %s", strings.TrimSpace(string(exit.Stderr)))
+		}
+		return fmt.Errorf("Today recovery: %w", err)
+	}
+	return nil
+}
+
+func recoveryConflictNotice(a, b string) string {
+	return fmt.Sprintf("Earlier Today data at %s conflicts with %s; both were left unchanged. Keep the copy you want and remove or rename the other.", a, b)
+}
+
 var recoveryCall = recoverWindowsToday
 
 func recoverWindowsToday(userHome, home string) ([]string, error) {
-	if runtime.GOOS != "windows" || filepath.Clean(home) != filepath.Join(userHome, ".bashy") {
+	if runtime.GOOS != "windows" || !isDefaultRecoveryHome(userHome, home, true) {
 		return nil, nil
 	}
 	vol := filepath.VolumeName(userHome)
@@ -1842,13 +1891,8 @@ func recoverWindowsToday(userHome, home string) ([]string, error) {
 		return notices, err
 	}
 	helper := filepath.Join(os.Getenv("BASHY_TODAY_TEMPLATE_DIR"), "runner", "recover.bsh")
-	_, err = exec.Command(bashyBinary(), "--bashsharp", helper, legacy, userHome, filepath.Join(".bashy", "apps", "today")).Output()
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && len(exit.Stderr) != 0 {
-			return nil, fmt.Errorf("Today recovery: %s", strings.TrimSpace(string(exit.Stderr)))
-		}
-		return nil, fmt.Errorf("Today recovery: %w", err)
+	if err := runRecoveryHelper(bashyBinary(), helper, legacy, userHome, filepath.Join(".bashy", "apps", "today")); err != nil {
+		return nil, err
 	}
 	notices, valid, err = readRecoveryMark(legacy, current)
 	if err != nil {
