@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -899,7 +900,9 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 						}
 						return []byte(`{"approvals":[]}`), nil
 					case key == "sprint agenda --json":
-						if pending && (profile == "p-owner-a" || !strings.Contains(strings.Join(texts,"\n"), "[[bashy-approval-answer]]")) { return []byte(`{"result":{"schema":"bashy-sprint-agenda-v1","needs":{"count":1,"severity":"amber","line":"Share the ladder"}}}`), nil }
+						if pending && (profile == "p-owner-a" || !strings.Contains(strings.Join(texts, "\n"), "[[bashy-approval-answer]]")) {
+							return []byte(`{"result":{"schema":"bashy-sprint-agenda-v1","needs":{"count":1,"severity":"amber","line":"Share the ladder"}}}`), nil
+						}
 						return []byte(`{"result":{"schema":"bashy-sprint-agenda-v1","needs":{"count":0,"severity":"none","line":""}}}`), nil
 					case key == "chat read --json":
 						var events []string
@@ -1522,6 +1525,119 @@ func TestWorkCounts(t *testing.T) {
 	} {
 		if got := strings.Join(workCounts(answers(tc.agents, tc.sprints)), "|"); got != tc.want {
 			t.Errorf("%s: counts = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestRecoverLegacyTodayCopiesOnlyAndReportsConflicts(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	older := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Hour)
+	write := func(base, name, value string, at time.Time) {
+		t.Helper()
+		path := filepath.Join(base, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(old, "legacy-newer", "older folder newer data", newer)
+	write(current, "legacy-newer", "existing native", older)
+	write(old, "native-newer", "existing old", older)
+	write(current, "native-newer", "newer native", newer)
+	write(old, "groups/team/seen", "only legacy", older)
+	notices, err := recoverLegacyToday(old, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		filepath.Join(current, "legacy-newer"):     "existing native",
+		filepath.Join(old, "legacy-newer"):         "older folder newer data",
+		filepath.Join(current, "native-newer"):     "newer native",
+		filepath.Join(old, "native-newer"):         "existing old",
+		filepath.Join(current, "groups/team/seen"): "only legacy",
+	} {
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != want {
+			t.Errorf("%s: %q, %v; want %q", path, data, err, want)
+		}
+	}
+	if len(notices) != 2 {
+		t.Fatalf("notices = %v", notices)
+	}
+	for _, n := range notices {
+		if !strings.Contains(n, old) || !strings.Contains(n, current) || !strings.Contains(n, "newer") {
+			t.Errorf("incomplete notice %q", n)
+		}
+	}
+	again, err := recoverLegacyToday(old, current)
+	if err != nil || !reflect.DeepEqual(again, notices) {
+		t.Fatalf("repeat notices = %v, %v", again, err)
+	}
+}
+
+func TestWindowsRecoveryConflictsAppearInToday(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows drive spelling")
+	}
+	profile := filepath.Join(t.TempDir(), "profile with spaces")
+	volume := filepath.VolumeName(profile)
+	legacyProfile := filepath.Join(volume+`\`, strings.ToLower(volume[:1]), strings.TrimLeft(profile[len(volume):], `\/`))
+	if _, err := os.Lstat(legacyProfile); !os.IsNotExist(err) {
+		t.Fatalf("legacy fixture already exists: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(legacyProfile) })
+	old := filepath.Join(legacyProfile, ".bashy", "apps", "today")
+	current := filepath.Join(profile, ".bashy", "apps", "today")
+	for _, dir := range []string{old, current} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldFile, newFile := filepath.Join(old, "choice"), filepath.Join(current, "choice")
+	if err := os.WriteFile(oldFile, []byte("old folder"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newFile, []byte("native folder"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(newFile, at, at); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("USERPROFILE", profile)
+	t.Setenv("HOME", profile)
+	t.Setenv("BASHY_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	var out bytes.Buffer
+	if err := run([]string{"--json"}, &out, fake, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	var doc document
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, section := range doc.Sections {
+		for _, item := range section.Items {
+			if strings.Contains(item.Summary, oldFile) && strings.Contains(item.Summary, newFile) && strings.Contains(item.Summary, oldFile+" is newer") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no visible recovery notice: %s", out.String())
+	}
+	for path, want := range map[string]string{oldFile: "old folder", newFile: "native folder"} {
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != want {
+			t.Errorf("%s = %q, %v", path, data, err)
 		}
 	}
 }

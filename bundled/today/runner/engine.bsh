@@ -1666,6 +1666,174 @@ func bashyBinary() string {
 	return "bashy"
 }
 
+const recoveryMarker = ".windows-path-recovery-v1.json"
+
+// recoverLegacyToday copies missing files and leaves conflicting originals in place.
+func recoverLegacyToday(old, current string) ([]string, error) {
+	info, err := os.Lstat(old)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("earlier Today folder is not a directory: %s", old)
+	}
+	marker := filepath.Join(current, recoveryMarker)
+	if data, err := os.ReadFile(marker); err == nil {
+		var notices []string
+		if err := json.Unmarshal(data, &notices); err != nil {
+			return nil, fmt.Errorf("cannot read Today recovery record %s: %w", marker, err)
+		}
+		return notices, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err := os.MkdirAll(current, 0700); err != nil {
+		return nil, err
+	}
+	if info, err := os.Lstat(current); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("Today folder is not a regular directory: %s", current)
+	}
+	notices := []string{}
+	err = filepath.WalkDir(old, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(old, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		dest := filepath.Join(current, rel)
+		src, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		dst, destErr := os.Lstat(dest)
+		if destErr != nil && !errors.Is(destErr, os.ErrNotExist) {
+			return destErr
+		}
+		if src.Mode()&os.ModeSymlink != 0 {
+			notices = append(notices, fmt.Sprintf("Earlier Today data at %s is a link; it was left unchanged and was not copied to %s.", path, dest))
+			return nil
+		}
+		if src.IsDir() {
+			if destErr == nil && (!dst.IsDir() || dst.Mode()&os.ModeSymlink != 0) {
+				notices = append(notices, fmt.Sprintf("Earlier Today data at %s conflicts with %s; both were left unchanged.", path, dest))
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(dest, 0700)
+		}
+		if !src.Mode().IsRegular() {
+			notices = append(notices, fmt.Sprintf("Earlier Today data at %s is not a regular file; it was left unchanged and was not copied to %s.", path, dest))
+			return nil
+		}
+		if destErr == nil {
+			if dst.Mode().IsRegular() {
+				equal, err := sameRecoveryFile(path, dest, src, dst)
+				if err != nil {
+					return err
+				}
+				if equal {
+					return nil
+				}
+				newer := "same modification time"
+				if src.ModTime().After(dst.ModTime()) {
+					newer = path + " is newer"
+				} else if dst.ModTime().After(src.ModTime()) {
+					newer = dest + " is newer"
+				}
+				notices = append(notices, fmt.Sprintf("Today found both %s and %s; %s; both were left unchanged.", path, dest, newer))
+			} else {
+				notices = append(notices, fmt.Sprintf("Earlier Today data at %s conflicts with %s; both were left unchanged.", path, dest))
+			}
+			return nil
+		}
+		return copyRecoveryFile(path, dest, src.ModTime())
+	})
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(notices)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeRecoveryFile(marker, bytes.NewReader(data), time.Time{}); err != nil {
+		return nil, err
+	}
+	return notices, nil
+}
+
+func sameRecoveryFile(a, b string, ai, bi os.FileInfo) (bool, error) {
+	if ai.Size() != bi.Size() {
+		return false, nil
+	}
+	sum := func(path string) ([]byte, error) {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			return nil, err
+		}
+		return h.Sum(nil), nil
+	}
+	one, err := sum(a)
+	if err != nil {
+		return false, err
+	}
+	two, err := sum(b)
+	return bytes.Equal(one, two), err
+}
+
+func copyRecoveryFile(source, dest string, modified time.Time) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	return writeRecoveryFile(dest, in, modified)
+}
+
+// Publish without replacing a file created by another process during recovery.
+func writeRecoveryFile(dest string, in io.Reader, modified time.Time) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".today-recovery-")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	_, copyErr := io.Copy(tmp, in)
+	closeErr := tmp.Close()
+	if copyErr != nil || closeErr != nil {
+		return errors.Join(copyErr, closeErr)
+	}
+	if !modified.IsZero() {
+		if err := os.Chtimes(name, modified, modified); err != nil {
+			return err
+		}
+	}
+	return os.Link(name, dest)
+}
+
+func recoverWindowsToday(userHome, home string) ([]string, error) {
+	if runtime.GOOS != "windows" || filepath.Clean(home) != filepath.Join(userHome, ".bashy") {
+		return nil, nil
+	}
+	vol := filepath.VolumeName(userHome)
+	if len(vol) != 2 || vol[1] != ':' {
+		return nil, nil
+	}
+	legacy := filepath.Join(vol+`\`, strings.ToLower(vol[:1]), strings.TrimLeft(userHome[len(vol):], `\/`), ".bashy", "apps", "today")
+	return recoverLegacyToday(legacy, filepath.Join(home, "apps", "today"))
+}
+
 // selfID resolves this machine's owner profile id, falling back to "owner".
 func selfID(calls func(...string) ([]byte, error)) string {
 	data, err := calls("profile", "show", "--json")
@@ -2199,6 +2367,8 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	if err != nil {
 		return fmt.Errorf("%w. Set BASHY_HOME to an absolute path and run bashy today", err)
 	}
+	notices, err := recoverWindowsToday(userHome, home)
+	if err != nil { return fmt.Errorf("cannot recover earlier Today data: %w", err) }
 	if mode == "install" {
 		if err := install(home, userHome, *group, *host, *baseOnly, calls); err != nil {
 			return fmt.Errorf("%w. Check the registration with bashy app list or retry bashy today install", err)
@@ -2219,6 +2389,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 				return err
 			}
 		}
+		for _, notice := range notices { fmt.Fprintln(w, notice) }
 		fmt.Fprintln(w, "Open the app with bashy app.")
 		return nil
 	}
@@ -2320,6 +2491,11 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		}
 	}
 	doc := c.compose(now, "owner", reader, *group)
+	if *group == "" && len(notices) != 0 {
+		items := make([]item, 0, len(notices))
+		for i, notice := range notices { items = append(items, item{ID: fmt.Sprintf("today-recovery-%d", i), Source: "today", Title: "Earlier Today data", Summary: notice}) }
+		doc.Sections = append([]section{{ID: "today-recovery", Title: "Needs you", Items: items}}, doc.Sections...)
+	}
 	if *group == "" {
 		doc.Stats = machineStats(reads)
 	}
