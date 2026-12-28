@@ -59,14 +59,16 @@ func TestWritesOnlyNestedGitAndMkdir(t *testing.T) {
 		if host {
 			state = append(state, run("/bin/mkdir", "-p", "new/deep/er")+
 				run("/usr/bin/git", "init", "-qb", "main", "z/y/x")+
-				run("/usr/bin/git", "worktree", "add", "-q", "wt/x/y"))
+				run("/usr/bin/git", "worktree", "add", "wt/x/y"))
 		} else {
-			script := "# Writes only: .\nset -e\nmkdir -p new/deep/er\ngit init -q -b main z/y/x\ngit worktree add -q wt/x/y\n"
+			script := "# Writes only: .\nset -e\nmkdir -p new/deep/er\ngit init -q -b main z/y/x\ngit worktree add wt/x/y\n"
 			if err := os.WriteFile(filepath.Join(root, "run.bsh"), []byte(script), 0600); err != nil {
 				t.Fatal(err)
 			}
 			state = append(state, strings.TrimSuffix(run(bin, "--bashsharp", "run.bsh"), "\nbashy: the limit held: this run could write only .\n"))
 		}
+		// Git writes progress to stderr and checkout status to stdout.
+		state[0] = strings.Join(slices.Sorted(strings.Lines(state[0])), "")
 		if info, err := os.Stat(filepath.Join(root, "new/deep/er")); err != nil || !info.IsDir() {
 			t.Fatalf("missing nested directory: %v", err)
 		}
