@@ -1228,3 +1228,63 @@ func TestGitCommitVerificationAndSigningFlags(t *testing.T) {
 		run("commit", flag, "--no-gpg-sign", "--allow-empty", "-m", "verified")
 	}
 }
+
+func TestGitUserHooksMatchGit(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/git"); err != nil {
+		t.Skip("requires /usr/bin/git")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	host := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = dir
+		if data, e := cmd.CombinedOutput(); e != nil {
+			t.Fatalf("%v: %v %s", args, e, data)
+		}
+	}
+	hooks := t.TempDir()
+	host(hooks, "config", "--global", "user.name", "A")
+	host(hooks, "config", "--global", "user.email", "a@b")
+	host(hooks, "config", "--global", "core.hooksPath", hooks)
+	for _, name := range []string{"post-checkout", "pre-push", "post-merge"} {
+		if e := os.WriteFile(filepath.Join(hooks, name), []byte("#!/bin/sh\necho ${0##*/} >> trace\n"), 0755); e != nil {
+			t.Fatal(e)
+		}
+	}
+	var want string
+	for _, native := range []bool{false, true} {
+		root := t.TempDir()
+		src, dst := filepath.Join(root, "src"), filepath.Join(root, "dst")
+		host(root, "init", "-qb", "main", src)
+		host(src, "commit", "-qm", "initial", "--allow-empty")
+		run := func(dir string, args ...string) {
+			t.Helper()
+			if !native {
+				host(dir, args...)
+				return
+			}
+			t.Chdir(dir)
+			cmd := gitCmd()
+			cmd.SetArgs(args)
+			if e := cmd.Execute(); e != nil {
+				t.Fatalf("%v: %v", args, e)
+			}
+		}
+		run(root, "clone", "-q", src, dst)
+		run(dst, "checkout", "-b", "topic")
+		run(dst, "push", "origin", "topic")
+		run(dst, "switch", "main")
+		host(src, "commit", "-qm", "advance", "--allow-empty")
+		run(dst, "pull", "origin", "main")
+		data, e := os.ReadFile(filepath.Join(dst, "trace"))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if !native {
+			want = string(data)
+		} else if string(data) != want {
+			t.Fatalf("got %q want %q", data, want)
+		}
+	}
+}

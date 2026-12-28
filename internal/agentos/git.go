@@ -318,6 +318,7 @@ func gitCloneCmd() *cobra.Command {
 				progress = nil
 			}
 			result, err := outgit.Clone(outgit.CloneOptions{
+				RunHooks:     true,
 				URL:          url,
 				Path:         path,
 				Depth:        depth,
@@ -337,6 +338,9 @@ func gitCloneCmd() *cobra.Command {
 				return &gitExitError{code: 128, msg: "fatal: " + strings.TrimPrefix(err.Error(), "fatal: ")}
 			}
 			fmt.Fprint(cmd.ErrOrStderr(), result.Warnings)
+			if result.HookExitCode != 0 {
+				return &gitExitError{code: result.HookExitCode}
+			}
 			fmt.Fprintln(cmd.OutOrStdout(), result.Message)
 			return nil
 		},
@@ -544,7 +548,7 @@ func gitCommitCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&shortStatus, "short", "s", false, "Show what would be committed in short format")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Create no commit; show what would be committed")
 	cmd.Flags().BoolVar(&noSign, "no-gpg-sign", false, "Disable commit signing")
-	cmd.Flags().BoolVarP(&noVerify, "no-verify", "n", false, "Skip pre-commit and commit-msg hooks (never run here)")
+	cmd.Flags().BoolVarP(&noVerify, "no-verify", "n", false, "Skip pre-commit and commit-msg hooks")
 	cmd.Flags().StringArrayVarP(&configPairs, "config", "c", nil, "Set config name=value for this command (user.name/user.email identity overrides)")
 	cmd.Flags().StringVar(&authorName, "author-name", "", "Override author name (otherwise read from repo/global config)")
 	cmd.Flags().StringVar(&authorEmail, "author-email", "", "Override author email")
@@ -724,7 +728,7 @@ func gitPushCmd() *cobra.Command {
 				// git push --tags: every tag (refs/tags/*), plus the
 				// branch when one is named.
 				if branch != "" {
-					if _, err := outgit.Push(outgit.PushOptions{NoVerify: noVerify, RepoPath: findGitHere().root, Remote: remoteName, Branch: branch, Force: force, Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}}); err != nil {
+					if _, err := outgit.Push(outgit.PushOptions{RunHooks: true, NoVerify: noVerify, RepoPath: findGitHere().root, Remote: remoteName, Branch: branch, Force: force, Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}}); err != nil {
 						return err
 					}
 				}
@@ -748,6 +752,7 @@ func gitPushCmd() *cobra.Command {
 				return renderGitResult(cmd, res)
 			}
 			result, err := outgit.Push(outgit.PushOptions{
+				RunHooks: true,
 				NoVerify: noVerify,
 				RepoPath: findGitHere().root,
 				Remote:   remoteName,
@@ -770,7 +775,7 @@ func gitPushCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Force push (replaces remote history)")
-	cmd.Flags().BoolVar(&noVerify, "no-verify", false, "Push although a pre-push hook exists, which bashy does not run")
+	cmd.Flags().BoolVar(&noVerify, "no-verify", false, "Skip the pre-push hook")
 	cmd.Flags().BoolVar(&tags, "tags", false, "Push all tags (refs/tags/*), plus the named branch if any")
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Suppress the result line")
 	cmd.Flags().StringVar(&username, "username", "", "Username for HTTPS basic auth")
@@ -802,6 +807,7 @@ func gitPullCmd() *cobra.Command {
 				branch = args[1]
 			}
 			result, err := outgit.Pull(outgit.PullOptions{
+				RunHooks: true,
 				RepoPath: findGitHere().root,
 				Remote:   remoteName,
 				Branch:   branch,
@@ -913,7 +919,7 @@ func gitCheckoutCmd() *cobra.Command {
 		if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 			return cmd.Help()
 		}
-		res, err := outgit.CheckoutArgs(".", args)
+		res, err := outgit.CheckoutArgs(".", args, outgit.CheckoutArgsOptions{RunHooks: true})
 		if err != nil {
 			return err
 		}
