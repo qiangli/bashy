@@ -68,22 +68,21 @@ func init() {
 // friction nobody accepts — and a rule nobody accepts is a rule nobody follows.
 func coordHandler(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 	return func(ctx context.Context, args []string) error {
-		if len(args) == 0 || !isWrite(args) {
+		argv := gitCommandArgs(args)
+		if len(argv) == 0 {
 			return next(ctx, args)
 		}
-		cwd := interp.HandlerCtx(ctx).Dir
-		if cwd == "" {
-			cwd, _ = os.Getwd()
-		}
-		// The PROJECT, not the repo: a claim keyed on one .git root would not have
-		// prevented the regression that prompted this — it spanned three repos.
-		roots := handoff.ProjectRoots(projectRootOf(cwd))
-		if err := coord.Enforce(roots, strings.Join(args, " ")); err != nil {
-			// Return WITHOUT calling next: the command does not run. Modelled on
-			// dryRunHandler, which is the working precedent for a middleware that
-			// refuses.
-			fmt.Fprintf(os.Stderr, "\nbashy: refusing `%s`\n\n%v\n", strings.Join(args, " "), err)
+		hc := interp.HandlerCtx(ctx)
+		targets, ok := gitProjects(hc.Dir, argv, func(k string) string { return hc.Env.Get(k).String() })
+		if !ok {
+			fmt.Fprintln(hc.Stderr, "bashy: refusing git write: cannot resolve repository path")
 			return interp.ExitStatus(coordExitRefused)
+		}
+		for _, target := range targets {
+			if err := coord.Enforce(handoff.ProjectRoots(target), strings.Join(args, " ")); err != nil {
+				fmt.Fprintf(os.Stderr, "\nbashy: refusing `%s`\n\n%v\n", strings.Join(args, " "), err)
+				return interp.ExitStatus(coordExitRefused)
+			}
 		}
 		return next(ctx, args)
 	}
@@ -104,9 +103,6 @@ const coordExitRefused = 9
 var writeVerbs = map[string]bool{
 	"commit": true, "push": true, "merge": true, "rebase": true,
 	"cherry-pick": true, "revert": true, "am": true,
-	"update-ref": true, "add": true, "read-tree": true, "write-tree": true,
-	"update-index": true,
-	"checkout":     true, "switch": true, "restore": true, "clean": true,
 }
 
 // isWrite decides whether an EXTERNAL argv mutates shared state.
@@ -116,15 +112,17 @@ var writeVerbs = map[string]bool{
 // argv[0] is "bashy", not "git". A naive check on argv[0] therefore misses the
 // only path an agent actually uses, and catches only `/usr/bin/git`. Unwrap the
 // wrapper first.
-func isWrite(args []string) bool {
+func isWrite(args []string) bool { return isGitWrite(gitCommandArgs(args)) }
+
+func gitCommandArgs(args []string) []string {
 	// Unwrap: `bashy git commit` / `command bashy git commit` -> `git commit`.
 	for len(args) > 1 && (baseName(args[0]) == "bashy" || baseName(args[0]) == "command") {
 		args = args[1:]
 	}
-	if baseName(args[0]) != "git" || len(args) < 2 {
-		return false
+	if len(args) < 2 || baseName(args[0]) != "git" {
+		return nil
 	}
-	return isGitWrite(args[1:])
+	return args[1:]
 }
 
 // gitGlobalFlagsWithValue are git's global options whose VALUE is a separate
@@ -148,11 +146,15 @@ var gitGlobalFlagsWithValue = map[string]bool{
 // re-dispatch spawns — leaves the guard conditional on a re-exec that the plain
 // and --external doors never perform.
 func gitArgvDir(cwd string, args []string) string {
+	return gitArgvDirEnv(cwd, args, os.Getenv)
+}
+
+func gitArgvDirEnv(cwd string, args []string, get func(string) string) string {
 	dir, err := outgit.ResolvePath("", cwd, false)
 	if err != nil {
 		return ""
 	}
-	place := os.Getenv("GIT_DIR")
+	place := get("GIT_DIR")
 	// The repository named by --git-dir is the one that is written, wherever
 	// the command runs; its path counts from the last -C.
 	target := func() string {
@@ -241,46 +243,23 @@ func isGitWrite(args []string) bool {
 			// exists to catch was the one it missed.
 			return slices.Contains(args[i:], "--hard")
 		}
-		if a == "symbolic-ref" {
-			return slices.Contains(args[i:], "-d") || slices.Contains(args[i:], "--delete") || gitOperandCount(args[i+1:]) > 1
-		}
-		if a == "branch" {
-			return gitOperandCount(args[i+1:]) > 0 && !slices.ContainsFunc(args[i+1:], func(flag string) bool {
-				return slices.Contains([]string{"--list", "--show-current", "-l", "--contains", "--merged", "--no-merged", "--points-at"}, flag)
-			})
-		}
-		if a == "tag" {
-			return gitOperandCount(args[i+1:]) > 0 && !slices.ContainsFunc(args[i+1:], func(flag string) bool {
-				return slices.Contains([]string{"--list", "-l", "--contains", "--merged", "--no-merged", "--points-at"}, flag)
-			})
-		}
-		if a == "worktree" {
-			return len(args) > i+1 && slices.Contains([]string{"add", "remove", "prune", "move", "repair"}, args[i+1])
-		}
 		return writeVerbs[a]
 	}
 	return false
-}
-
-func gitOperandCount(args []string) int {
-	n := 0
-	for _, a := range args {
-		if !strings.HasPrefix(a, "-") {
-			n++
-		}
-	}
-	return n
 }
 
 // gitClaimPaths applies the same -C hops before resolving environment and
 // command-line path selectors. The selected repository owns refs and index;
 // a separate worktree is an additional target for file-changing commands.
 func gitClaimPaths(cwd string, args []string) (repo, tree, index string) {
+	return gitClaimPathsEnv(cwd, args, os.Getenv)
+}
+func gitClaimPathsEnv(cwd string, args []string, get func(string) string) (repo, tree, index string) {
 	dir, err := outgit.ResolvePath("", cwd, false)
 	if err != nil {
 		return "", "", ""
 	}
-	tree, index = os.Getenv("GIT_WORK_TREE"), os.Getenv("GIT_INDEX_FILE")
+	tree, index = get("GIT_WORK_TREE"), get("GIT_INDEX_FILE")
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -301,7 +280,7 @@ func gitClaimPaths(cwd string, args []string) (repo, tree, index string) {
 			i = len(args)
 		}
 	}
-	repo = gitArgvDir(cwd, args)
+	repo = gitArgvDirEnv(cwd, args, get)
 	if tree != "" {
 		tree, err = outgit.ResolvePath(dir, tree, false)
 		if err != nil {
@@ -323,11 +302,6 @@ func gitClaimPaths(cwd string, args []string) (repo, tree, index string) {
 		}
 	}
 	return
-}
-
-func outsideFolder(path, root string) bool {
-	rel, err := filepath.Rel(root, path)
-	return err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func gitWriteVerb(args []string) string {
@@ -394,26 +368,14 @@ func coordEnabled() bool {
 //
 // Returns 0 to proceed, or the exit code to die with.
 func coordGuard(args []string) int {
-	if !coordEnabled() || !isGitWrite(args) {
+	if !coordEnabled() {
 		return 0
 	}
 	cwd, _ := os.Getwd()
-	target, tree, index := gitClaimPaths(cwd, args)
-	if target == "" {
+	targets, ok := gitProjects(cwd, args, os.Getenv)
+	if !ok {
 		fmt.Fprintln(os.Stderr, "bashy: refusing git write: cannot resolve repository path")
 		return coordExitRefused
-	}
-	verb := gitWriteVerb(args)
-	root := projectRootOf(target)
-	if index != "" && outsideFolder(index, root) && slices.Contains([]string{"add", "read-tree", "write-tree"}, verb) {
-		return 0
-	}
-	targets := []string{root}
-	if tree != "" && slices.Contains([]string{"checkout", "switch", "restore", "clean", "reset"}, verb) {
-		other := projectRootOf(tree)
-		if other != targets[0] {
-			targets = append(targets, other)
-		}
 	}
 	for _, target := range targets {
 		roots := handoff.ProjectRoots(target)
@@ -556,4 +518,57 @@ func claimGuardMiddleware(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 		}
 		return next(ctx, args)
 	}
+}
+
+// gitProjects returns the projects the coordinator must ask before the command runs.
+func gitProjects(cwd string, args []string, get func(string) string) ([]string, bool) {
+	verb := gitWriteVerb(args)
+	ordinary := isGitWrite(args)
+	alternate := get("GIT_INDEX_FILE") != "" && slices.Contains([]string{"add", "read-tree", "commit"}, verb)
+	if !ordinary && !alternate {
+		return nil, true
+	}
+	target, tree, index := gitClaimPathsEnv(cwd, args, get)
+	if target == "" {
+		return nil, false
+	}
+	root := projectRootOf(target)
+	var projects []string
+	if ordinary {
+		projects = append(projects, root)
+	}
+	if alternate {
+		// A private index has no project. A repository containing the index does.
+		if other := gitIndexProject(index); other != "" && other != root {
+			projects = append(projects, other)
+		}
+	}
+	if ordinary && tree != "" && verb == "reset" {
+		if other := projectRootOf(tree); !slices.Contains(projects, other) {
+			projects = append(projects, other)
+		}
+	}
+	return projects, true
+}
+
+// gitIndexProject recognizes a worktree or a bare repository containing index.
+func gitIndexProject(index string) string {
+	dir := filepath.Dir(index)
+	worktree, _, _ := gitPlaces(dir)
+	for dir != worktree {
+		head, headErr := os.Stat(filepath.Join(dir, "HEAD"))
+		objects, objectsErr := os.Stat(filepath.Join(dir, "objects"))
+		if headErr == nil && head.Mode().IsRegular() && objectsErr == nil && objects.IsDir() {
+			if filepath.Base(dir) == ".git" {
+				return filepath.Dir(dir)
+			}
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return worktree
 }

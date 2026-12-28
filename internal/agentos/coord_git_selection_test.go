@@ -1,9 +1,15 @@
 package agentos
 
 import (
+	"bytes"
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	outgit "github.com/qiangli/yoke/git"
 )
 
 func TestGitClaimSelectedPaths(t *testing.T) {
@@ -70,18 +76,18 @@ func TestGitWriteClassificationAndEverydayCalls(t *testing.T) {
 		args []string
 		want bool
 	}{
-		{[]string{"update-ref", "refs/heads/x", "HEAD"}, true},
+		{[]string{"update-ref", "refs/heads/x", "HEAD"}, false},
 		{[]string{"symbolic-ref", "HEAD"}, false},
-		{[]string{"symbolic-ref", "HEAD", "refs/heads/x"}, true},
-		{[]string{"symbolic-ref", "-d", "refs/heads/x"}, true},
-		{[]string{"add", "."}, true},
-		{[]string{"read-tree", "HEAD"}, true},
-		{[]string{"write-tree"}, true},
-		{[]string{"-C", "other", "--git-dir=.git", "add", "."}, true},
+		{[]string{"symbolic-ref", "HEAD", "refs/heads/x"}, false},
+		{[]string{"symbolic-ref", "-d", "refs/heads/x"}, false},
+		{[]string{"add", "."}, false},
+		{[]string{"read-tree", "HEAD"}, false},
+		{[]string{"write-tree"}, false},
+		{[]string{"-C", "other", "--git-dir=.git", "add", "."}, false},
 		{[]string{"reset", "--hard"}, true},
 		{[]string{"reset", "HEAD"}, false},
-		{[]string{"checkout", "x"}, true},
-		{[]string{"clean", "-fd"}, true},
+		{[]string{"checkout", "x"}, false},
+		{[]string{"clean", "-fd"}, false},
 	} {
 		if got := isGitWrite(tc.args); got != tc.want {
 			t.Errorf("%v: write=%v, want %v", tc.args, got, tc.want)
@@ -155,19 +161,26 @@ func TestGitClaimAsksForWrittenProjects(t *testing.T) {
 			}
 		}
 	}
-	check([]string{"add", "a"}, one)
+	check([]string{"add", "a"})
 	check([]string{"symbolic-ref", "HEAD"})
-	check([]string{"--git-dir=" + filepath.Join(two, ".git"), "symbolic-ref", "HEAD", "refs/heads/new"}, two)
-	check([]string{"--git-dir=" + filepath.Join(two, ".git"), "update-ref", "refs/heads/x", "HEAD"}, two)
+	check([]string{"--git-dir=" + filepath.Join(two, ".git"), "symbolic-ref", "HEAD", "refs/heads/new"})
+	check([]string{"--git-dir=" + filepath.Join(two, ".git"), "update-ref", "refs/heads/x", "HEAD"})
 	t.Setenv("GIT_DIR", filepath.Join(two, ".git"))
-	check([]string{"read-tree", "HEAD"}, two)
+	check([]string{"read-tree", "HEAD"})
 	t.Setenv("GIT_DIR", "")
 	check([]string{"--git-dir=" + filepath.Join(one, ".git"), "--work-tree=" + two, "reset", "--hard"}, one, two)
 	t.Setenv("GIT_DIR", filepath.Join(one, ".git"))
 	t.Setenv("GIT_WORK_TREE", two)
-	check([]string{"checkout", "main"}, one, two)
+	check([]string{"checkout", "main"})
 	t.Setenv("GIT_DIR", "")
 	t.Setenv("GIT_WORK_TREE", "")
+	for _, argv := range [][]string{{"branch", "new"}, {"tag", "new"}, {"switch", "main"}, {"restore", "x"}} {
+		check(argv)
+	}
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(two, ".git", "index"))
+	check([]string{"add", "a"}, two)
+	check([]string{"read-tree", "HEAD"}, two)
+	check([]string{"commit", "-m", "test"}, one, two)
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(base, "private-index"))
 	check([]string{"add", "a"})
 	check([]string{"read-tree", "HEAD"})
@@ -178,4 +191,95 @@ func TestGitClaimAsksForWrittenProjects(t *testing.T) {
 	t.Chdir(filepath.Join(one, "sub"))
 	t.Setenv("GIT_INDEX_FILE", "../../private-index")
 	check([]string{"add", "a"})
+}
+
+func TestForeignIndexProjectMatchesGit(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %s: %v: %s", args[0], err, out)
+		}
+		return string(out)
+	}
+	t.Setenv("GIT_AUTHOR_NAME", "Test")
+	t.Setenv("GIT_COMMITTER_NAME", "Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.invalid")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.invalid")
+	t.Setenv("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+
+	type state struct {
+		output, index, ref, reflog string
+	}
+	check := func(useNative, bare bool) (states []state) {
+		dir, err := os.MkdirTemp(base, "index-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		one, two := filepath.Join(dir, "one"), filepath.Join(dir, "two")
+		t.Setenv("GIT_INDEX_FILE", "")
+		run(base, "init", "-q", "-b", "main", one)
+		index := filepath.Join(two, ".git", "index")
+		if bare {
+			run(base, "init", "-q", "--bare", "-b", "main", two)
+			index = filepath.Join(two, "index")
+		} else {
+			run(base, "init", "-q", "-b", "main", two)
+		}
+		file := filepath.Join(one, "file")
+		if err := os.WriteFile(file, []byte("base"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("GIT_INDEX_FILE", filepath.Join(one, ".git", "index"))
+		run(one, "add", "file")
+		run(one, "commit", "-qm", "base")
+		ordinary, err := os.ReadFile(filepath.Join(one, ".git", "index"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("GIT_INDEX_FILE", index)
+		for _, args := range [][]string{{"read-tree", "HEAD"}, {"add", "file"}, {"commit", "-qam", "change"}} {
+			if args[0] != "read-tree" {
+				if err := os.WriteFile(file, []byte(args[0]), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			roots, ok := gitProjects(one, args, os.Getenv)
+			if !ok || !slices.Contains(roots, two) {
+				t.Fatal("missing foreign index owner", args[0])
+			}
+			var output string
+			if useNative {
+				result, err := outgit.Exec(context.Background(), one, args)
+				if err != nil || result.ExitCode != 0 || result.Stderr != "" {
+					t.Fatalf("%s: %+v, %v", args[0], result, err)
+				}
+				output = result.Stdout
+			} else {
+				output = run(one, args...)
+			}
+			states = append(states, state{output, run(one, "ls-files", "--stage"),
+				run(one, "rev-parse", "HEAD"), run(one, "reflog", "-1", "--format=%H %gs")})
+			original, err := os.ReadFile(filepath.Join(one, ".git", "index"))
+			if err != nil || !bytes.Equal(original, ordinary) {
+				t.Fatal("default index changed")
+			}
+		}
+		return states
+	}
+	for _, bare := range []bool{false, true} {
+		host, native := check(false, bare), check(true, bare)
+		for i := range host {
+			if host[i] != native[i] {
+				t.Errorf("bare=%v, step %d: host %+v; native %+v", bare, i, host[i], native[i])
+			}
+		}
+	}
 }
