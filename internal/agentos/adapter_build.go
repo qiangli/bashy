@@ -109,7 +109,7 @@ func writeAdapterRecord(dir, bin, state, output string) error {
 
 // readAdapterRecord returns no state when there is no record of this source,
 // or when it is too old to count.
-func readAdapterRecord(dir, bin string) (state, output string, age time.Duration) {
+func readAdapterRecord(dir, bin string, since time.Time) (state, output string, age time.Duration) {
 	data, _ := os.ReadFile(bin + ".build")
 	head, output, _ := strings.Cut(string(data), "\n")
 	var source, at int64
@@ -120,6 +120,10 @@ func readAdapterRecord(dir, bin string) (state, output string, age time.Duration
 	if state != adapterRefused && state != adapterNoResult && state != adapterTimedOut {
 		valid = time.Hour
 	}
+	// A later caller can have a working proxy or different Go flags.
+	if state == adapterRefused && since.After(time.Unix(0, at)) {
+		return "", "", 0
+	}
 	if age < 0 || age > valid {
 		return "", "", 0
 	}
@@ -127,11 +131,11 @@ func readAdapterRecord(dir, bin string) (state, output string, age time.Duration
 }
 
 // adapterBuildDone reports whether the wait is over, and how the build ended.
-func adapterBuildDone(dir, bin string) (bool, error) {
+func adapterBuildDone(dir, bin string, since time.Time) (bool, error) {
 	if adapterFresh(dir, bin) {
 		return true, nil
 	}
-	switch state, output, _ := readAdapterRecord(dir, bin); state {
+	switch state, output, _ := readAdapterRecord(dir, bin, since); state {
 	case adapterTimedOut:
 		return true, errAdapterTimeout
 	case adapterRefused:
@@ -144,16 +148,20 @@ func adapterBuildDone(dir, bin string) (bool, error) {
 
 func ensureAdapterBuilt(self string, env []string, dir, bin string, wait bool) error {
 	started := time.Now()
+	var since time.Time // NOWAIT accepts a recent refusal
+	if wait {
+		since = started
+	}
 	warned := false
 	var ended atomic.Bool // the builder this call started
 	for {
-		if done, err := adapterBuildDone(dir, bin); done {
+		if done, err := adapterBuildDone(dir, bin, since); done {
 			return err
 		}
 		lock, err := lockfile.TryAcquire(bin+".lock", lockfile.Holder{Name: "bashy"})
 		if err == nil { // nobody builds: not started yet, just ended, or died
-			done, result := adapterBuildDone(dir, bin)
-			state, _, age := readAdapterRecord(dir, bin)
+			done, result := adapterBuildDone(dir, bin, since)
+			state, _, age := readAdapterRecord(dir, bin, since)
 			start := !done && (state == "" || age > adapterBuildStart || ended.Load())
 			if start && state == "2" { // two builders died
 				done, result = true, errAdapterNoResult
@@ -207,7 +215,7 @@ func buildAdapter(dir, bin string) {
 	}
 	defer lock.Release()
 	defer adapterBuildSlot(filepath.Dir(filepath.Dir(bin))).Release()
-	if done, _ := adapterBuildDone(dir, bin); done {
+	if done, _ := adapterBuildDone(dir, bin, time.Time{}); done {
 		return
 	}
 	left, _ := filepath.Glob(bin + ".build-*")
@@ -220,6 +228,10 @@ func buildAdapter(dir, bin string) {
 	output, err := compileAdapter(dir, tmp)
 	if errors.Is(err, context.DeadlineExceeded) {
 		_ = writeAdapterRecord(dir, bin, adapterTimedOut, "")
+		return
+	}
+	if !source.Equal(adapterSourceTime(dir)) {
+		_ = os.Remove(bin + ".build") // queue the changed source afresh
 		return
 	}
 	if err == nil {

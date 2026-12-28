@@ -116,9 +116,9 @@ func TestAdapterBuildTakesOverFromADeadBuilder(t *testing.T) {
 	}
 }
 
-func TestAdapterBuildFailureIsNotRepeated(t *testing.T) {
+func TestAdapterBuildFailureAnswersOnlyWaitersAndPages(t *testing.T) {
 	dir, bin, log, env := buildFixture(t, "echo sample.go:1: no >&2; exit 1")
-	for _, err := range append(ensureMany(5, dir, bin, env), ensureMany(1, dir, bin, env)...) {
+	for _, err := range append(ensureMany(5, dir, bin, env), ensureAdapterBuilt(bashySelfPath(), env, dir, bin, false)) {
 		if err == nil || !strings.Contains(err.Error(), "sample.go:1: no") {
 			t.Fatalf("a failed build says: %v", err)
 		}
@@ -126,12 +126,31 @@ func TestAdapterBuildFailureIsNotRepeated(t *testing.T) {
 	if got := buildStarts(t, log); got != 1 {
 		t.Fatalf("%d builds of source that fails, want 1", got)
 	}
+	if err := ensureMany(1, dir, bin, env)[0]; err == nil || buildStarts(t, log) != 2 {
+		t.Fatalf("later call did not retry: %v", err)
+	}
 	later := time.Now().Add(time.Second) // changed source is tried at once
 	if err := os.Chtimes(filepath.Join(dir, "main.go"), later, later); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureMany(1, dir, bin, env)[0]; err == nil || buildStarts(t, log) != 2 {
+	if err := ensureAdapterBuilt(bashySelfPath(), env, dir, bin, false); !errors.Is(err, errAdapterPreparing) {
 		t.Fatalf("changed source was not tried again: %v", err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		if err := ensureAdapterBuilt(bashySelfPath(), env, dir, bin, false); !errors.Is(err, errAdapterPreparing) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := ensureAdapterBuilt(bashySelfPath(), env, dir, bin, false); err == nil || buildStarts(t, log) != 3 {
+		t.Fatalf("changed source: %v", err)
+	}
+}
+
+func TestAdapterBuildSourceChanges(t *testing.T) {
+	dir, bin, log, env := buildFixture(t, `if [ ! -f edited ]; then touch edited main.go; sleep 0.2; fi; `+buildOK)
+	if err := ensureMany(1, dir, bin, env)[0]; err != nil || buildStarts(t, log) != 2 || !adapterFresh(dir, bin) {
+		t.Fatalf("build after edit: %v", err)
 	}
 }
 
