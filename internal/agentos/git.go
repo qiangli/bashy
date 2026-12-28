@@ -1063,6 +1063,20 @@ func dispatchGit(args []string) {
 		fmt.Fprintln(os.Stderr, splitErr)
 		dispatchExit(1)
 	}
+	// Short usage never writes or takes a project lease.
+	if !external && len(rest) == 2 && rest[1] == "-h" && !strings.HasPrefix(rest[0], "-") {
+		if rest[0] == "ls-remote" {
+			fmt.Fprintln(os.Stdout, "usage: git ls-remote [--heads] [--tags] [<repository> [<refs>...]]")
+			dispatchExit(129)
+			return
+		}
+		root := gitCmd()
+		if target, _, err := root.Find(rest[:1]); err == nil && target != root {
+			_ = target.Help()
+			dispatchExit(129)
+			return
+		}
+	}
 	// The project write guard, FIRST and on BOTH doors. `git commit` is shimmed
 	// to `command bashy git commit` in every bashy session, so this in-process
 	// dispatch — not the ExecHandler ring — is the path an agent actually takes;

@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+func TestGitShortUsage(t *testing.T) {
+	dir := t.TempDir()
+	for _, verb := range []string{"grep", "log", "status", "diff", "commit", "ls-remote"} {
+		out, diag, code := runBashyEntry(t, dir, nil, "git", verb, "-h")
+		if code != 129 || !strings.Contains(out, "git "+verb) {
+			t.Errorf("%s: %d %q %q", verb, code, out, diag)
+		}
+	}
+}
+
 func TestGitEngineArguments(t *testing.T) {
 	dir := t.TempDir()
 	fixtureGit := func(args ...string) string {
@@ -40,6 +50,7 @@ func TestGitEngineArguments(t *testing.T) {
 		out  string
 		code int
 	}{
+		{"short heads", []string{"ls-remote", "-h", remote, "refs/heads/main"}, head + "\trefs/heads/main\n", 0},
 		{"heads", []string{"ls-remote", "--heads", remote, "refs/heads/main"}, head + "\trefs/heads/main\n", 0},
 		{"tags", []string{"ls-remote", "--tags", remote}, head + "\trefs/tags/v1\n", 0},
 		{"exit-code", []string{"ls-remote", "--exit-code", remote, "refs/heads/missing"}, "", 2},
