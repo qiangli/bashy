@@ -40,7 +40,10 @@ Bashy AgentOS extensions:
 
 Bash# (dhnt-lang): lines written directly above a function or a command
 	@guard(effects: "read,write")	the decorated code may do no more; the rest is refused, exit 126
-	@ensure("CHECK")	CHECK, a command or function, must succeed after it, else exit 3
+	@require(test -s in)	check before running, exit 3 on failure
+	@ensure(test -s out)	check after running, exit 3 on failure
+	@claim("path:$PWD", wait: "5m")	hold through the command and its checks, exit 9 on timeout
+	# One at a time: path:$PWD	hold for the whole Bash# script, exit 9 on timeout
 	bashy --bashsharp FILE	run it; bashy help bashsharp shows an example
 
 Bashy front-door help:

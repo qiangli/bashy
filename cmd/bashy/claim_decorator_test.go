@@ -321,3 +321,12 @@ func TestDecoratorUsesShellDirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestDecoratorSummary(t *testing.T) {
+	out, diag, code := runBashyEntry(t, t.TempDir(), nil, "--bashsharp", "--help")
+	for _, form := range []string{"@require(test ", "@ensure(test ", "@claim(", "# One at a time:"} {
+		if code != 0 || !strings.Contains(out+diag, form) {
+			t.Errorf("help status %d, missing %q", code, form)
+		}
+	}
+}

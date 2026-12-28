@@ -24,7 +24,7 @@ what the operator imposed. See `dhnt/docs/bashpp-decorators-and-advice.md`.
 ## What the script reports at the end
 
 A script file can print two lines on stderr. For example, a script with
-`# Writes only: report.txt` and `@ensure("test -s report.txt")` can end with
+`# Writes only: report.txt` and `@ensure(test -s report.txt)` can end with
 
 ```text
 bashy: checks passed (test -s report.txt); no limit refused a step
@@ -125,7 +125,7 @@ changed while it waited does not run (exit 9). Use `@claim` where only a part of
 @guard("net,write")
 @timeout("30s")
 @retry(n: 3, backoff: "1s")
-@require('test -n "$1"')
+@require(test -n "$1")
 function deploy() { ... }
 ```
 
@@ -136,7 +136,7 @@ A stack may also stand above a command, and then holds for the whole line below 
 `&&` and `||` included:
 
 ```bash
-@ensure("test -s report.txt")
+@ensure(test -s report.txt)
 sort orders.csv | uniq > new.txt && mv new.txt report.txt
 echo done
 ```
