@@ -406,7 +406,7 @@ exit: 0
 ### A-51
 An opened instance without a vendor marker keeps its claim across calls and respects other holders on Git writes. This guard grants no authorship or approval rights.
 ```console
-$ session gotest github.com/qiangli/bashy/internal/agentos TestInstanceGitGuard
+$ session gotest ./internal/agentos TestInstanceGitGuard
 PASS TestInstanceGitGuard
 ```
 exit: 0
