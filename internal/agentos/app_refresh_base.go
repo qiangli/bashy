@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/qiangli/bash/pathconv"
 	ygit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/src"
@@ -28,7 +29,8 @@ func newAppRefreshBaseCmd() *cobra.Command {
 		Short: "move a registered shaped app's base to the tree in DIR; shaped revisions are kept",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			before, after, err := refreshAppBase(args[0], source)
+			// tasks.bsh passes its mktemp path, /c/... on Windows.
+			before, after, err := refreshAppBase(args[0], pathconv.ToOS("", source))
 			if err != nil {
 				return err
 			}
