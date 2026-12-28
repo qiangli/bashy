@@ -135,14 +135,19 @@ func realPaths(dir, path string, last bool) ([]string, error) {
 	if runtime.GOOS == "windows" {
 		path = pathconv.ToOS(dir, path)
 	}
-	var real string
-	var err error
-	if last {
-		real, err = outgit.ResolvePath(dir, path, true)
-	} else {
-		real, err = outgit.ResolvePathEntry(dir, path)
+	raw := inFolder(dir, path)
+	physical, err := outgit.ResolveCreationPath(dir, raw, last)
+	if err != nil {
+		return nil, err
 	}
-	return []string{real}, err
+	clean, err := outgit.ResolveCreationPath(dir, filepath.Clean(raw), last)
+	if err != nil {
+		return nil, err
+	}
+	if clean != physical {
+		return []string{physical, clean}, nil
+	}
+	return []string{physical}, nil
 }
 
 // covers reports whether real, a resolved path, is one of the claimed places

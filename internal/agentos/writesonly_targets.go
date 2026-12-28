@@ -78,10 +78,6 @@ var chmodMode = regexp.MustCompile(`^-[rwxXst]+$`)
 // commands changes, or not ok where the arguments do not say. native gives the
 // system's spelling of a path, to look at what is there now.
 func writeTargets(args []string, native func(string) string) (targets []writeTarget, ok bool) {
-	isDir := func(p string) bool {
-		fi, err := os.Stat(native(p))
-		return err == nil && fi.IsDir()
-	}
 	add := func(follow bool, paths ...string) {
 		for _, p := range paths {
 			targets = append(targets, writeTarget{p, follow})
@@ -125,11 +121,23 @@ func writeTargets(args []string, native func(string) string) (targets []writeTar
 		add(true, files...)
 		_, all := opts["R"]
 		if _, long := opts["recursive"]; all || long {
-			return targets, ok && allInside(files, native)
+			return targets, ok && allInside(files, native) && allInside(files, func(p string) string { return filepath.Clean(native(p)) })
 		}
 		return targets, ok
 	case "mv", "cp", "ln":
-		return moveTargets(name, rest, isDir, native)
+		targets, ok = moveTargets(name, rest, native)
+		if !ok {
+			return targets, false
+		}
+		// Directory destinations add the source basename. Check both spellings
+		// before deciding whether the command writes that child or the entry itself.
+		cleanTargets, ok := moveTargets(name, rest, func(p string) string { return filepath.Clean(native(p)) })
+		for _, target := range cleanTargets {
+			if !slices.Contains(targets, target) {
+				targets = append(targets, target)
+			}
+		}
+		return targets, ok
 	case "mktemp":
 		opts, names, ok := options(rest, "dqut", "p", "directory", "quiet", "dry-run", "tmpdir=", "suffix=")
 		if !ok || len(names) > 1 || strings.Contains(opts["suffix"], "/") {
@@ -179,7 +187,11 @@ func either(opts map[string]string, short, long string) (value string, ok bool) 
 }
 
 // moveTargets reads mv, cp and ln: SOURCE DEST, or SOURCES FOLDER.
-func moveTargets(name string, rest []string, isDir func(string) bool, native func(string) string) (targets []writeTarget, ok bool) {
+func moveTargets(name string, rest []string, native func(string) string) (targets []writeTarget, ok bool) {
+	isDir := func(p string) bool {
+		fi, err := os.Stat(native(p))
+		return err == nil && fi.IsDir()
+	}
 	flags := map[string]string{"mv": "finv", "cp": "afinpPLRrvHd", "ln": "sfinvr"}[name]
 	opts, files, ok := options(rest, flags, "t", "force", "verbose", "no-clobber", "recursive", "archive", "symbolic", "target-directory=", "preserve=?", "no-dereference", "dereference")
 	into, one := either(opts, "t", "target-directory")

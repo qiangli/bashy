@@ -28,8 +28,8 @@ func TestWritesOnlyLinkedParentDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, outside := targets[0].outside([]writeClaim{claim}, logical, ""); outside {
-		t.Fatal("physical destination refused")
+	if _, outside := targets[0].outside([]writeClaim{claim}, logical, ""); !outside {
+		t.Fatal("accepted claim covering only the physical destination")
 	}
 	wrong, err := parseClaim("y", top)
 	if err != nil {
@@ -94,5 +94,84 @@ func TestWritesOnlyGitVerbsThroughLink(t *testing.T) {
 				t.Fatalf("repository records %q absent from %v", physical, targets)
 			}
 		})
+	}
+}
+
+// Inspect authorization without dispatching any of the commands.
+func TestWriteTargetRequiresBothNames(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"in/p/q/r", "in/p/o", "out/child", "o"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := filepath.Join(root, "in")
+	for link, dest := range map[string]string{"deep": "p/q/r", "away": "../out/child"} {
+		if err := os.Symlink(dest, filepath.Join(in, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, direction := range []struct {
+		label, name, other string
+	}{
+		{"physical inside", "deep/../../o/result", "o"},
+		{"clean inside", "away/../result", "out"},
+	} {
+		name := direction.name
+		for _, args := range [][]string{
+			{"cp", "source", name}, {"mv", "source", name}, {"ln", "-s", "source", name},
+			{"tee", name}, {"rm", name}, {"unlink", name}, {"rmdir", name}, {"touch", name},
+			{"truncate", "-s", "0", name}, {"chmod", "644", name}, {"mkdir", name},
+			{"sort", "-o", name}, {"sed", "-i", "s/a/b/", name}, {"mktemp", name + "XXXXXX"},
+		} {
+			t.Run(direction.label+"/"+args[0], func(t *testing.T) {
+				targets, ok := writeTargets(args, func(p string) string { return inFolder(in, p) })
+				if !ok || len(targets) == 0 {
+					t.Fatal("missing target")
+				}
+				target := targets[len(targets)-1]
+				other := filepath.Join(root, direction.other)
+				for _, only := range []string{in, other} {
+					if _, outside := target.outside([]writeClaim{{Roots: []string{only}}}, in, ""); !outside {
+						t.Fatal("accepted a claim covering a single destination")
+					}
+				}
+				if _, outside := target.outside([]writeClaim{{Roots: []string{in, other}}}, in, ""); outside {
+					t.Fatal("refused a claim covering both destinations")
+				}
+			})
+		}
+	}
+}
+
+func TestNestedWriteTargets(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	native := func(p string) string { return inFolder(root, p) }
+	for _, args := range [][]string{{"mkdir", "-p", "new/deep/er"}, {"git", "init", "z/y/x"}, {"git", "worktree", "add", "wt/x/y"}} {
+		var targets []writeTarget
+		var ok bool
+		if args[0] == "git" {
+			targets, ok = gitTargets(args[1:], native)
+		} else {
+			targets, ok = writeTargets(args, native)
+		}
+		if !ok || len(targets) == 0 {
+			t.Fatalf("missing targets for %v", args)
+		}
+		for _, target := range targets {
+			if _, outside := target.outside([]writeClaim{{Roots: []string{root}}}, root, ""); outside {
+				t.Errorf("refused %v", args)
+			}
+		}
 	}
 }
