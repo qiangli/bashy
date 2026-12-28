@@ -241,6 +241,10 @@ func report(dir string, out io.Writer) error {
 			problems = append(problems, fmt.Errorf("%s: never called bashy git", script))
 			continue
 		}
+		if len(bashy) == 0 && seenLog.refusal("0") == "" {
+			problems = append(problems, fmt.Errorf("%s: produced no TAP result and no setup refusal", script))
+			continue
+		}
 		all = append(all, judge(script, control, bashy, seenLog)...)
 	}
 

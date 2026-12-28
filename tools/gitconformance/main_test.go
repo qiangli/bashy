@@ -147,13 +147,14 @@ func TestReportRefusesAnotherGit(t *testing.T) {
 }
 
 func TestReportRefusesARunThatProvesNothing(t *testing.T) {
-	for name, c := range map[string]struct{ control, log, want string }{
-		"control stopped": {"error: unknown test option\n", "### bashy-git call\n", "did not finish"},
-		"control fails":   {"not ok 1 - setup\n1..1\n", "### bashy-git call\n", "proves nothing"},
-		"other git ran":   {"ok 1 - setup\n1..1\n", "", "never called bashy git"},
+	for name, c := range map[string]struct{ control, bashy, log, want string }{
+		"control stopped": {"error: unknown test option\n", "ok 1 - setup\n1..1\n", "### bashy-git call\n", "did not finish"},
+		"control fails":   {"not ok 1 - setup\n1..1\n", "ok 1 - setup\n1..1\n", "### bashy-git call\n", "proves nothing"},
+		"other git ran":   {"ok 1 - setup\n1..1\n", "ok 1 - setup\n1..1\n", "", "never called bashy git"},
+		"empty bashy tap": {"ok 1 - setup\n1..1\n", "", "### bashy-git call: init\n### bashy-git exit: 1\n", "produced no TAP result"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := report(writeRun(t, c.control, "ok 1 - setup\n1..1\n", c.log), &strings.Builder{})
+			err := report(writeRun(t, c.control, c.bashy, c.log), &strings.Builder{})
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q", err, c.want)
 			}
@@ -179,7 +180,7 @@ func TestRunKeepsItsOwnFilesApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"BASHY_HOME=", "XDG_CACHE_HOME=", "BASHY_OTEL_SPOOL=", "! -path './.bashy/*'", "rm -f \"$f\"\n  cp \"$WORK/trap\" \"$f\""} {
+	for _, want := range []string{"BASHY_HOME=", "XDG_CACHE_HOME=", "BASHY_OTEL_SPOOL=", "! -path './.bashy/*'", "rm -f \"$f\"\n  cp \"$WORK/trap\" \"$f\"", "without another git on PATH"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("run.sh no longer has %q", want)
 		}

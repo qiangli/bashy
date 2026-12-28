@@ -183,9 +183,11 @@ done
 for f in git-upload-pack git-receive-pack git-upload-archive git-shell; do
   cp "$WORK/trap" "$WORK/shim/$f"
 done
-for d in ${PATH//:/ }; do
-  [[ ! -e "$d/git" ]] || echo "note: $d/git exists here; only the shim is first on PATH" | tee -a "$OUT_DIR/notes.txt"
-done
+if [[ -z "$FOCUS" ]]; then
+  for d in ${PATH//:/ }; do
+    [[ ! -e "$d/git" ]] || die "refused: $d/git is on PATH; run in a container without another git on PATH"
+  done
+fi
 run_side bashy GIT_TEST_INSTALLED="$WORK/shim"
 echo "[4/4] results"
 "$REPORT_BIN" "$OUT_DIR"

@@ -1,10 +1,24 @@
 # Git Conformance Plan (Sprint #980)
 
-Status: story 1 (runner and first list) is done. The other stories are open.
+Status: story 1 (runner and baseline) is complete; safety work-loss cases are
+wired into the release gate (`test-git-safety`), and `test-git-conformance`
+provides the Linux gate-lane DAG target.
 
 ## Run it
 
-On the Linux test lane, as an ordinary user:
+Hermetic work-loss release gate (any OS, no GPL suite required):
+
+    bashy dag test-git-safety
+
+Full Git 2.56.1 conformance runner (Linux test lane only, as an ordinary user,
+with no system `git` on `PATH` and `GIT_CONFORMANCE_ARCHIVE` pointing to the
+verified `git-2.56.1.tar.gz` archive):
+
+    GIT_CONFORMANCE_ARCHIVE=/path/to/git-2.56.1.tar.gz \
+      GIT_CONFORMANCE_OUT=/tmp/git-conf-out \
+      bashy dag test-git-conformance
+
+Or invoke `tools/gitconformance/run.sh` directly inside an isolated container:
 
     go build -o /tmp/gitconformance ./tools/gitconformance
     tools/gitconformance/run.sh --suite-archive git-2.56.1.tar.gz \
@@ -13,29 +27,35 @@ On the Linux test lane, as an ordinary user:
 `NEW_DIR/results.txt` has one line per test, `NEW_DIR/summary.txt` the totals.
 `--phase safety` is the default; `everyday` and `all` run more scripts.
 
-## First list, 2026-12-26 (safety phase)
+## Baseline, v1.0.0-rc.63 (2026-12-27, Linux gate lane)
 
-98 scripts, 2,539 tests, about 4 minutes on 6 CPUs.
+Measured against `git-2.56.1.tar.gz` on the isolated Linux container lane (no
+host `git` in the container, 6 CPUs):
 
-| Result | Tests | Meaning |
-|---|---|---|
-| PASS | 340 | same result as real git |
-| REFUSED | 1525 | bashy said it does not support the option |
-| AFTER | 233 | failed only after an earlier test in the script was refused |
-| FAIL | 33 | a real difference |
-| NO-RESULT | 339 | the script stopped before this test |
-| SKIP | 69 | real git skips it here too |
+| Outcome | Safety (98 scripts / 2,539 tests) | Everyday (291 scripts / 7,585 tests) | Meaning |
+|---|---:|---:|---|
+| `PASS` | 242 | 503 | passes with `bashy git`, as with real git |
+| `PASS-REFUSED` | 135 | 209 | passes only because `bashy git` refused a negative test |
+| `SILENT` | 5 | 49 | last `bashy git` call exited 0 (or `diff` 1), then check failed |
+| `ERROR` | 18 | 108 | last `bashy git` call failed with non-refusal error |
+| `FAIL` | 6 | 46 | failed without a direct `bashy git` exit record |
+| `REFUSED` | 1,694 | 4,540 | clear refusal of an unserved option or verb |
+| `REFUSED-CHANGED` | 42 | 122 | refused, with request-file write before `XDG_CACHE_HOME`/`.bashy` exclusion |
+| `AFTER-SILENT` | 47 | 219 | as `SILENT`, after an earlier refusal in the same script |
+| `AFTER` | 234 | 996 | failed after an earlier refusal in the same script |
+| `NO-RESULT` | 47 | 467 | script stopped at an earlier refusal before reaching this test |
+| `SKIP` | 69 | 326 | skipped or failing with real git on this lane as well |
 
-None of the failures read so far loses work silently. The ones to fix first:
+Two everyday scripts were skipped wholesale because Python was omitted in the
+isolated container lane.
 
-- `checkout HEAD` and `checkout @` detach the branch;
-- `checkout HEAD -- PATH` in a subfolder is refused as "accepts 1 arg(s)";
-- `checkout -b` can start a branch from a tree, not a commit;
-- `add -A` fails when a folder became a file;
-- `reset` fails on a branch with no commits yet;
-- `reset --hard` inside `.git` succeeds; real git refuses;
-- another worktree's refs are not found;
-- "Switched to branch" and the ambiguous-name warning are missing.
+Proven silent-wrong classes identified from the `rc.63` baseline and closed by
+Sprint 980 / 961 repairs (`core.worktree`, `GIT_WORK_TREE`, `clean -fd` global
+and local ignore protection, `stash pop` conflict preservation, `stash push`
+with `index.lock`, `reset --hard` inside `.git`, `checkout HEAD`/`@` branch
+preservation, `GIT_INDEX_FILE` isolation, non-fast-forward and checked-out
+branch `fetch` refusal, repository hooks, and symlinked repository paths) are
+guarded by `scripts/test-git-safety.sh` in the `test-git-safety` release gate.
 
 ## Goal & Rule
 
@@ -61,23 +81,16 @@ and `/usr/bin/git` control on macOS (isolated temp dir):
   - `checkout -f -b NEW`: `SAFE (rc=1)` vs control `rc=0`
 - All other 9 cases match `/usr/bin/git` exit codes exactly.
 
-## Stories, Order & Estimates
-
-| Order | Story | Title | How Proven | Est. |
-|---|---|---|---|---|
-| 1 (done) | `119e62b48fac` | Runner and baseline | `tools/gitconformance/run.sh` on Linux gate lane (`git 2.56.1`, SHA-256 verified, real-git control, shim call-log proof, per-test-name output). No product changes. | 2h (runner now, 1 lane run after tag) |
-| 2 | `e750b562bfee` | Never start system `git`; one clear refusal message | Stand-in `git` first on `PATH` never executes for `ls-remote`, `log --format`, `diff --cached --name-only`, HTTPS credential fill; refusal message names option + never points to host `git`. | 1d |
-| 3 | `31da2d121df8` | One clear refusal for unserved options | Reuses `e750b562bfee` refusal message; generated refusal list + per-verb test proving refusal changes no file. | 1d |
-| 4 | `5513fabd9e25` | Commands that can delete work are green (release gate) | `reset`, `clean`, `rm`, `stash`, `checkout`, `worktree` (+ `switch`, `restore`, `merge`, `revert`) all PASS / listed REFUSED / listed N/A; plus the 11 `git-loss-check.sh` cases as a release gate. | 2–3d |
-| 5 | `5a084343092b` | Everyday commands classified, common options implemented | `add`, `commit`, `status`, `diff`, `log`, `branch`, `tag`, `clone`, `fetch`, `pull`, `push`; implement common options (incl. `checkout -f`), refuse the rest, file large items. | 2–3d |
-
 ## Hard Limits & Safeguards
 
-- **Gate lane only**: `run.sh` refuses to run git's test suite on macOS (`Darwin`).
+- **Gate lane only**: `run.sh` refuses to run git's test suite outside Linux and
+  refuses any conformance run when another `git` binary is on `PATH`.
 - **Pinned, unmodified, never vendored**: `git-2.56.1.tar.gz`,
   SHA-256 `fd0c0495427dc9ac445fdced8e36bb5eb6f233a14da5db3c6dfd8dcfa7f85761`.
   GPL-2.0; fetched to a temp dir and removed on exit.
-- **No silent fallback**: the shim logs every `bashy git` call and refusal, and
-  the run fails if any script records zero calls.
+- **No silent fallback**: the control git binaries are replaced by traps, the
+  shim logs every tested `bashy git` call after setup probes, and the reporter
+  fails any script that records zero calls, hits a trap, or produces empty TAP
+  without a setup refusal.
 - **Gate budget**: `<= 6 CPUs`, `<= 60 min`, ordinary user, no network,
   `gate-host` claim held before running, temp dir removed on exit.
