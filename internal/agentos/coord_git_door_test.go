@@ -194,3 +194,41 @@ func TestGitArgvDir(t *testing.T) {
 		}
 	}
 }
+
+func TestInstanceGitGuard(t *testing.T) {
+	for _, item := range os.Environ() {
+		key, _, _ := strings.Cut(item, "=")
+		if key != "PATH" && key != "HOME" && key != "TMPDIR" && key != "SystemRoot" {
+			t.Setenv(key, "")
+		}
+	}
+	dir := t.TempDir()
+	t.Setenv("BASHY_COORD_DIR", dir)
+	t.Chdir(gitDoorProject(t, t.TempDir()))
+	if coordEnabled() {
+		t.Fatal("plain shell guarded")
+	}
+	setInstance := func(id string) {
+		t.Setenv("BASHY_INSTANCE", id)
+		t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/"+id)
+	}
+	const first = "30de33b9-414e-4cd7-8ce1-d79da960fac2"
+	setInstance(first)
+	if !coordEnabled() || coordGuard([]string{"commit"}) != 0 {
+		t.Fatal("instance failed to take claim")
+	}
+	t.Setenv("BASHY_EPISODE", "")
+	if err := coord.Release(dir, coord.Self()); err != nil {
+		t.Fatal(err)
+	}
+	if claims, err := coord.List(dir); err != nil || len(claims) != 0 {
+		t.Fatalf("release: %v %v", claims, err)
+	}
+	if coordGuard([]string{"commit"}) != 0 {
+		t.Fatal("second claim failed")
+	}
+	setInstance("73daf419-50c7-4b26-a89b-fc9677928e31")
+	if code := coordGuard([]string{"commit"}); code != 9 {
+		t.Fatalf("other instance returned %d", code)
+	}
+}

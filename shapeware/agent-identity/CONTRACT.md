@@ -402,3 +402,19 @@ $ session gotest github.com/qiangli/yoke/pkg/team TestSeatSessionProcess
 PASS TestSeatSessionProcess
 ```
 exit: 0
+
+### A-51
+An opened instance without a vendor marker keeps its claim across calls and respects other holders on Git writes. This guard grants no authorship or approval rights.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestInstanceGitGuard
+PASS TestInstanceGitGuard
+```
+exit: 0
+
+### A-52
+Named agents in one harness may claim separate projects. Their claims still conflict on the same project.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/policy/coord TestSiblingAgentsInOneHarness
+PASS TestSiblingAgentsInOneHarness
+```
+exit: 0

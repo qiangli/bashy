@@ -20,6 +20,7 @@ import (
 	_ "github.com/qiangli/yoke/pkg/fleet/fleetkinds"
 	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/policy/coord"
+	"github.com/qiangli/yoke/pkg/principal"
 	coreskills "github.com/qiangli/yoke/pkg/skills"
 )
 
@@ -223,6 +224,9 @@ func ScriptClaimsEnabled() bool { return coordEnabled() }
 func coordEnabled() bool {
 	if claimDisabled() {
 		return false
+	}
+	if _, opened := principal.SelfInstanceUUID(); opened {
+		return true
 	}
 	_, isAgent := coreskills.DetectAgent()
 	return isAgent
