@@ -39,6 +39,11 @@ frozen release candidate before the tag.
 - Site chat template: the site answers on this computer only, under its own names,
   and takes writes and sockets from its own pages. This applies to installed
   sites at their next `site start`. `site stop` and `site status` now find it.
+- Bashy's own sprints and stories, which come with its source, are hidden from
+  the Sprint and Today pages and the sprint lists. The console setting "Bashy's
+  own sprints" shows them.
+- The Sprint and Team pages link to Today only where it is set up; otherwise
+  they say to run `bashy today install`.
 - `bashy app refresh-file` updates one shipped file of an installed app.
 - Table and the site chat template can be installed from a release, without a
   source checkout.

@@ -43,6 +43,12 @@ bashy runs outpost as a separate program and never links it.
   `bashy --bashsharp "${BASHY_HOME:-$HOME/.bashy}/src/bashy/bundled/defaults/bashy-defaults.bsh" apply`.
   After an upgrade: `bashy-defaults merge --upgrade`.
 
+## Bashy's own sprints
+
+The source kept under `$BASHY_HOME/src` includes the sprints and stories of
+bashy itself. They are hidden from the pages and lists. A person who wants to
+help build bashy opens `bashy app`, Settings, "Bashy's own sprints", Show.
+
 ## Supervisor
 
 Two built-in subcommands, no extra binary.

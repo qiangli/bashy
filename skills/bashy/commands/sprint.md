@@ -26,6 +26,12 @@ operand. Do not combine the flag and operand. Omitting selection uses the
 same last card; it never creates one implicitly.
 An empty board requires creating a sprint before selecting it.
 
+Bashy's source under `$BASHY_HOME/src` carries bashy's own sprints. The Sprint
+and Today pages, and `sprint board`, `status` and `agenda`, leave them out. To
+see them, open `bashy app`, Settings, "Bashy's own sprints", Show. Inside a
+checkout of bashy the commands always list them; `sprint board --json` is
+always complete, and `status` always lists a sprint that is running here.
+
 Repository todos use the selected sprint: `todo add "fix something" --sprint N`
 or `--sprint last`. Use `--no-sprint` for an unlinked todo. Personal todos remain
 unlinked by default. `todo edit ID --sprint 0` unlinks an existing item.
