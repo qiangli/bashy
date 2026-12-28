@@ -271,7 +271,13 @@ the install still succeeds and prints the command to run later.
 				c := exec.CommandContext(ctx, name, arg...)
 				c.Env = selfDefaultsEnv(os.Environ(), target)
 				c.Stdout, c.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
-				return c.Run()
+				err := c.Run()
+				if err != nil && ctx.Err() != nil {
+					// On Windows a child stopped by the time limit ends with
+					// "exit status 1", like any other failure.
+					return fmt.Errorf("stopped after the time limit of %s", selfDefaultsTimeout)
+				}
+				return err
 			})
 		}
 		selfInstallWakeup(cmd.Context(), target, fresh, cmd.OutOrStdout())
@@ -303,7 +309,7 @@ const selfDefaultsScript = "bundled/defaults/bashy-defaults.bsh"
 // registration: `bashy bashy-defaults` runs the embedded script without one.
 func selfInstallDefaultsOrWarn(bashy string, out io.Writer, run func(name string, arg ...string) error) {
 	if err := selfInstallDefaults(bashy, out, run); err != nil {
-		fmt.Fprintf(out, "WARNING defaults: missing. bashy is installed and works, but its default commands are not set up yet. To try again: %s\n", selfDefaultsRetry(bashy, runtime.GOOS))
+		fmt.Fprintf(out, "WARNING defaults: missing. bashy is installed and works, but its default commands and apps are not all set up yet. To try again: %s\n", selfDefaultsRetry(bashy, runtime.GOOS))
 	}
 }
 
@@ -317,8 +323,8 @@ func selfDefaultsRetry(bashy, goos string) string {
 }
 
 // selfDefaultsRegistered reports whether the default commands are set up.
-// bashy-defaults registers itself last, so its record, with its script still
-// there, means that an apply went through the whole list.
+// bashy-defaults registers itself last, and takes its record back when a part
+// failed, so the record, with its script still there, means a complete setup.
 var selfDefaultsRegistered = func() bool {
 	resetRegisteredIndex()
 	rec, ok := registeredLookup("bashy-defaults")
@@ -330,13 +336,13 @@ var selfDefaultsRegistered = func() bool {
 }
 
 // selfApplyDefaults applies the defaults command in script and checks that it
-// set them up: apply skips a command it cannot register and still exits 0.
+// set them all up: apply names what failed and still exits 0.
 func selfApplyDefaults(bashy, script string, run func(name string, arg ...string) error) error {
 	if err := run(bashy, "--bashsharp", script, "apply"); err != nil {
 		return err
 	}
 	if !selfDefaultsRegistered() {
-		return errors.New("the default commands are not registered")
+		return errors.New("the setup is not complete")
 	}
 	return nil
 }

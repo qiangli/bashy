@@ -31,7 +31,9 @@ bashy --bashsharp "$(bashy src path bashy)/bundled/defaults/bashy-defaults.bsh" 
   to the installed release), registers each
   default command from the pin with `bashy commands add`, and reports the
   default kb pages. What went well is one line with the number of commands;
-  `--verbose` lists them, and why others were left out. It also installs the personal Today and Tasks shaped apps
+  `--verbose` lists them, and why others were left out. When a registration or an
+  app setup failed, the last line names it and the setup is not recorded as
+  complete. It also installs the personal Today and Tasks shaped apps
   when their app registrations are missing. A command you registered yourself under the same name
   (pointing elsewhere) is kept; `--force` replaces it. A registration whose
   script no longer exists is repaired from the pin. Running `apply` again is
@@ -322,9 +324,15 @@ kb_pages() {
     printf '%s\n' "$n"
 }
 
+# Uses $failed and $failed_names of the caller.
+add_failed() {
+    failed=$((failed + 1)); failed_names=${failed_names:+$failed_names, }$1
+}
+
 cmd_apply() {
     upgrade=$1; force=$2
     registered=0; skipped=0; skipped_names=
+    failed=0; failed_names= # registrations and app setups that did not work
     source_from="from the source pin"
     [ -n "${BASHY_DEFAULTS_EMBEDDED_DIR:-}" ] && source_from="from the copy embedded in this bashy binary"
     src=$(src_dir) || return
@@ -402,6 +410,7 @@ cmd_apply() {
             command_dir=${BASHY_COMMANDS_DIR:-${BASHY_FLEET_DIR:-$HOME/.config/bashy}/commands}
             if ! mkdir -p -- "$command_dir" || ! cp -- "$src/bundled/today/card.html" "$command_dir/card.html"; then
                 echo "$PROG: today: cannot install its view, skipped" >&2
+                add_failed "today (registration)"
                 skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }today
                 continue
             fi
@@ -409,6 +418,7 @@ cmd_apply() {
         fi
         if ! "$(bashy_bin)" commands add "$name" "$@" >/dev/null; then
             echo "$PROG: $name: registration failed, skipped" >&2
+            add_failed "$name (registration)"
             skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }$name
             continue
         fi
@@ -417,8 +427,10 @@ cmd_apply() {
         case "$name" in
             today|tasks)
                 if ! "$(bashy_bin)" app show "$name" >/dev/null 2>&1; then
-                    "$(bashy_bin)" --bashsharp "$registry" install ||
+                    if ! "$(bashy_bin)" --bashsharp "$registry" install; then
                         echo "$PROG: $name: app setup failed; run bashy $name install" >&2
+                        add_failed "$name (app setup)"
+                    fi
                 else
                     # An app registered by an earlier release keeps the base
                     # it was imported with. Move it to the shipped tree: a
@@ -439,6 +451,7 @@ cmd_apply() {
                     echo "$PROG: replicate-media: replaced $source_from"
                 else
                     echo "$PROG: replicate-media: tool replacement failed, skipped" >&2
+                    add_failed "replicate-media (registration)"
                     skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }replicate-media
                 fi
             else
@@ -449,6 +462,7 @@ cmd_apply() {
                 [ "$verbose" != 1 ] || echo "$PROG: replicate-media: registered $source_from"
             else
                 echo "$PROG: replicate-media: tool registration failed, skipped" >&2
+                add_failed "replicate-media (registration)"
                 skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }replicate-media
             fi
         fi
@@ -459,6 +473,13 @@ cmd_apply() {
     echo "$PROG: kb defaults: $(kb_pages "$src") page(s) in $src/kb/defaults (read automatically)"
     echo "$PROG: $registered registered, $skipped skipped (missing scripts or registration failures)"
     [ -z "$skipped_names" ] || echo "$PROG: skipped commands: $skipped_names"
+    [ "$failed" -gt 0 ] || return 0
+    # The record of bashy-defaults tells the installer that the setup is complete.
+    # Without it the next install applies again. The command works without a record.
+    if [ "$(registered_path $PROG)" = "$(registry_path "$(default_path bundled/defaults/bashy-defaults.bsh)")" ]; then
+        "$(bashy_bin)" commands rm "$PROG" >/dev/null || echo "$PROG: cannot take back its own record" >&2
+    fi
+    echo "$PROG: not complete, $failed failed: $failed_names. To try again: bashy bashy-defaults apply"
 }
 
 # Pages of the host kb that shadow a default page with different content.

@@ -181,17 +181,19 @@ case "$1 $2" in
     [ -f "$FAKE_REG/$3" ] || exit 1
     printf '{"name":"%s","exec":["bashy","--bashsharp","%s"]}\n' "$3" "$(cat "$FAKE_REG/$3")"
     ;;
+  "commands rm") rm -f "$FAKE_REG/$3" ;;
   "commands add")
+    [ "$3" != "${FAKE_ADD_FAIL:-}" ] || exit 1
     name=$3; shift 3; prev=""
     for a in "$@"; do
       case "$a" in exec.2=*) printf '%s' "${a#exec.2=}" > "$FAKE_REG/$name" ;; exec.3=*) printf '%s' "${a#exec.3=}" > "$FAKE_REG/$name.role" ;; esac
     done
     ;;
   "app show") [ -f "$FAKE_REG/shaped-$3" ] || exit 1 ;;
-  "--bashsharp $src/bundled/today/today.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-today" ;;
+  "--bashsharp $src/bundled/today/today.bsh") [ -z "${FAKE_TODAY_FAIL:-}" ] && [ "$3" = install ] && : > "$FAKE_REG/shaped-today" ;;
   "--bashsharp $src/bundled/board/tasks/tasks.bsh") [ "$3" = install ] && : > "$FAKE_REG/shaped-tasks" ;;
   "tool show") [ -f "$FAKE_REG/tool-replicate-media" ] || exit 1 ;;
-  "tool add") : > "$FAKE_REG/tool-replicate-media" ;;
+  "tool add") [ -z "${FAKE_TOOL_FAIL:-}" ] || exit 1; : > "$FAKE_REG/tool-replicate-media" ;;
   *) echo "fake bashy: unexpected $*" >&2; exit 1 ;;
 esac
 `
@@ -1215,6 +1217,41 @@ func TestApplyReportsRegisteredCommandsAsOneCount(t *testing.T) {
 	}
 	if f.registered("outpost-profile") == "" {
 		t.Error("outpost-profile was not registered")
+	}
+}
+
+// A setup with a failed part says so in its last line, by name, and is not
+// recorded as complete: bashy-defaults, whose record means "all done" to the
+// installer, stays unregistered. The next apply repairs it.
+func TestApplyDoesNotRecordAPartialSetup(t *testing.T) {
+	for _, tc := range []struct{ env, want string }{
+		{"FAKE_TODAY_FAIL=1", "not complete, 1 failed: today (app setup)."},
+		{"FAKE_ADD_FAIL=media", "not complete, 1 failed: media (registration)."},
+		{"FAKE_TOOL_FAIL=1", "not complete, 1 failed: replicate-media (registration)."},
+	} {
+		f := newFixture(t)
+		f.extraEnv = []string{tc.env}
+		// The second round starts from a record of an earlier complete setup.
+		for _, round := range []string{"first", "again"} {
+			out, code := f.run("apply")
+			lines := strings.Split(strings.TrimSpace(out), "\n")
+			if last := lines[len(lines)-1]; code != 0 || !strings.Contains(last, tc.want) || !strings.Contains(last, "bashy bashy-defaults apply") {
+				t.Errorf("%s, %s: exit %d, last line %q, want %q", tc.env, round, code, last, tc.want)
+			}
+			if got := f.registered("bashy-defaults"); got != "" {
+				t.Errorf("%s, %s: a partial setup is recorded as complete (%s)", tc.env, round, got)
+			}
+			if f.registered("outpost-profile") == "" {
+				t.Errorf("%s, %s: the other commands are not registered", tc.env, round)
+			}
+			f.extraEnv = nil
+			if out, _ := f.run("apply"); strings.Contains(out, "not complete") || f.registered("bashy-defaults") == "" {
+				t.Errorf("%s, %s: the repaired setup is not recorded:\n%s", tc.env, round, out)
+			}
+			os.Remove(filepath.Join(f.reg, "shaped-today"))
+			os.Remove(filepath.Join(f.reg, "tool-replicate-media"))
+			f.extraEnv = []string{tc.env}
+		}
 	}
 }
 

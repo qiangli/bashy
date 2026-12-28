@@ -113,10 +113,11 @@ func TestSelfInstallDefaultsOfflineRegistersEmbeddedClub(t *testing.T) {
 	if err != nil || !bytes.Contains(js, []byte("today.bsh")) || !bytes.Contains(js, []byte(filepath.Join(home, "cache", "embedded-adapters"))) {
 		t.Fatalf("offline defaults: %v; show today: %v %s", out.String(), err, js)
 	}
-	// What the install itself asks afterwards.
+	// What the install itself asks afterwards. Offline, the Today app may lack its Go
+	// toolchain: then the setup is not complete, and the output says so.
 	resetRegisteredIndex()
-	if !selfDefaultsRegistered() {
-		t.Error("the applied defaults do not count as registered")
+	if partial := strings.Contains(out.String(), "not complete, "); selfDefaultsRegistered() == partial {
+		t.Errorf("partial=%v, but the record says the opposite:\n%s", partial, out.String())
 	}
 	guide := exec.Command(bin, "today", "--help")
 	guide.Env = selfDefaultsEnv(os.Environ(), bin)
