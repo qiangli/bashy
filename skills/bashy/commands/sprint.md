@@ -1,6 +1,6 @@
 ---
 name: sprint
-description: Start or direct a Bashy sprint while requiring an explicit canonical project manager and managed delivery. Use when the user invokes /sprint or asks an agent to create, start, or direct a sprint.
+description: Create and track unassigned Bashy sprints, start managed delivery, or direct an active sprint. Use for /sprint and sprint requests.
 ---
 
 # Sprint
@@ -56,20 +56,30 @@ have to say more.
 box ("in two hours"). What it leaves out, you decide and record on the
 thread. You never deliver the stories yourself in the supervisor's seat.
 
-## Resolve the manager
+## Backlog and manager selection
 
+- Creating a sprint, documenting its scope and filing backlog stories need no
+  manager. Leave the seat open unless requested. Do not prompt for a roster
+  choice or turn a preference into an appointment.
+- The A/O/C team can change. Hosts and owners may have different agents,
+  models and permissions. Record capability needs on the portable card.
+  Resolve staffing against the executing owner's current authorized roster
+  on the target host when starting managed delivery.
 - Never choose a default manager or guess an identity.
-- If the user gave an exact manager, verify it with `bashy agent list`.
-- If the manager is missing or ambiguous, inspect `bashy agent list`, present
-  the relevant canonical names, and ask the user to choose before mutating the
-  sprint.
+- For a start requiring a named manager, verify any requested name with
+  `bashy agent list`. If the authorized assignment is still ambiguous,
+  ask the user to choose before mutating ownership. Preserve an active owner.
 
-## Start a new sprint
+## Create a backlog sprint
 
 Create the card with `bashy sprint add "Title"` (or add `--json` for structured
 output). Bashy allocates and returns the next available number; do not supply
 a number or a `next` selector. Use that returned ID for the plan and lifecycle
 commands below. Sprint 9999 is historical and has no special maintenance role.
+
+Stop here after filing the requested tracking records unless delivery was requested.
+
+## Start managed delivery
 
 Before taking or starting the seat, inspect the affected code, read every linked
 story, and write or update the master execution plan. Record both orientation
