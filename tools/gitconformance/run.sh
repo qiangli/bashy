@@ -146,19 +146,48 @@ if test "\$1" = init && test -n "\$GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME"; then
 	esac
 fi
 err=\$(mktemp '$WORK/err.XXXXXXXX') || exit 125
-stamp=\$(mktemp '$WORK/stamp.XXXXXXXX') || exit 125
+before=\$(mktemp '$WORK/before.XXXXXXXX') || exit 125
+after=\$(mktemp '$WORK/after.XXXXXXXX') || exit 125
+inbuf=
+case " \$* " in
+*' --index-info '* | *' diff-pairs '*)
+	if ! test -t 0; then
+		inbuf=\$(mktemp '$WORK/in.XXXXXXXX') || exit 125
+		cat >"\$inbuf"
+		exec <"\$inbuf"
+	fi
+	;;
+esac
+out1=\$(readlink -f /proc/self/fd/1 2>/dev/null || true)
+out2=\$(readlink -f /proc/self/fd/2 2>/dev/null || true)
+tab=\$(printf '\t')
+snap_tree() {
+	find . -type f ! -path './.bashy/*' -printf '%p\t%i\t%s\t%T@\t%C@\n' 2>/dev/null | LC_ALL=C sort
+}
+snap_tree >"\$before"
 BASHY_HOME='$WORK/bashy-home' XDG_CACHE_HOME='$WORK/bashy-home/cache' BASHY_OTEL_SPOOL='$WORK/bashy-home/spans.jsonl' BASHY_HINTS=off '$BASHY_BIN' git "\$@" 2>"\$err"
 rc=\$?
 if test \$rc -ne 0; then
 	why=\$(grep -m1 -E "not served by|not applied by bashy|nothing ran|not supported by|needs host Git" "\$err") && {
 		printf '### bashy-git refused: %s\n' "\$why" >>"\$log"
-		changed=\$(find . -type f ! -path './.bashy/*' -newer "\$stamp" 2>/dev/null | head -1)
+		snap_tree >"\$after"
+		changed=
+		while IFS="\$tab" read -r p _rest; do
+			test -n "\$p" || continue
+			rp=\$(readlink -f "\$p" 2>/dev/null || printf '%s' "\$p")
+			test "\$rp" = "\$out1" && continue
+			test "\$rp" = "\$out2" && continue
+			changed=\$p
+			break
+		done <<EOF_DIFF
+\$(comm -3 "\$before" "\$after" | sed 's/^	//')
+EOF_DIFF
 		test -z "\$changed" || printf '### bashy-git refused but changed: %s\n' "\$changed" >>"\$log"
 	}
 fi
 printf '### bashy-git exit: %s\n' "\$rc" >>"\$log"
 cat "\$err" >&2
-rm -f "\$err" "\$stamp"
+rm -f "\$err" "\$before" "\$after" \${inbuf:+"\$inbuf"}
 exit \$rc
 SHIM
 chmod 0755 "$WORK/shim/git"
@@ -203,6 +232,9 @@ for f in "$SRC"/git "$SRC"/git-*; do
   cp "$f" "$WORK/real/"
   [[ -x "$f" ]] || continue
   traps+=("$f")
+done
+for f in "$SRC"/git-sh-i18n*; do
+  [[ -f "$f" && ! -x "$f" ]] && cp "$f" "$WORK/no-exec-path/"
 done
 # These are hard links to one file: remove each, never write into it.
 for f in "${traps[@]}"; do
