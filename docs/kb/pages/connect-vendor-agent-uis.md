@@ -27,7 +27,7 @@ This page is for any agent (CLI, IDE, chat UI or always-on assistant) whose pers
 
 | Door | When | Endpoint |
 |---|---|---|
-| **Remote gateway (cloudbox)** | Hosted UIs (ChatGPT, Claude, Gemini, Meta AI), always-on assistants, or any agent not running on the person's own machine | `https://ai.dhnt.io/mcp`: Streamable HTTP, OAuth 2.1 with PKCE, dynamic client registration (DCR); Client ID Metadata Documents (CIMD) later |
+| **Remote gateway (cloudbox)** | Hosted UIs (ChatGPT, Claude, Gemini, Meta AI), always-on assistants, or any agent not running on the person's own machine | `https://ai.dhnt.io/mcp`: Streamable HTTP, OAuth 2.1 with PKCE, Dynamic Client Registration (DCR): choose it when the client asks, and leave client ID and secret empty. An authorization error ("Unknown client")? Check this first |
 | **Local bashy** | A CLI or IDE agent on a machine where bashy is installed | `bashy mcp serve` over stdio. Register the **absolute path** of the bashy binary, because a new session's PATH may not include it |
 | **Shapeware site** | A site built on bashy's shapeware template | That site's own `/mcp` (owner-set), announced in its "For agents" block |
 

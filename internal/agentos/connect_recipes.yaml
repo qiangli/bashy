@@ -36,7 +36,7 @@ chatgpt:
     - {instruction: Select “Add custom MCP server”., open: 'xpath=//*[@role="menuitem" and normalize-space(.)="Add custom MCP server"]'}
     - {instruction: Enter “bashy shapeware” in Name., field: 'label=Name', value: name}
     - {instruction: Enter “Connect to bashy shapeware” in Description., field: 'label=Description', value: description}
-    - {instruction: Paste the MCP server URL into Server URL and leave authentication set to OAuth., field: 'label=Server URL', value: endpoint}
+    - {instruction: 'Paste the MCP server URL into Server URL. Leave authentication set to OAuth. Where registration is asked, choose Dynamic Client Registration (DCR) and leave client ID and secret empty. An authorization error? Check this first.', field: 'label=Server URL', value: endpoint}
     - {instruction: Review the trust notice and select “I understand”. Choose “Create as a plugin”.}
     - {instruction: On the resulting plugin page open Apps and choose Connect. Sign in and review the OAuth permissions in the browser.}
   free_tier:
@@ -156,7 +156,7 @@ claude:
     - {instruction: In Plugins choose Add and then “Add custom connector”.}
     - {instruction: Enter “bashy shapeware” and paste the MCP server URL.}
     - {instruction: Review the trust notice and choose Continue. Leave “Sign in now” selected.}
-    - {instruction: Use the detected OAuth client registration option. Choose Add and complete sign-in and OAuth approval in the browser.}
+    - {instruction: 'Where OAuth client registration is asked, choose Dynamic Client Registration (DCR) and leave client ID and secret empty. Choose Add and complete sign-in and OAuth approval in the browser.'}
   free_tier:
     custom: limited
     limit: 1 custom connector
