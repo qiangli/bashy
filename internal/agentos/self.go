@@ -25,6 +25,7 @@ import (
 	"github.com/qiangli/coreutils/pkg/schedule"
 	outgit "github.com/qiangli/yoke/git"
 	"github.com/qiangli/yoke/pkg/artifact"
+	"github.com/qiangli/yoke/pkg/assetring"
 	"github.com/qiangli/yoke/pkg/binmgr"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/resources"
@@ -448,19 +449,36 @@ func selfDefaultsMissing(home, pin string) []string {
 }
 
 // selfTodayScheduled reports whether the shipped Today app in source has its
-// scheduled push, in the store `bashy today install` uses for this home. What
-// cannot be read, and an app of the person's own, count as in order.
+// scheduled push, in the store `bashy today install` uses for this home, and
+// the service that runs it where that install would turn it on: nobody chose
+// before, and no other job would start with it. What cannot be read, and an
+// app of the person's own, count as in order.
 func selfTodayScheduled(home, source string) bool {
 	mod, _ := os.ReadFile(filepath.Join(source, "go.mod"))
 	if !strings.HasPrefix(string(mod), "module github.com/qiangli/bashy/examples/today/app\n") {
 		return true
 	}
-	load := schedule.LoadJobs
-	if user, _ := os.UserHomeDir(); os.Getenv("BASHY_SCHEDULE_STATE") == "" && filepath.Clean(home) != filepath.Join(user, ".bashy") {
-		load = schedule.NewStore(filepath.Join(home, "schedule.json")).LoadJobs
+	load, own := schedule.LoadJobs, os.Getenv("BASHY_SCHEDULE_STATE") == ""
+	if user, _ := os.UserHomeDir(); own && filepath.Clean(home) != filepath.Join(user, ".bashy") {
+		load, own = schedule.NewStore(filepath.Join(home, "schedule.json")).LoadJobs, false
 	}
 	jobs, err := load()
-	return err != nil || slices.ContainsFunc(jobs, func(j *schedule.Job) bool { return j != nil && j.Name == "today-push" })
+	if err != nil {
+		return true
+	}
+	push, others := false, false
+	for _, j := range jobs {
+		switch {
+		case j == nil:
+		case j.Name == "today-push":
+			// Before rc.62 the job had no --scheduled: a full push each minute.
+			push = push || slices.Contains(j.Command, "--scheduled")
+		case j.Name != "today-views" && j.Name != "today-heartbeat":
+			others = others || j.Enabled
+		}
+	}
+	unit, ok := fleet.New().Service("schedule")
+	return push && (!own || others || !ok || unit.Enabled || unit.Ring != assetring.RingEmbedded)
 }
 
 // selfRepairDefaults sets up only the missing parts of an existing setup, from

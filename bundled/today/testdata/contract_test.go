@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1382,6 +1383,89 @@ func TestInstallRegistersScheduledPushOnce(t *testing.T) {
 	}
 	if count != 1 || len(jobs) != 3 {
 		t.Fatalf("jobs after repeated install = %+v", jobs)
+	}
+}
+
+func TestInstallStartsSchedulerOnlyForTodaysOwnJobs(t *testing.T) {
+	const own = `{"id":"1","name":"today-push","enabled":true},{"id":"2","name":"today-views","enabled":true}`
+	const agent = `,{"id":"7","name":"night-agent","enabled":true}`
+	for _, tc := range []struct {
+		name, unit, before, after, want string
+		on, undone                      bool
+	}{
+		{"new computer", `{"enabled":false,"ring":0}`, own, own, "", true, false},
+		{"turned off by the person", `{"enabled":false,"ring":2}`, own, own, "", false, false},
+		{"already on", `{"enabled":true,"ring":2}`, own + agent, own + agent, "", false, false},
+		{"another job is waiting", `{"enabled":false,"ring":0}`, own + agent, own + agent, "also start night-agent", false, false},
+		{"another job without a name", `{"enabled":false,"ring":0}`, own + `,{"id":"9","enabled":true}`, own, "also start 9.", false, false},
+		{"another job that is off", `{"enabled":false,"ring":0}`, own + `,{"id":"7","name":"x","enabled":false}`, own, "", true, false},
+		{"a job added in between", `{"enabled":false,"ring":0}`, own, own + agent, "also start night-agent", true, true},
+		{"service unknown", `nothing`, own, own, "bashy service enable schedule", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			on, undone := false, false
+			note := startScheduler(func(args ...string) ([]byte, error) {
+				switch strings.Join(args, " ") {
+				case "service show schedule --json":
+					return []byte(tc.unit), nil
+				case "service enable schedule":
+					on = true
+					return nil, nil
+				case "service rm schedule":
+					undone = true
+					return nil, nil
+				case "schedule list --json":
+					if on {
+						return []byte(`{"jobs":[` + tc.after + `]}`), nil
+					}
+					return []byte(`{"jobs":[` + tc.before + `]}`), nil
+				}
+				return nil, fmt.Errorf("unexpected %v", args)
+			})
+			if on != tc.on || undone != tc.undone || (tc.want == "") != (note == "") || !strings.Contains(note, tc.want) {
+				t.Errorf("on %v, undone %v, note %q; want %v, %v, %q", on, undone, note, tc.on, tc.undone, tc.want)
+			}
+		})
+	}
+}
+
+// Not connected: no render, no request, no error. A push by hand still says so.
+func TestScheduledPushWithoutHubIsQuiet(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
+	none := func(args ...string) ([]byte, error) { return nil, fmt.Errorf("unexpected call: %v", args) }
+	for _, flag := range []string{"--scheduled", "--heartbeat"} {
+		var out bytes.Buffer
+		if err := run([]string{"push", flag}, &out, none, time.Now()); err != nil || out.String() != "skipped: this computer is not connected to a hub\n" {
+			t.Errorf("%s: %q, %v", flag, out.String(), err)
+		}
+	}
+	if err := run([]string{"push"}, io.Discard, none, time.Now()); err == nil {
+		t.Error("a push by hand without a hub reported success")
+	}
+}
+
+func TestScheduledPushOfRemovedTodayTakesItsJobsAway(t *testing.T) {
+	_, _, requests, _ := setupScheduledPush(t, nil, nil)
+	var removed []string
+	var out bytes.Buffer
+	err := run([]string{"push", "--scheduled"}, &out, func(args ...string) ([]byte, error) {
+		switch joined := strings.Join(args, " "); {
+		case joined == "app show today --json":
+			return nil, errors.New(`bashy app: fleet: no app "today"`)
+		case joined == "schedule list --json":
+			return []byte(`{"jobs":[{"id":"1","name":"today-push"},{"id":"7","name":"night-agent"},{"id":"3","name":"today-heartbeat"}]}`), nil
+		case strings.HasPrefix(joined, "schedule rm "):
+			removed = append(removed, args[2])
+			return nil, nil
+		}
+		return nil, fmt.Errorf("unexpected call: %v", args)
+	}, time.Now())
+	if err != nil || *requests != 0 || !slices.Equal(removed, []string{"1", "3"}) {
+		t.Fatalf("%v, %d requests, removed %v: %s", err, *requests, removed, &out)
 	}
 }
 

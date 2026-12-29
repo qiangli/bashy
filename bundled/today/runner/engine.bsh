@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1979,6 +1980,8 @@ type pairing struct {
 var pushHTTPClient = &http.Client{Timeout: 30 * time.Second}
 var pushSleep = time.Sleep
 
+var errNotPaired = errors.New("this machine has no outpost pairing. Run bashy outpost check, then retry bashy today push")
+
 func pairedHub(userHome string) (string, string, error) {
 	roots := []string{}
 	if root := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); root != "" {
@@ -2011,7 +2014,7 @@ func pairedHub(userHome string) (string, string, error) {
 			return base, token, nil
 		}
 	}
-	return "", "", errors.New("this machine has no outpost pairing. Run bashy outpost check, then retry bashy today push")
+	return "", "", errNotPaired
 }
 
 // pushStaleAfter is how old the last successful today push may be before
@@ -2294,27 +2297,105 @@ func underTemp(path string) bool {
 	return false
 }
 
-func registerPushSchedule(calls func(...string) ([]byte, error)) error {
+type scheduledJob struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+}
+
+func isPushJob(name string) bool {
+	return name == "today-push" || name == "today-heartbeat" || name == "today-views"
+}
+
+func scheduledJobs(calls func(...string) ([]byte, error)) ([]scheduledJob, error) {
 	data, err := calls("schedule", "list", "--json")
 	if err != nil {
-		return fmt.Errorf("cannot list scheduled jobs: %w. Run bashy schedule list --json to see the cause, then retry bashy today install after the suggested fix", err)
+		return nil, fmt.Errorf("cannot list scheduled jobs: %w. Run bashy schedule list --json to see the cause, then retry bashy today install after the suggested fix", err)
 	}
 	var list struct {
-		Jobs []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"jobs"`
+		Jobs []scheduledJob `json:"jobs"`
 	}
 	if err := json.Unmarshal(data, &list); err != nil {
-		return fmt.Errorf("the scheduler returned invalid JSON: %w. Run bashy schedule list --json, repair it, then retry bashy today install", err)
+		return nil, fmt.Errorf("the scheduler returned invalid JSON: %w. Run bashy schedule list --json, repair it, then retry bashy today install", err)
 	}
-	for _, job := range list.Jobs {
-		if job.Name != "today-push" && job.Name != "today-heartbeat" && job.Name != "today-views" {
+	return list.Jobs, nil
+}
+
+func removePushSchedule(calls func(...string) ([]byte, error)) error {
+	jobs, err := scheduledJobs(calls)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if !isPushJob(job.Name) {
 			continue
 		}
 		if _, err := calls("schedule", "rm", job.ID); err != nil {
 			return fmt.Errorf("cannot replace scheduled job %s: %w. Run bashy schedule rm %s, then retry bashy today install", job.Name, err, quote(job.ID))
 		}
+	}
+	return nil
+}
+
+// startScheduler turns the service on that runs scheduled jobs, so that
+// Today's own jobs run. Turned on, it starts every overdue job at once, also
+// one the person registered long ago, and an agent job can cost money. So it
+// is only turned on when Today's jobs are the only ones, and never against a
+// choice made before: any local record of the service is one. What it returns
+// is one line for the person, or nothing.
+func startScheduler(calls func(...string) ([]byte, error)) string {
+	const turnOn = "bashy service enable schedule"
+	data, err := calls("service", "show", "schedule", "--json")
+	var unit struct {
+		Enabled bool `json:"enabled"`
+		Ring    int  `json:"ring"`
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &unit)
+	}
+	if err != nil {
+		return fmt.Sprintf("Today's scheduled jobs do not run yet: %v. To start them: %s", err, turnOn)
+	}
+	if unit.Enabled || unit.Ring != 0 {
+		return ""
+	}
+	others := func() (string, error) {
+		jobs, err := scheduledJobs(calls)
+		var names []string
+		for _, job := range jobs {
+			if job.Enabled && !isPushJob(job.Name) {
+				names = append(names, cmp.Or(job.Name, job.ID))
+			}
+		}
+		return strings.Join(names, ", "), err
+	}
+	off := func(names string, err error) string {
+		if err != nil {
+			return fmt.Sprintf("Today's scheduled jobs do not run yet: %v", err)
+		}
+		return fmt.Sprintf("Today's scheduled jobs do not run yet: turning the scheduler on would also start %s. To start all of them: %s", names, turnOn)
+	}
+	names, err := others()
+	if names != "" || err != nil {
+		return off(names, err)
+	}
+	if _, err := calls("service", "enable", "schedule"); err != nil {
+		return fmt.Sprintf("Today's scheduled jobs do not run yet: %v. To start them: %s", err, turnOn)
+	}
+	// A job added in between: back to the state before. The service looks for
+	// due jobs a minute after its start, so none has run.
+	if names, err := others(); names != "" || err != nil {
+		if _, undo := calls("service", "rm", "schedule"); undo != nil {
+			return fmt.Sprintf("The scheduler is on and also starts %s; it could not be turned off (%v). To turn it off: bashy service disable schedule", names, undo)
+		}
+		return off(names, err)
+	}
+	return ""
+}
+
+func registerPushSchedule(calls func(...string) ([]byte, error)) error {
+	if err := removePushSchedule(calls); err != nil {
+		return err
 	}
 	bin := bashyBinary()
 	if _, err := calls("schedule", "add", "--every", "1m", "--name", "today-push", "--", bin, "today", "push", "--scheduled"); err != nil {
@@ -2475,6 +2556,11 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 			if err := registerPushSchedule(calls); err != nil {
 				return err
 			}
+			if os.Getenv("BASHY_SCHEDULE_STATE") == "" { // the service reads only the person's own store
+				if notice := startScheduler(calls); notice != "" {
+					notices = append(notices, notice)
+				}
+			}
 		}
 		for _, notice := range notices {
 			fmt.Fprintln(w, notice)
@@ -2486,6 +2572,21 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		if *scheduled && !*heartbeat && scheduledShouldSkip(home, userHome, now) {
 			_, err := fmt.Fprintln(w, "skipped: the request waiter keeps today current")
 			return err
+		}
+		if *scheduled || *heartbeat {
+			// Every minute on every computer: end before any work when there
+			// is nowhere to push to, and take the jobs of a removed Today away.
+			if _, _, err := pairedHub(userHome); errors.Is(err, errNotPaired) {
+				_, err := fmt.Fprintln(w, "skipped: this computer is not connected to a hub")
+				return err
+			}
+			if _, err := calls("app", "show", "today", "--json"); err != nil && strings.Contains(err.Error(), `no app "today"`) {
+				if err := removePushSchedule(calls); err != nil {
+					return err
+				}
+				_, err := fmt.Fprintln(w, "Today is removed on this computer: its scheduled jobs are gone too")
+				return err
+			}
 		}
 		result, err := pushToday(home, userHome, *asHTML, *heartbeat, calls)
 		if err != nil {

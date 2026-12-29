@@ -405,6 +405,57 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 	}
 }
 
+// An update brings the scheduled push up to date and turns its service on,
+// where an install of Today would.
+func TestSelfTodayScheduled(t *testing.T) {
+	const push = `{"id":"1","name":"today-push","enabled":true,"command":["bashy","today","push","--scheduled"]}`
+	for _, tc := range []struct {
+		name, jobs, unit string
+		want             bool
+	}{
+		{"service never chosen", push, "", false},
+		{"service on", push, "enabled: true\n", true},
+		{"service off by the person", push, "enabled: false\n", true},
+		{"another job would start too", push + `,{"id":"7","name":"night-agent","enabled":true}`, "", true},
+		{"job of an old release", `{"id":"1","name":"today-push","enabled":true,"command":["bashy","today","push"]}`, "enabled: true\n", false},
+		{"no job", `{"id":"7","name":"x","enabled":false}`, "enabled: true\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := t.TempDir()
+			home := filepath.Join(user, ".bashy")
+			t.Setenv("HOME", user)
+			t.Setenv("USERPROFILE", user)
+			t.Setenv("BASHY_HOME", home)
+			t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
+			t.Setenv("BASHY_SERVICES_DIR", filepath.Join(home, "services"))
+			t.Setenv("BASHY_SCHEDULE_STATE", "")
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(user, ".config"))
+			t.Setenv("AppData", filepath.Join(user, "AppData"))
+			writeApp(t, home, "today")
+			config, err := os.UserConfigDir()
+			if err != nil || !strings.HasPrefix(config, user) {
+				t.Skipf("no configuration folder in the test's home: %s, %v", config, err)
+			}
+			store := filepath.Join(config, "bashy", "schedule.json")
+			files := map[string]string{store: `{"jobs":[` + tc.jobs + `]}`}
+			if tc.unit != "" {
+				files[filepath.Join(home, "services", "schedule.yaml")] = tc.unit
+			}
+			for file, text := range files {
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := selfTodayScheduled(home, filepath.Join(home, "src", "local", "today")); got != tc.want {
+				t.Errorf("in order: %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // writeApp registers a shaped app by its file, as `bashy app add` leaves it.
 func writeApp(t *testing.T, home, name string) {
 	t.Helper()
@@ -412,7 +463,7 @@ func writeApp(t *testing.T, home, name string) {
 	for file, text := range map[string]string{
 		filepath.Join(home, "fleet", "apps", name+".yaml"): "name: " + name + "\nkind: app\ntype: shaped\nsource: " + filepath.ToSlash(source) + "\n",
 		filepath.Join(source, "go.mod"):                    "module github.com/qiangli/bashy/examples/" + name + "/app\n",
-		filepath.Join(home, "schedule.json"):               `{"jobs":[{"id":"1","name":"today-push"}]}`,
+		filepath.Join(home, "schedule.json"):               `{"jobs":[{"id":"1","name":"today-push","command":["bashy","today","push","--scheduled"]}]}`,
 	} {
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			t.Fatal(err)
