@@ -76,7 +76,8 @@ if [ "$major_release" -eq 1 ] || [ "$reseed" = 1 ]; then
     [ "$candidate" = "$base_tag" ] && continue
     if [ "$candidate_major" -lt "$major" ] || { [ "$major_release" -eq 0 ] && [ "$candidate_major" -eq "$major" ]; }; then previous=$candidate; fi
   done
-  if [ -n "$previous" ]; then previous_date=$(git for-each-ref --format='%(creatordate:short)' "refs/tags/$previous" 2>/dev/null || true); fi
+  if [ -n "$previous" ]; then previous_date=$(git for-each-ref --format='%(creatordate:short)' "refs/tags/$previous"); fi
+  if [ -n "$previous" ] && [ -z "$previous_date" ]; then echo "cannot read the date of $previous, so the age of the seed bands is unknown; check: git for-each-ref refs/tags/$previous" >&2; exit 1; fi
 fi
 
 fresh=1
