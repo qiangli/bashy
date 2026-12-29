@@ -336,6 +336,19 @@ func TestTodayAcceptance(t *testing.T) {
 		header, body, _ := strings.Cut(text, "\n")
 		return percent.ReplaceAllString(header, "$1 %") + "\n" + body
 	}
+	// On a fresh start Today does not wait for helper programs that are still
+	// being built: it says which parts are updating. Compare finished pages.
+	for {
+		first := todayAcceptanceJSON[struct{ Updating []string }](t, a.run("today", "--json"))
+		if len(first.Updating) == 0 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("Today is still updating %v. Run bashy today --json", first.Updating)
+		case <-time.After(time.Second):
+		}
+	}
 	for _, name := range []string{"duet", "dots", "claude", "chatgpt"} {
 		t.Run(name, func(t *testing.T) {
 			session := connect(t, a, name)
