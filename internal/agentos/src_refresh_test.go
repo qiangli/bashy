@@ -86,6 +86,15 @@ func upgradedSrcFixture(t *testing.T) (home, dir, oldSHA, newSHA string) {
 	if !isRegularFile(filepath.Join(dir, "custom", "podman", "podman.bsh")) {
 		t.Fatal("fixture: N-1 checkout has no custom/podman adapter")
 	}
+	// A clone of a local folder records its default branch; a downloaded
+	// checkout does not. The tests set the origin refs they need.
+	repo, err := gogit.PlainOpen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Storer.RemoveReference("refs/remotes/origin/HEAD"); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("BASHY_SRC_COMMIT", newSHA) // the binary is now release N.
 	return home, dir, oldSHA, newSHA
 }
