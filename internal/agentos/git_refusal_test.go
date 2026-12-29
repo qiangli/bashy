@@ -51,7 +51,8 @@ func gitFolder(t *testing.T, root string) map[string]gitEntry {
 }
 
 func TestGitRefusalEveryVerb(t *testing.T) {
-	verbs := outgit.ExecCommands()
+	// The version probe is handled directly by the root command.
+	verbs := append(outgit.ExecCommands(), "version")
 	for _, cmd := range gitCmd().Commands() {
 		verbs = append(verbs, cmd.Name())
 	}
