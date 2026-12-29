@@ -55,6 +55,9 @@ func TestGitRefusalEveryVerb(t *testing.T) {
 	for _, cmd := range gitCmd().Commands() {
 		verbs = append(verbs, cmd.Name())
 	}
+	for verb := range gitRefusalHints {
+		verbs = append(verbs, verb)
+	}
 	slices.Sort(verbs)
 	repo := gitGlobalsRepo(t)
 	const option = "--unknown-option"
@@ -65,7 +68,7 @@ func TestGitRefusalEveryVerb(t *testing.T) {
 			if !maps.Equal(before, gitFolder(t, repo)) {
 				t.Errorf("repository changed")
 			}
-			if code == 0 || !strings.Contains(msg, option) || !strings.Contains(msg, "nothing was changed") || strings.Contains(msg, "--external") || strings.Contains(msg, "host git") {
+			if code == 0 || !strings.Contains(msg, option) || !strings.Contains(msg, "nothing was changed") || !strings.HasSuffix(strings.TrimSpace(msg), externalAdvice) || strings.Contains(msg, "host git") {
 				t.Errorf("exit %d stdout %q stderr %q", code, out, msg)
 			}
 		})
@@ -89,16 +92,33 @@ func TestGitRefusalHints(t *testing.T) {
 	} {
 		before := gitFolder(t, repo)
 		_, msg, code := runGitDoor(t, repo, tc.args...)
-		if !maps.Equal(before, gitFolder(t, repo)) || code == 0 || !strings.Contains(msg, tc.option) || !strings.Contains(msg, "nothing was changed") || !strings.Contains(msg, tc.hint) || strings.Contains(msg, "--external") {
+		if !maps.Equal(before, gitFolder(t, repo)) || code == 0 || !strings.Contains(msg, tc.option) || !strings.Contains(msg, "nothing was changed") || !strings.Contains(msg, tc.hint) || !strings.HasSuffix(strings.TrimSpace(msg), externalAdvice) {
 			t.Errorf("%v: exit %d %q", tc.args, code, msg)
 		}
 	}
 }
 
-func TestGitHelpHidesCompatibilityFlag(t *testing.T) {
+const externalAdvice = "git --external=true ... runs the system's git"
+
+func TestGitExternalPlacement(t *testing.T) {
+	for _, a := range [][]string{{"--external=true", "version"}, {"version", "--external=true"}} {
+		out, msg, code := runGitDoor(t, t.TempDir(), a...)
+		if code != 0 || !strings.HasPrefix(out, "git version ") || strings.Contains(out, "bashy") {
+			t.Errorf("%v: %d %q %q", a, code, out, msg)
+		}
+	}
+	for _, a := range [][]string{{gitNeverExternal, "unknown"}, {gitNeverExternal, "--external=true", "version"}, {"version", "--external=true", gitNeverExternal}} {
+		_, msg, code := runGitDoor(t, t.TempDir(), a...)
+		if code == 0 || strings.Contains(msg, externalAdvice) {
+			t.Errorf("%v: %d %q", a, code, msg)
+		}
+	}
+}
+
+func TestGitHelpShowsCompatibilityFlag(t *testing.T) {
 	for _, args := range [][]string{{"--help"}, {"commit", "--help"}, {"status", "--help"}} {
 		out, msg, code := runGitDoor(t, t.TempDir(), args...)
-		if code != 0 || out == "" || strings.Contains(out+msg, "--external") {
+		if code != 0 || out == "" || !strings.Contains(out+msg, "--external=true") || !strings.Contains(out+msg, "protections do not apply") {
 			t.Errorf("%v: exit %d %q %q", args, code, out, msg)
 		}
 	}

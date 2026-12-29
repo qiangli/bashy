@@ -104,8 +104,10 @@ reference-transaction or post-index-change hook is executable.
 A direct git call under # Writes only: refuses hooks.
 @guard and @effects make no promises about programs a hook starts.`,
 	}
-	cmd.PersistentFlags().BoolVar(&external, "external", false, "allow falling back to the host git binary for verbs the native engine cannot serve (native remains the default)")
-	_ = cmd.PersistentFlags().MarkHidden("external")
+	cmd.PersistentFlags().BoolVar(&external, "external", false, "By your choice, --external=true runs the system's git for this call only and bashy's protections do not apply.")
+	if outgit.HostRestricted() {
+		_ = cmd.PersistentFlags().MarkHidden("external")
+	}
 	cmd.AddCommand(
 		gitCloneCmd(),
 		gitInitCmd(),
@@ -166,7 +168,7 @@ A direct git call under # Writes only: refuses hooks.
 		run := sub.RunE
 		sub.RunE = func(c *cobra.Command, args []string) error {
 			err := run(c, args)
-			if err != outgit.ErrUnsupported {
+			if !errors.Is(err, outgit.ErrUnsupported) || outgit.IsUnsupportedForm(err) {
 				return err
 			}
 			argv := []string{c.Name()}
@@ -240,6 +242,9 @@ func splitGitExternal(args []string) (external bool, rest []string, err error) {
 			continue
 		}
 		rest = append(rest, a)
+	}
+	if external && outgit.HostRestricted() {
+		return false, nil, errors.New("external git is unavailable in a restricted call")
 	}
 	return external, rest, nil
 }
@@ -1062,6 +1067,13 @@ func legacyGitLogArgs(args []string) bool {
 	return false
 }
 
+func printGitError(err error) {
+	fmt.Fprintln(os.Stderr, err)
+	if errors.Is(err, outgit.ErrUnsupported) && !outgit.HostRestricted() {
+		fmt.Fprintln(os.Stderr, "git --external=true ... runs the system's git")
+	}
+}
+
 // dispatchGit is the `bashy git` front door.
 //
 // One door (sprint 252): `bashy git` defaults to the pure-Go engine — sprint
@@ -1110,7 +1122,7 @@ func dispatchGit(args []string) {
 	if external {
 		delegate, err := nextDelegation("git")
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
+			printGitError(err)
 			dispatchExit(128)
 			return
 		}
@@ -1144,7 +1156,7 @@ func dispatchGit(args []string) {
 				code = gexit.code
 			}
 			if gexit == nil || !gexit.silent {
-				fmt.Fprintln(os.Stderr, gerr)
+				printGitError(gerr)
 			}
 			dispatchExit(code)
 		}
@@ -1176,7 +1188,7 @@ func dispatchGit(args []string) {
 			code = gexit.code
 		}
 		if gexit == nil || !gexit.silent {
-			fmt.Fprintln(os.Stderr, err)
+			printGitError(err)
 		}
 		dispatchExit(code)
 	}
@@ -1193,7 +1205,7 @@ func hasGitConfigOverride(args []string) bool {
 func gitRunEngineArgv(argv []string) int {
 	res, err := gitExecOrExternal(outgit.WithCommandInput(context.Background(), os.Stdin), ".", argv, false)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		printGitError(err)
 		return 128
 	}
 	if res.Stdout != "" {
