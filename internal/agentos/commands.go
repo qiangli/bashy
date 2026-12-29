@@ -684,7 +684,7 @@ var verbSynopsis = map[string]string{
 	"adapter":            "manage declarative invocation adapter rows",
 	"infra":              "register provider access packages (registration only, never provisions)",
 	"token":              "mint and manage scoped coordination tokens (attenuated; the value is never printed by default)",
-	"fleet":              "coordination credentials for satellite migrations (master-token save/mint; never printed)",
+	"fleet":              "take a newer catalog of agents, tools and models without a new bashy (update COMMIT, --undo, status); the local agent pool; coordination credentials (master-token)",
 	"satellite":          "satellite operations: list/show, owner-scoped node-provisioning invites (never for members), and transfer",
 	"directory":          "publish, verify and find member cards and apps",
 	"member":             "Cloudbox account members: list, invite, accept, set circle, remove, and check",

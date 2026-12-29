@@ -15,15 +15,17 @@ import (
 	"github.com/qiangli/yoke/pkg/share"
 )
 
-// newFleetCmd mounts the coordination-credential tree under the `fleet`
+// newFleetCmd mounts the shipped catalog's update and status
+// (fleet.NewCatalogCmds) and the coordination-credential tree under the `fleet`
 // verb: master-token save/mint (fleet.NewMasterTokenCmd). The minted or
 // saved value is written to the 0600 master-token file and never printed.
 func newFleetCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "fleet",
-		Short: "Manage the local agent pool and satellite credentials",
+		Short: "Update the catalog of agents, tools and models; manage the local agent pool and satellite credentials",
 	}
 	root.AddCommand(fleet.NewMasterTokenCmd(), agentpool.NewCommand(resources.OpenAgentPool))
+	root.AddCommand(fleet.NewCatalogCmds()...)
 	configureWeaveResourceAdmission(root)
 	return root
 }
