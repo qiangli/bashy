@@ -107,9 +107,9 @@ require (
 	github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d
 	github.com/qiangli/ycode v0.3.1-dev.0.20261229102818-18e7f3c6d90c
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261229095217-627c22c1fd32
+	github.com/qiangli/yoke v0.0.0-20261229105632-e4e40775204e
 	github.com/qiangli/yoke/external/otel v0.0.0-20261226210835-0435cbe6a378
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261229095217-627c22c1fd32
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261229105632-e4e40775204e
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -235,6 +235,7 @@ require (
 	github.com/dgraph-io/simdjson-go v0.3.0 // indirect
 	github.com/dgryski/go-farm v0.0.0-20240924180020-3414d57e47da // indirect
 	github.com/dgryski/go-groupvarint v0.0.0-20230630160417-2bfb7969fb3c // indirect
+	github.com/dhnt/fleet v0.0.0-20261229093723-3dde439d0ccf // indirect
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8 // indirect
 	github.com/digitalocean/go-libvirt v0.0.0-20220804181439-8648fbde413e // indirect
 	github.com/digitalocean/go-qemu v0.0.0-20250212194115-ee9b0668d242 // indirect
@@ -624,4 +625,4 @@ replace github.com/qiangli/bashy/custom => ./custom
 
 // bashy git needs the changes in this copy (Sprint 980); a replace is not
 // passed on by the module that declares it.
-replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261229095217-627c22c1fd32
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261229105632-e4e40775204e

@@ -2,10 +2,10 @@ github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6N
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d h1:LcFftDUISSp2oxMfIy9KWXg4WqASrzVqfyE9nU1c2WY=
 github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d/go.mod h1:hMrBJ8JSlv6uEM/xzCTdHOlpJnbf+M11AAfKDS1Sv10=
-github.com/qiangli/yoke v0.0.0-20261229095217-627c22c1fd32 h1:nriFvIeweWmTcMxZq3DuRYFxnF3oC9RicpJ5A/dOYkc=
-github.com/qiangli/yoke v0.0.0-20261229095217-627c22c1fd32/go.mod h1:o0EwtqBmYPn73OQyZ1Zas29s8b1wGYTNu/SqUULAxd4=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261229095217-627c22c1fd32 h1:TdL5E/VZzLe35/Fx0W9HqLV/yFJbpitJ2GTBbTgQCuE=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261229095217-627c22c1fd32/go.mod h1:6Ki3UDGoQDEIeyISBUEpoko21qPbvE3ShNvmgiugTNI=
+github.com/qiangli/yoke v0.0.0-20261229105632-e4e40775204e h1:YgXWvDOzODxQque6FTwWGU9tYvrG8HQ9nu8QXwjyw8Q=
+github.com/qiangli/yoke v0.0.0-20261229105632-e4e40775204e/go.mod h1:bxwXq5jHA96BLpGzWx/WaTdtHTcrHlnspjJ/oR0VPuw=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261229105632-e4e40775204e h1:MnE804OAYXU5QMxKh1fGx0ZU84T/aT9bQnF6MgZdpS4=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261229105632-e4e40775204e/go.mod h1:6Ki3UDGoQDEIeyISBUEpoko21qPbvE3ShNvmgiugTNI=
 github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=
