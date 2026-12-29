@@ -18,6 +18,7 @@ import (
 
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/fleet/cloudboxfake"
+	"github.com/qiangli/yoke/pkg/room"
 	"github.com/qiangli/yoke/pkg/social"
 )
 
@@ -126,6 +127,30 @@ func newTodaySandbox(t *testing.T, ctx context.Context) todaySandbox {
 			if value, ok := os.LookupEnv(key); ok {
 				env = append(env, key+"="+value)
 			}
+		}
+		// The agent identity gate (shapeware/agent-identity/CONTRACT.md A-14,
+		// A-27) refuses a coordination verb from a session with no attended
+		// terminal and no dispatcher launch record above it — which this test
+		// binary is, under an agent harness. BASHY_PRINCIPAL/BASHY_AGENT in
+		// env above are never consulted by the gate; only a room launch
+		// record is. Record one here: this test process's own PID is a real,
+		// stable ancestor of every child the fixture execs below, so a card
+		// naming it as the harness for `agent` is a genuine dispatcher
+		// launch, not a forged identity.
+		pid := os.Getpid()
+		start, ok := room.PIDStart(pid)
+		if !ok {
+			t.Fatalf("resolve this test process's start time for the dispatcher launch record")
+		}
+		t.Setenv("BASHY_HOME", bashyHome)
+		t.Setenv("BASHY_ROOM_DIR", "")
+		if err := room.Join(room.Card{
+			ID: "today-fixture:" + agent, Member: agent,
+			HarnessPID: pid, HarnessStart: start,
+			PID: pid, OwnerPID: pid, Tool: agent, Binding: agent,
+			Principal: principal, Mode: "oneshot",
+		}); err != nil {
+			t.Fatalf("register the dispatcher launch record for %s: %v", agent, err)
 		}
 		command := func(args ...string) *exec.Cmd {
 			cmd := exec.CommandContext(ctx, bin, args...)
