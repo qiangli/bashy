@@ -52,7 +52,8 @@ func embeddedDefaultCommands() map[string]string {
 	body, _, _ = strings.Cut(body, "\"\n")
 	out := map[string]string{}
 	for _, line := range strings.Split(body, "\n") {
-		fields := strings.Split(line, "|")
+		// A leading + marks a command only set up when asked for by name.
+		fields := strings.Split(strings.TrimPrefix(line, "+"), "|")
 		if len(fields) >= 2 && fields[0] != "" && strings.HasSuffix(fields[1], ".bsh") {
 			out[fields[0]] = fields[1]
 		}

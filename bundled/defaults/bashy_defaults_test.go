@@ -280,6 +280,57 @@ func (f *fixture) pin(rel string) string {
 	return filepath.Join(f.home, "src", "github.com", "qiangli", "bashy", filepath.FromSlash(rel))
 }
 
+// askedNames lists the commands that only --only NAME sets up.
+func askedNames(t *testing.T) (names []string) {
+	t.Helper()
+	data, err := os.ReadFile("bashy-defaults.bsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if name, _, ok := strings.Cut(line, "|"); ok && strings.HasPrefix(name, "+") {
+			names = append(names, name[1:])
+		}
+	}
+	if len(names) < 10 {
+		t.Fatalf("only %d commands are marked with +", len(names))
+	}
+	return names
+}
+
+// A computer that has such a command keeps it, and an update keeps it current;
+// one that does not have it does not get it. A script of the person's own under
+// that name is left alone. status says how to set one up.
+func TestApplyKeepsAskedCommandsThatAreThere(t *testing.T) {
+	f := newFixture(t)
+	if out, code := f.run("apply", "--only", "tavily,song-replicate"); code != 0 {
+		t.Fatalf("apply --only: exit %d\n%s", code, out)
+	}
+	own := f.own("brave", "my-brave.sh")
+	if err := os.WriteFile(f.log, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := f.run("apply", "--upgrade"); code != 0 {
+		t.Fatalf("apply --upgrade: exit %d\n%s", code, out)
+	}
+	for _, name := range askedNames(t) {
+		added := strings.Contains(f.calls(), "commands add "+name+" ")
+		if want := name == "tavily" || name == "song-replicate"; added != want {
+			t.Errorf("update registered %s: %v, want %v", name, added, want)
+		}
+	}
+	if got := f.registered("brave"); got != own {
+		t.Errorf("brave = %q, want the person's own %q", got, own)
+	}
+	if !fileExists(filepath.Join(f.reg, "tool-replicate-media")) {
+		t.Error("the update lost the tool record of song-replicate")
+	}
+	out, _ := f.run("status")
+	if !strings.Contains(out, "apply --only serper") || strings.Contains(out, "apply --only tavily") {
+		t.Errorf("status does not say how to set up serper:\n%s", out)
+	}
+}
+
 // apply on a fresh install fetches the pin, registers every default command
 // from it and reports the kb defaults; a second apply is a no-op fetch-wise.
 func TestApplyFetchesRegistersAndReports(t *testing.T) {
@@ -288,6 +339,18 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
+	// A new computer does not get these; by name each is set up.
+	asked := askedNames(t)
+	for _, name := range append([]string{"replicate-media"}, asked...) {
+		if f.registered(name) != "" || strings.Contains(out, name+": ") || fileExists(filepath.Join(f.reg, "tool-"+name)) {
+			t.Errorf("a new setup has %s, which must only be set up when asked for", name)
+		}
+	}
+	more, code := f.run("apply", "--verbose", "--only", strings.Join(asked, ","))
+	if code != 0 {
+		t.Fatalf("apply --only: exit %d\n%s", code, more)
+	}
+	out += more
 	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "sprint-drive: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "today: registered", "artisan: registered", "storefront: registered", "professional: registered", "household: registered", "club: registered", "club-notify: registered", "shape-lint: registered", "toolbox: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
@@ -741,9 +804,9 @@ func TestApplyReplicateMediaWindows(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"apply", "--verbose"}, "replicate-media: registered"},
-		{[]string{"apply"}, "replicate-media: kept your own tool registration"},
-		{[]string{"apply", "--force"}, "replicate-media: replaced"},
+		{[]string{"apply", "--only", "replicate-media", "--verbose"}, "replicate-media: registered"},
+		{[]string{"apply", "--only", "replicate-media"}, "replicate-media: kept your own tool registration"},
+		{[]string{"apply", "--only", "replicate-media", "--force"}, "replicate-media: replaced"},
 	} {
 		out := run(append([]string{"--bashsharp", "bashy-defaults.bsh"}, step.args...)...)
 		if !strings.Contains(out, step.want) || !strings.Contains(out, "kb defaults: 1 page(s)") {
@@ -1239,6 +1302,7 @@ func TestApplyMarksAPartialSetup(t *testing.T) {
 		if tc.env != "FAKE_BASE_FAIL=1" {
 			os.Remove(filepath.Join(f.reg, "shaped-today"))
 		}
+		f.run("apply", "--only", "song-replicate")
 		os.Remove(filepath.Join(f.reg, "tool-replicate-media"))
 		f.extraEnv = []string{tc.env}
 		out, code := f.run("apply")

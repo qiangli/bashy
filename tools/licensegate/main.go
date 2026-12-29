@@ -10,6 +10,9 @@
 // MPL, CPAL, SSPL) or unknown license unless an exact-file reviewed exception
 // exists in license-review.json with matching path, SHA-256 digest, and a
 // non-empty justification.
+//
+// Every example that bashy sets up by name needs a licence record or a reason
+// why it has none (examples.go).
 package main
 
 import (
@@ -28,6 +31,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // LicenseClass classifies a license as Permissive, NonPermissive, or Unknown.
@@ -754,6 +758,13 @@ func RunGate(opts GateOptions, stdout, stderr io.Writer) (*GateReport, error) {
 			report.Violations = append(report.Violations, *f)
 		}
 	}
+
+	examples, err := checkExamples(repoRoot, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("check example records: %w", err)
+	}
+	report.TotalFindings += len(examples)
+	report.Violations = append(report.Violations, examples...)
 
 	report.ExceptionsCount = len(report.Exceptions)
 	report.ViolationsCount = len(report.Violations)

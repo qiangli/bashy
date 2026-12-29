@@ -1717,6 +1717,10 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 		if t, ok := lookupShippedTool(os.Args[1]); ok {
 			dispatchExit(runShippedTool(t, os.Args[2:]))
 		}
+		if why, ok := shippedOnRequest(os.Args[1]); ok {
+			fmt.Fprint(os.Stderr, why)
+			dispatchExit(127)
+		}
 		fmt.Fprintf(os.Stderr, "%s: %s: command not found\n", os.Args[0], os.Args[1])
 		dispatchExit(127)
 	}

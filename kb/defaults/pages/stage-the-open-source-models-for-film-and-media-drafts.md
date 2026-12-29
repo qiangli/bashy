@@ -23,6 +23,10 @@ at render time: every rod sets the Hub, Transformers, uv and pip offline flags a
 weight or environment is missing. Staging is therefore a separate, deliberate step, done once per
 host and reused by every later video.
 
+A new computer has only `translate-ollama` and `animate-prerendered` of these commands. Set up another
+one by its name, for example `bashy bashy-defaults apply --only song-acestep`. Read the licence of its
+model first: bashy has not reviewed it.
+
 ## What each stage needs
 
 | Stage (rod) | Model (Hub repo @ revision) | Download | Environment | Runs on |

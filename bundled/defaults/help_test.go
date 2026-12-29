@@ -33,7 +33,7 @@ func TestEveryDefaultVerbHelpPrintsUsageAndCallsNothing(t *testing.T) {
 	only := os.Getenv("DEFAULTS_HELP_ONLY") // one verb, to see it fail safely
 	seen := 0
 	for _, line := range strings.Split(body, "\n") {
-		f := append(strings.Split(line, "|"), "", "") // the role column is optional
+		f := append(strings.Split(strings.TrimPrefix(line, "+"), "|"), "", "") // the role column is optional
 		if len(f) < 4 || f[0] == "" || (only != "" && f[0] != only) {
 			continue
 		}

@@ -221,11 +221,15 @@ func TestShippedIndexMatchesSourceTree(t *testing.T) {
 			t.Errorf("embedded %s is no longer in the source tree (run `go generate ./internal/agentos/adapterembed`)", rel)
 		}
 	}
+	asked := shippedOutReasons()
 	defaults := embeddedDefaultCommands()
 	if len(defaults) == 0 {
 		t.Fatal("no DEFAULT_COMMANDS rows in the embedded bashy-defaults.bsh")
 	}
 	for n, rel := range defaults {
+		if asked[n] != "" {
+			continue
+		}
 		tool, ok := idx[n]
 		if !ok {
 			t.Errorf("DEFAULT_COMMANDS row %q is not in the shipped index", n)
@@ -290,7 +294,9 @@ func TestShippedEveryNameResolvesOrIsRegistrable(t *testing.T) {
 			t.Fatalf("embedded examples-index.txt drifted from examples/ (run `go generate ./internal/agentos/adapterembed`)")
 		}
 	}
-	// Verify every rc.61 shipped tool name is still known (zero silent losses).
+	// Verify every rc.61 shipped tool name is still known (zero silent losses):
+	// it is set up on first use, or its line in examples-scope.txt says why not
+	// and the person is told how to set it up.
 	raw, err := os.ReadFile(filepath.Join("testdata", "rc61-shipped-names.txt"))
 	if err != nil {
 		t.Fatalf("read testdata/rc61-shipped-names.txt: %v", err)
@@ -302,7 +308,9 @@ func TestShippedEveryNameResolvesOrIsRegistrable(t *testing.T) {
 			continue
 		}
 		if _, ok := idx[name]; !ok {
-			t.Errorf("rc.61 shipped name %q is missing from shippedTools()", name)
+			if _, told := shippedOnRequest(name); !told {
+				t.Errorf("rc.61 shipped name %q is missing from shippedTools()", name)
+			}
 		}
 	}
 	for _, name := range names {
@@ -671,5 +679,53 @@ func TestShippedRegisterScriptNamesShapes(t *testing.T) {
 				t.Errorf("got %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// A name marked "out" in examples-scope.txt is not set up on first use. The
+// person reads why, and the one command that sets it up. A record of their
+// own runs as before.
+func TestShippedOutNamesAreSetUpOnlyOnRequest(t *testing.T) {
+	shippedTestHome(t)
+	oldFetch := shippedSourceFetch
+	shippedSourceFetch = func(string) error { t.Fatal("nothing may be fetched"); return nil }
+	t.Cleanup(func() { shippedSourceFetch = oldFetch })
+	rows, _ := fs.ReadFile(adapterembed.FS, defaultsScriptRel)
+	defaults := embeddedDefaultCommands()
+	reasons := shippedOutReasons()
+	if len(reasons) < 30 {
+		t.Fatalf("only %d names are marked out", len(reasons))
+	}
+	for name, why := range reasons {
+		_, row := defaults[name]
+		setup := "examples/"
+		if row {
+			setup = "bashy bashy-defaults apply --only " + name
+		}
+		if row != bytes.Contains(rows, []byte("\n+"+name+"|")) {
+			t.Errorf("%s is marked out, but its row in bashy-defaults has no +", name)
+		}
+		stdout, stderr, code := captureShippedDispatch(t, name, "x")
+		if code != 127 || stdout != "" || !strings.Contains(stderr, why) || !strings.Contains(stderr, setup) {
+			t.Errorf("%s: code=%d stdout=%q stderr=%q", name, code, stdout, stderr)
+		}
+	}
+	for line := range strings.SplitSeq(string(rows), "\n") {
+		if name, _, ok := strings.Cut(strings.TrimPrefix(line, "+"), "|"); ok && strings.HasPrefix(line, "+") && reasons[name] == "" {
+			t.Errorf("+%s in bashy-defaults has no \"out\" line with its reason in examples-scope.txt", name)
+		}
+	}
+	// paid-work needs these two for its outside venues: its person reads the way.
+	for _, name := range []string{"freelancer", "paypal"} {
+		if why, _ := shippedOnRequest(name); !strings.Contains(why, "examples/"+name+"/register.sh") {
+			t.Errorf("%s does not name its setup: %q", name, why)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	writeRecord(t, fleet.Command{Name: "paypal", Exec: []string{"/bin/sh", "-c", `echo mine "$@"`, "paypal"}, Effects: []string{"pure"}})
+	if stdout, stderr, code := captureShippedDispatch(t, "paypal", "1"); code != 0 || stdout != "mine 1\n" {
+		t.Errorf("registered paypal: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }

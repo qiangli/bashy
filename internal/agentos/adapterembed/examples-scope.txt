@@ -1,0 +1,122 @@
+# One line for each name in examples-index.txt and each row of bashy-defaults:
+#   name|record|FILE   licences and terms are recorded in FILE
+#   name|none|WHY      no outside service, product or code: nothing to record
+#   name|out|WHY       not set up on a new computer; the person can ask for it
+# A new name needs its line first: scripts/verify-license-gate.sh fails without it.
+animate|none|first-party door; the provider behind it is a separate command
+animate-echomimic|out|its model and code licences have not been reviewed
+animate-kling|out|it drives the Kling web service
+animate-prerendered|record|docs/example-licence-records.md
+animate-replicate|out|it calls the Replicate service
+apps|record|docs/example-licence-records.md
+artisan|none|first-party starter app, served on this computer
+ask-route|none|first-party code without outside parts
+backup-pull|none|it only works with bashy and the computers of the person
+bashy-defaults|none|first-party code without outside parts
+brainstorm|none|first-party code without outside parts
+brave|out|it calls the Brave Search service
+calendar|none|first-party calendar on this computer; the default command of this name is a first-party door
+cast|record|docs/example-licence-records.md
+chrome|out|it installs and drives Google Chrome
+chrome-open|out|it installs and drives Google Chrome
+clips|record|docs/example-licence-records.md
+club|none|first-party starter app, served on this computer
+club-notify|none|it posts to the team chat address the person gives, their own server included; no service is preset
+demo-queue|none|first-party code without outside parts
+draw|none|first-party door; the provider behind it is a separate command
+drive|none|first-party door; the provider behind it is a separate command
+drop|none|first-party code without outside parts
+elf-check|out|it runs OpenClaw and NVIDIA OpenShell with an outside model service
+elf-restart|out|it runs OpenClaw and NVIDIA OpenShell with an outside model service
+elf-status|out|it runs OpenClaw and NVIDIA OpenShell with an outside model service
+elf-wipe|out|it runs OpenClaw and NVIDIA OpenShell with an outside model service
+email|none|first-party door; the provider behind it is a separate command
+film|record|docs/example-licence-records.md
+film-lipsync|out|its model and code licences have not been reviewed
+fix-hub-storage|none|it only works with bashy and the computers of the person
+fix-recipient-membership|none|it only works with bashy and the computers of the person
+founder-bootcamp|out|it drives Stripe Atlas and other outside sites
+freehand|out|it runs Microsoft FreeHand with an outside model service
+freelancer|out|it uses the Freelancer.com service
+google|out|it uses Google Workspace
+google-drive-read|out|it uses Google Workspace
+google-email-read|out|it uses Google Workspace
+google-email-send|out|it uses Google Workspace
+hosted-runner|none|it runs bashy itself in an image the person built
+household|none|first-party starter app, served on this computer
+image|none|first-party door; the provider behind it is a separate command
+image-chatgpt|out|it drives the ChatGPT web service
+image-klein|out|its model and code licences have not been reviewed
+image-replicate|out|it calls the Replicate service
+inventory|none|it only looks at what is installed
+kb-catalog|none|it only combines bashy commands
+klatch|record|docs/example-licence-records.md
+matrix-chat|record|docs/example-licence-records.md
+media|record|docs/example-licence-records.md
+meet-invite|out|it uses Google Workspace
+narrate|none|first-party door; the provider behind it is a separate command
+narrate-local|out|it installs a GPL package and one that states no licence
+notes|record|docs/example-licence-records.md
+ntfy|out|it sends through the ntfy.sh service
+onboard|none|it only works with bashy and the computers of the person
+outpost-check|none|it reads the releases of bashy and outpost
+outpost-profile|none|it only works with bashy and the computers of the person
+paid-work|none|first-party code; outside venues are the separate commands freelancer and paypal
+payment-options|out|it uses the Stripe service
+paypal|out|it uses the PayPal service
+pdf|none|first-party door; the provider behind it is a separate command
+plan|none|first-party door; the provider behind it is a separate command
+planning|none|first-party code without outside parts
+professional|none|first-party starter app, served on this computer
+record|record|docs/example-licence-records.md
+release-mirror|none|it serves the releases of bashy
+research|record|docs/example-licence-records.md
+review|none|first-party door; the provider behind it is a separate command
+satellite-member|none|it only works with bashy and the computers of the person
+satellite-provision|out|its main job is a server at AWS or DigitalOcean
+search-agy|none|it starts the assistant tool the person already has
+search-claude|none|it starts the assistant tool the person already has
+search-codex|none|it starts the assistant tool the person already has
+search-muse|none|it starts the assistant tool the person already has
+serper|out|it calls the Serper service
+session|none|first-party code, served on this computer
+shape-feed|record|docs/example-licence-records.md
+shape-lint|none|first-party code without outside parts
+share-docs|record|docs/example-licence-records.md
+share-route-satellite|none|it only works with bashy and the computers of the person
+show-app|none|first-party code without outside parts
+showcase|out|it can publish to YouTube through the google command
+site|record|docs/example-licence-records.md
+site-check|none|it reads the public pages of the site the person names
+song|none|first-party door; the provider behind it is a separate command
+song-acestep|out|its model and code licences have not been reviewed
+song-replicate|out|it calls the Replicate service
+song-suno|out|it drives the Suno web service
+source-ls|record|docs/example-licence-records.md
+sprint-drive|none|it only works with bashy and the computers of the person
+storefront|none|first-party starter app; card payment is optional and goes through the separate command payment-options
+table|record|docs/example-licence-records.md
+tasks|none|first-party code without outside parts
+tavily|out|it calls the Tavily service
+team-triage|none|first-party code without outside parts
+today|none|first-party code without outside parts
+toolbox|record|docs/example-licence-records.md
+transcribe-export|none|first-party code, it converts a transcript
+transcribe-ffmpeg|record|docs/example-licence-records.md
+transcribe-local|record|docs/example-licence-records.md
+transcribe-model-setup|record|docs/example-licence-records.md
+transcribe-wav|none|first-party code, it reads a WAV file
+transcribe-webm-opus|record|docs/example-licence-records.md
+transcribe-whisper|record|docs/example-licence-records.md
+transcribe-whisperx|out|its model and code licences have not been reviewed
+translate|none|first-party door; the provider behind it is a separate command
+translate-ollama|record|docs/example-licence-records.md
+tray|record|docs/example-licence-records.md
+triage|record|docs/example-licence-records.md
+trove|out|it opens Google Drive
+update|none|it builds bashy from its own source
+vendor-features|none|it reads the help text of the tools that are installed
+vendor-recheck|none|it reads the public pages that a record names
+video|none|first-party door; the provider behind it is a separate command
+whiteboard|record|docs/example-licence-records.md
+workflow|none|first-party code; publishing and bids go through the separate commands google and freelancer

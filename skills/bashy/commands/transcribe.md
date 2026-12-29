@@ -12,7 +12,8 @@ metadata:
 Run `bashy transcribe FILE` to print a transcript or `bashy transcribe FILE --json`
 to return its `text` field. Both use the Steward microphone’s registered local
 `transcribe` provider on the `oss` route. Check the default provider with
-`bashy transcribe-whisperx --doctor --json`.
+`bashy transcribe-whisperx --doctor --json`. A new computer does not have it: set
+it up with `bashy bashy-defaults apply --only transcribe-whisperx`.
 
 For URLs and explicit pipeline options, this skill’s executable step invokes
 the registered `transcribe-pipeline` command, whose only implementation is

@@ -33,6 +33,17 @@ frozen release candidate before the tag.
 
 ### Changed
 
+- A new computer no longer gets commands that use an outside company's service
+  or product, or whose licences have not been reviewed: `song-suno`,
+  `image-chatgpt`, `animate-kling`, `tavily`, `brave`, `serper`, `chrome`,
+  `chrome-open`, `showcase`, `satellite-provision`, the three `-replicate`
+  commands with their tool record, `narrate-local`, `animate-echomimic`, `film-lipsync`, `song-acestep`,
+  `transcribe-whisperx` and `image-klein`. `bashy bashy-defaults apply --only
+  NAME` sets one up. Computers that have them keep them, and updates keep them
+  current. The example commands `google` (with its three mail and drive commands
+  and `meet-invite`), `freelancer`, `paypal`, `payment-options`, `trove`, `ntfy`,
+  `freehand`, `founder-bootcamp` and `elf-*` are no longer set up on first use;
+  typing one says why and how to set it up.
 - Table: `table start` brings the adapter of an earlier install to this release;
   records are kept and undo returns to the former version. An adapter changed on
   the host is replaced only by `table update --replace`.

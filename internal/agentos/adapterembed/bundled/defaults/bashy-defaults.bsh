@@ -37,6 +37,10 @@ bashy --bashsharp "$(bashy src path bashy)/bundled/defaults/bashy-defaults.bsh" 
   when their app registrations are missing. A command you registered yourself under the same name
   (pointing elsewhere) is kept; `--force` replaces it. A registration whose
   script no longer exists is repaired from the pin.
+  Commands that use an outside company's service or product, or whose
+  licences have not been reviewed, are not set up on a new computer:
+  `status` lists them, `apply --only NAME` sets one up, and where one is
+  registered already `apply` keeps it up to date.
   `--only today` sets up just that command where it is missing and keeps an
   edited file; an install uses it to repair a setup that failed in part.
   Running `apply` again is
@@ -129,6 +133,9 @@ embedded=0
 only= # names to set up, comma-separated; empty: all
 
 # name|path inside the source tree|effects[|door role|provides|route|requires|accepts PTR=RE2|synopsis]
+# A leading + marks a command that a new computer does not get: only --only NAME
+# sets it up. Where it is registered already, apply keeps it up to date. The
+# reasons are in internal/agentos/adapterembed/examples-scope.txt.
 DEFAULT_COMMANDS="outpost-profile|bundled/outpost-profile/outpost-profile.bsh|read,write,exec
 outpost-check|bundled/outpost-check/outpost-check.bsh|read,exec,net
 sprint-drive|examples/sprint-drive/sprint-drive.bsh|read,write,exec
@@ -140,15 +147,15 @@ vendor-features|examples/vendor-features/vendor-features.bsh|read,write,exec,net
 satellite-member|examples/satellite-member/satellite-member.bsh|read,write,exec
 onboard|examples/onboard/onboard.bsh|read,write,exec
 tray|bundled/tray/tray.bsh|read,write,exec,net
-satellite-provision|examples/satellite-provision/satellite-provision.bsh|read,write,exec,net
++satellite-provision|examples/satellite-provision/satellite-provision.bsh|read,write,exec,net
 media|examples/media/media.bsh|read,write,exec,net
 film|examples/film/film.bsh|read,write,exec,net
-showcase|examples/showcase/showcase.bsh|read,write,exec,net||||has=uv has=ffmpeg
-film-lipsync|examples/film/lipsync.bsh|read,write,exec,net
++showcase|examples/showcase/showcase.bsh|read,write,exec,net||||has=uv has=ffmpeg
++film-lipsync|examples/film/lipsync.bsh|read,write,exec,net
 record|examples/record/record.bsh|read,write,exec
 cast|examples/cast/cast.bsh|read,write,exec
-chrome|examples/chrome/chrome.bsh|read,write,exec,net
-chrome-open|examples/chrome/chrome.bsh|read,exec|open
++chrome|examples/chrome/chrome.bsh|read,write,exec,net
++chrome-open|examples/chrome/chrome.bsh|read,exec|open
 plan|examples/service-door/service-door.bsh|read,exec,net|plan|||||Plan a piece of work with a planning provider; nothing is changed.
 image|examples/service-door/service-door.bsh|read,write,exec,net|image.generate|||||Create or edit an image from a description or a request file.
 draw|examples/service-door/service-door.bsh|read,write,exec,net|draw|||||Draw a diagram or picture as an SVG file.
@@ -162,26 +169,26 @@ email|examples/service-door/service-door.bsh|read,write,exec,net|email.read|||||
 drive|examples/service-door/service-door.bsh|read,write,exec,net|drive.read|||||Search and read the files of the connected drive account.
 calendar|examples/service-door/service-door.bsh|read,exec,net|calendar.read|||||Read the events of the connected calendar account; it cannot change them.
 review|examples/service-door/service-door.bsh|read,exec,net|review|||||Review the change in the current folder, or the one the request names, and report defects.
-song-suno|examples/service-door/song-suno.bsh|read,write,exec,net,spend||song|browser|has=bashy has=jq has=curl has=ffprobe
-image-chatgpt|examples/service-door/image-chatgpt.bsh|read,write,exec,net,spend||image.generate,image.edit|browser|has=bashy has=jq has=curl has=ffprobe
-animate-kling|examples/service-door/animate-kling.bsh|read,write,exec,net,spend||animate|browser|has=bashy has=jq has=curl has=ffprobe
-tavily|examples/service-door/search-provider.bsh|read,exec,net|tavily|search|api
-brave|examples/service-door/search-provider.bsh|read,exec,net|brave|search|api
-serper|examples/service-door/search-provider.bsh|read,exec,net|serper|search|api
++song-suno|examples/service-door/song-suno.bsh|read,write,exec,net,spend||song|browser|has=bashy has=jq has=curl has=ffprobe
++image-chatgpt|examples/service-door/image-chatgpt.bsh|read,write,exec,net,spend||image.generate,image.edit|browser|has=bashy has=jq has=curl has=ffprobe
++animate-kling|examples/service-door/animate-kling.bsh|read,write,exec,net,spend||animate|browser|has=bashy has=jq has=curl has=ffprobe
++tavily|examples/service-door/search-provider.bsh|read,exec,net|tavily|search|api
++brave|examples/service-door/search-provider.bsh|read,exec,net|brave|search|api
++serper|examples/service-door/search-provider.bsh|read,exec,net|serper|search|api
 search-claude|examples/service-door/search-claude.bsh|read,exec,net||search|vendor|claude>=2.1.284
 search-codex|examples/service-door/search-codex.bsh|read,exec,net||search|vendor|has=codex
 search-agy|examples/service-door/search-agy.bsh|read,exec,net||search|vendor|has=agy
 search-muse|examples/service-door/search-muse.bsh|read,exec,net||search|vendor|has=muse
-song-acestep|examples/oss-rods/song-acestep.bsh|read,write,exec,net||song|oss|has=uv has=ffmpeg has=git
-image-klein|examples/oss-rods/image-klein.bsh|read,write,exec,net||image.generate,image.edit|oss|has=uv
-narrate-local|examples/oss-rods/narrate-local.bsh|read,write,exec,net||narrate|oss|has=uv has=ffmpeg
-transcribe-whisperx|examples/oss-rods/transcribe-whisperx.bsh|read,write,exec,net||transcribe|oss|has=uv has=ffmpeg
++song-acestep|examples/oss-rods/song-acestep.bsh|read,write,exec,net||song|oss|has=uv has=ffmpeg has=git
++image-klein|examples/oss-rods/image-klein.bsh|read,write,exec,net||image.generate,image.edit|oss|has=uv
++narrate-local|examples/oss-rods/narrate-local.bsh|read,write,exec,net||narrate|oss|has=uv has=ffmpeg
++transcribe-whisperx|examples/oss-rods/transcribe-whisperx.bsh|read,write,exec,net||transcribe|oss|has=uv has=ffmpeg
 translate-ollama|examples/oss-rods/translate-ollama.bsh|read,write,exec,net||translate,text|oss|has=curl
 animate-prerendered|examples/oss-rods/animate-prerendered.bsh|read,write,exec||animate|oss|has=ffmpeg|/takes_dir=.
-animate-echomimic|examples/oss-rods/animate-echomimic.bsh|read,write,exec,net||animate|oss|has=uv|/model=^echomimic
-song-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|song|song|api|has=jq has=curl has=ffprobe has=python3
-image-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|image|image.generate,image.edit|api|has=jq has=curl has=ffprobe has=python3
-animate-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|animate|animate|api|has=jq has=curl has=ffprobe has=python3
++animate-echomimic|examples/oss-rods/animate-echomimic.bsh|read,write,exec,net||animate|oss|has=uv|/model=^echomimic
++song-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|song|song|api|has=jq has=curl has=ffprobe has=python3
++image-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|image|image.generate,image.edit|api|has=jq has=curl has=ffprobe has=python3
++animate-replicate|examples/api-rods/replicate-media.bsh|read,write,exec,net,spend|animate|animate|api|has=jq has=curl has=ffprobe has=python3
 shape-feed|examples/shape-feed/shape-feed.bsh|read,write,exec,net
 ask-route|examples/ask-route/ask-route.bsh|read,write,exec
 show-app|examples/show-app/show-app.bsh|read,exec
@@ -350,6 +357,7 @@ add_failed() {
 cmd_apply() {
     upgrade=$1; force=$2
     registered=0; skipped=0; skipped_names=
+    replicate= # its tool record belongs to the *-replicate commands
     failed=0; failed_names= # registrations and app setups that did not work
     source_from="from the source pin"
     [ -n "${BASHY_DEFAULTS_EMBEDDED_DIR:-}" ] && source_from="from the copy embedded in this bashy binary"
@@ -381,7 +389,10 @@ cmd_apply() {
     # process hangs once the list outgrows the 4 KiB pipe buffer.
     while IFS='|' read -r name rel effects role provides route requires accepts synopsis; do
         [ -n "$name" ] || continue
+        case $name in +*) asked=$only; name=${name#+} ;; *) asked=1 ;; esac
         wanted "$name" || continue
+        [ -n "$asked" ] || shipped_path "$(registered_path "$name")" || continue
+        case $rel in */replicate-media.bsh) replicate=1 ;; esac
         path=$(default_path "$rel")
         if [ ! -f "$path" ]; then
             if [ "$verbose" != 1 ]; then
@@ -475,7 +486,7 @@ cmd_apply() {
         esac
     done <<< "$DEFAULT_COMMANDS"
     tool_path="$src/examples/api-rods/replicate.yaml"
-    if ! wanted replicate-media; then
+    if [ -z "$replicate" ] && { [ -z "$only" ] || ! wanted replicate-media; }; then
         :
     elif [ -f "$tool_path" ]; then
         # The child tool command opens the YAML using native filesystem paths.
@@ -564,9 +575,11 @@ cmd_status() {
     fi
     while IFS='|' read -r name rel effects role provides route requires; do
         [ -n "$name" ] || continue
+        absent=missing
+        case $name in +*) name=${name#+}; absent="not set up (to set it up: $PROG apply --only $name)" ;; esac
         current=$(registered_path "$name")
         if [ -z "$current" ]; then
-            state=missing
+            state=$absent
         elif [ "$current" = "$(registry_path "$(default_path "$rel")")" ]; then
             state=default
         elif [ "$current" = "$(registry_path "$(old_default_path "$rel")")" ]; then

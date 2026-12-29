@@ -104,7 +104,40 @@ var shippedOperatorOnly = map[string]string{
 var (
 	shippedOnce  sync.Once
 	shippedIndex map[string]shippedTool
+	shippedAsked map[string]shippedTool // known, but only set up when asked for
 )
+
+// shippedOutReasons reads the "out" lines of examples-scope.txt: the names a
+// new computer does not get by itself, and why.
+func shippedOutReasons() map[string]string {
+	out := map[string]string{}
+	data, _ := fs.ReadFile(adapterembed.FS, "examples-scope.txt")
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		if f := strings.SplitN(line, "|", 3); len(f) == 3 && f[1] == "out" && !strings.HasPrefix(line, "#") {
+			out[f[0]] = f[2]
+		}
+	}
+	return out
+}
+
+// shippedOnRequest answers a name that is not set up on first use: why, and
+// the command that sets it up. A registered one never gets here.
+func shippedOnRequest(name string) (string, bool) {
+	if certProfile() {
+		return "", false
+	}
+	shippedTools()
+	t, ok := shippedAsked[name]
+	if !ok {
+		return "", false
+	}
+	setup := shippedSetupCommand(t, "")
+	if t.Kind == shippedDefault {
+		setup = "bashy bashy-defaults apply --only " + name
+	}
+	return fmt.Sprintf("bashy: %s is not set up on this computer: %s, so bashy does not set it up by itself.\n  to set it up: %s\n",
+		name, shippedOutReasons()[name], setup), true
+}
 
 // externalExampleIndex reads the generated examples-index.txt embedded from
 // the pinned dhnt/examples register.sh files. There is no hand-kept list.
@@ -147,6 +180,13 @@ func shippedTools() map[string]shippedTool {
 		}
 		for n, fe := range adaptedVerbs {
 			idx[n] = shippedTool{Name: n, Kind: shippedAdapter, Source: fe[0] + "/" + fe[1]}
+		}
+		shippedAsked = map[string]shippedTool{}
+		for n := range shippedOutReasons() {
+			if t, ok := idx[n]; ok && t.Kind != shippedAdapter {
+				shippedAsked[n] = t
+				delete(idx, n)
+			}
 		}
 		shippedIndex = idx
 	})

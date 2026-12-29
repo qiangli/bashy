@@ -228,7 +228,8 @@ piped stdin, so never pass secrets that way. Copy files with `scp -P 2222` /
 ## Cloud servers (DigitalOcean, AWS, Azure, Google Cloud, …)
 
 **Satellite owner, one command (AWS).** The satellite itself, from plan to
-teardown, is one Bash# skill-script acting for the owner:
+teardown, is one Bash# skill-script acting for the owner. A new computer gets
+it with `bashy bashy-defaults apply --only satellite-provision`; then
 `bashy satellite-provision check|register|plan|up|invite|share-llm|down
 --satellite <id>` (`plan` creates nothing; mutating verbs refuse without
 `--yes`). Runbook: `bashy kb show provision-a-satellite-on-aws-lightsail`.
