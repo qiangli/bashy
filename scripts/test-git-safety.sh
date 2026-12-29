@@ -42,6 +42,9 @@ bgit() { "$BIN" git "$@"; }
 FAILS=0
 CASES=0
 
+# Each case runs as "( ... ) && pass_case || fail_case", where bash ignores
+# set -e: a check that is not the last command of its case needs "|| exit 1".
+
 pass_case() {
   CASES=$((CASES + 1))
   printf 'PASS [%02d] %s\n' "$CASES" "$1"
@@ -280,7 +283,7 @@ mkrepo "$TMP/c18"
 (
   cd "$TMP/c18"
   bgit checkout HEAD >/dev/null 2>&1
-  [[ "$(cat .git/HEAD)" == "ref: refs/heads/main" ]]
+  [[ "$(cat .git/HEAD)" == "ref: refs/heads/main" ]] || exit 1
   bgit checkout @ >/dev/null 2>&1
   [[ "$(cat .git/HEAD)" == "ref: refs/heads/main" ]]
 ) && pass_case "checkout HEAD and @ stay on branch" || fail_case "checkout HEAD and @ stay on branch" "detached HEAD unexpectedly"
@@ -310,7 +313,7 @@ if [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* && "$(uname -s)" != Wind
       bgit add a
       rc=0; bgit commit -m "blocked" >/dev/null 2>&1 || rc=$?
       rm -f ".git/hooks/$h"
-      [[ $rc -ne 0 && "$(bgit rev-parse HEAD)" == "$head_before" ]]
+      [[ $rc -ne 0 && "$(bgit rev-parse HEAD)" == "$head_before" ]] || exit 1
     done
     bgit commit -m "ok" >/dev/null 2>&1
     printf '#!/bin/sh\nexit 1\n' >.git/hooks/pre-push
@@ -342,7 +345,7 @@ if [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* && "$(uname -s)" != Wind
     bgit init -q -b main r
     bgit init -q -b main deep/r
     bgit init link/../created >/dev/null 2>&1
-    [[ -f deep/created/.git/HEAD && ! -e created ]]
+    [[ -f deep/created/.git/HEAD && ! -e created ]] || exit 1
     got_top=$(bgit -C link/../r rev-parse --show-toplevel)
     want_top=$(cd deep/r && pwd -P)
     [[ "$got_top" == "$want_top" ]]
@@ -353,11 +356,15 @@ fi
 mkrepo "$TMP/c23"
 (
   cd "$TMP/c23"
-  bgit mv b b_renamed
+  # Two equal files renamed at once: which became which is ambiguous.
+  printf 'same\n' >t1
+  printf 'same\n' >t2
+  bgit add t1 t2 && bgit commit -qm twins || exit 1
+  bgit mv t1 u1 && bgit mv t2 u2 || exit 1
   printf 'unstaged edit\n' >a
   before_objs=$(find .git/objects -type f | LC_ALL=C sort)
   cp .git/index "$TMP/c23.idx"
-  rc=0; bgit commit -a -m "rename and edit" >/dev/null 2>&1 || rc=$?
+  rc=0; bgit commit -a -m "ambiguous renames and edit" >/dev/null 2>&1 || rc=$?
   after_objs=$(find .git/objects -type f | LC_ALL=C sort)
   [[ $rc -ne 0 && "$before_objs" == "$after_objs" ]] && cmp -s .git/index "$TMP/c23.idx"
 ) && pass_case "refused commit leaves .git/objects and .git/index untouched" || fail_case "refused commit leaves .git/objects and .git/index untouched" "mutated objects or index on refusal"
@@ -370,7 +377,7 @@ mkrepo "$TMP/c23"
   printf 'x\n' >x
   bgit add x
   rc=0; bgit reset HEAD >/dev/null 2>&1 || rc=$?
-  [[ $rc -ne 0 ]]
+  [[ $rc -ne 0 ]] || exit 1
   bgit reset >/dev/null 2>&1
   [[ -z "$(bgit ls-files)" ]]
 ) && pass_case "reset HEAD fails on unborn branch while bare reset unstages" || fail_case "reset HEAD fails on unborn branch while bare reset unstages" "silent exit 0 on unborn reset HEAD"
@@ -396,6 +403,45 @@ mkrepo "$TMP/c26"
   rc2=0; bgit push origin dup >/dev/null 2>&1 || rc2=$?
   [[ $rc1 -ne 0 && $rc2 -ne 0 ]]
 ) && pass_case "push rejects empty remote and ambiguous branch/tag refspec" || fail_case "push rejects empty remote and ambiguous branch/tag refspec" "pushed on empty remote or ambiguous ref"
+
+# 27. a file replaced by a folder, or a folder by a file, commits in full or
+# is refused; either way the work on disk stays
+swap_case() {
+  local d="$TMP/c27-$1-$2" rc=0 want got
+  mkrepo "$d"
+  (
+    cd "$d"
+    if [[ $1 == file2dir ]]; then
+      rm a && mkdir a && printf 'new work\n' >a/x || exit 1
+      want=a/x path=a
+    else
+      rm -r sub && printf 'new work\n' >sub || exit 1
+      want=sub path=sub
+    fi
+    before=$(bgit rev-parse HEAD) || exit 1
+    case $2 in
+      all) bgit add -A >/dev/null 2>&1 && bgit commit -qm swap >/dev/null 2>&1 || rc=$? ;;
+      tracked) bgit commit -qam swap >/dev/null 2>&1 || rc=$? ;;
+      only) bgit commit -qm swap -- "$path" >/dev/null 2>&1 || rc=$? ;;
+    esac
+    [[ -f $want && "$(cat "$want")" == "new work" ]] || exit 1
+    if [[ $rc -ne 0 ]]; then
+      [[ "$(bgit rev-parse HEAD)" == "$before" ]]
+    elif [[ $2 == all ]]; then
+      got=$(bgit show "HEAD:$want") || exit 1
+      [[ "$got" == "new work" ]]
+    else
+      # As in git, only the removal is recorded; the new path stays untracked.
+      got=$(bgit ls-tree -r --name-only HEAD) || exit 1
+      [[ -n "$got" ]] && ! grep -qxE "$path|$path/.*" <<<"$got"
+    fi
+  )
+}
+for swap in file2dir dir2file; do
+  for how in all tracked only; do
+    swap_case "$swap" "$how" && pass_case "$swap then commit ($how) keeps the work" || fail_case "$swap then commit ($how) keeps the work" "work lost, or commit incomplete"
+  done
+done
 
 if [[ $FAILS -ne 0 ]]; then
   printf 'test-git-safety: %d/%d cases FAILED\n' "$FAILS" "$CASES" >&2
