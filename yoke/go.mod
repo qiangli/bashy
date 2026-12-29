@@ -155,7 +155,7 @@ require (
 	github.com/prometheus/statsd_exporter v0.29.0 // indirect
 	github.com/qiangli/bash v0.0.0-20261229085739-ea63272d798b // indirect
 	github.com/qiangli/bonsai v0.0.0-20261123172747-32d78887eb27 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261229132354-cf1db6497b31 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261229152850-47be093d88f4 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
@@ -279,7 +279,7 @@ replace github.com/odvcencio/gotreesitter => github.com/qiangli/gotreesitter v0.
 
 replace modernc.org/sqlite => github.com/qiangli/sqlite v1.50.2-0.20261018085128-5fb52bf328cb
 
-replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261229132358-3adb376b18b5
+replace github.com/qiangli/ycode/examples/genie v0.0.0 => github.com/qiangli/ycode/examples/genie v0.0.0-20261229153914-74f7ae8c99ac
 
 // viper v1.4.0 (via the umbrella workspace) requires the pre-split monolithic
 // github.com/ugorji/go v1.1.4, which still contains the codec package that
@@ -314,7 +314,7 @@ require (
 	github.com/qiangli/bashy/custom v0.0.0-00010101000000-000000000000
 	github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be
-	github.com/qiangli/yoke v0.0.0-20261229132354-cf1db6497b31
+	github.com/qiangli/yoke v0.0.0-20261229152850-47be093d88f4
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -325,4 +325,4 @@ require (
 
 // bashy git needs the changes in this copy (Sprint 980); a replace is not
 // passed on by the module that declares it.
-replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261229132354-cf1db6497b31
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261229152850-47be093d88f4

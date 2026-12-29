@@ -1547,9 +1547,10 @@ PASS TestTeamChangeRefusals
 exit: 0
 
 ### A-165
-Browser. A Change button stands beside the assistant, the steward and each sprint's manager. It lists every member; one who cannot be chosen stays in the list with the reason in plain words and no button. A choice asks before it changes anything. A phone sees the rows and no button.
+Browser. A Change button stands beside the assistant, the steward and each sprint's manager. It lists every member; one who cannot be chosen stays in the list with the reason in plain words and no button. A choice asks before it changes anything. A choice that is open stays open when the list refreshes. A phone sees the rows and no button.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChainInBrowser
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChainInBrowser && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChoiceSurvivesRefresh
 PASS TestTeamChainInBrowser
+PASS TestTeamChoiceSurvivesRefresh
 ```
 exit: 0

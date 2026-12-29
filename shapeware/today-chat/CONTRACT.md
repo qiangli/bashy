@@ -1609,10 +1609,11 @@ PASS TestDesktopSessionMovesWhenThePersonLogsIn
 exit: 0
 
 ### A-168
-Browser. Words typed but not sent survive leaving the page and coming back. Each agent keeps its own text, the agent being written to opens again, and text that was sent or cleared stays gone.
+Browser. Words typed but not sent survive leaving the page and coming back. Each agent keeps its own text, the agent being written to opens again, and text that was sent or cleared stays gone. Words typed before any agent is shown go to the agent that opens.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayKeepsUnsentText
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayKeepsUnsentText && session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedTodayEarlyWords
 PASS TestTodayKeepsUnsentText
+PASS TestHostedTodayEarlyWords
 ```
 exit: 0
 
