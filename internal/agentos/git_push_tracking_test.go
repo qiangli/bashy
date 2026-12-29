@@ -3,6 +3,7 @@ package agentos
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -32,6 +33,17 @@ func TestGitPushSetUpstream(t *testing.T) {
 		{"main", "-u origin HEAD", "", false},
 		{"topic/one", "-u origin topic/one", "", true},
 		{"topic/one", "-u origin HEAD", "published", true},
+		{"main", "-u origin", "tracked", false},
+		{"main", "-u", "tracked", false},
+		{"main", "-u origin", "missing", false},
+		{"main", "-u", "missing", false},
+		{"main", "-u origin", "simple", false},
+		{"main", "-u", "simple", false},
+		{"topic/one", "-u", "sole", false},
+		{"topic/one", "-u fork", "sole", false},
+		{"main", "-u", "auto", false},
+		{"main", "-u origin", "current", false},
+		{"main", "-u fork", "other", false},
 	} {
 		t.Run(tc.args+"/"+tc.setup, func(t *testing.T) {
 			run := func(native bool) state {
@@ -49,9 +61,37 @@ func TestGitPushSetUpstream(t *testing.T) {
 				host(remote, "init", "-q", "--bare")
 				host(repo, "init", "-q", "-b", tc.branch)
 				host(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "base", "--allow-empty")
-				host(repo, "remote", "add", "origin", remote)
-				if tc.setup == "published" {
+				name := "origin"
+				if tc.setup == "sole" {
+					name = "fork"
+				}
+				host(repo, "remote", "add", name, remote)
+				switch tc.setup {
+				case "tracked", "other":
+					host(repo, "config", "branch."+tc.branch+".remote", name)
+					host(repo, "config", "branch."+tc.branch+".merge", "refs/heads/"+tc.branch)
+					if tc.setup == "other" {
+						remote = t.TempDir()
+						host(remote, "init", "-q", "--bare")
+						host(repo, "remote", "add", "fork", remote)
+					}
+				case "simple", "current":
+					host(repo, "config", "push.default", tc.setup)
+				case "auto":
+					host(repo, "config", "push.autoSetupRemote", "true")
+				case "published":
 					host(repo, "push", "origin", "HEAD")
+				}
+				marker := filepath.Join(repo, ".git", "hook-ran")
+				refuse := tc.setup == "sole" || tc.setup == "simple" || tc.setup == "missing"
+				if refuse {
+					hook := filepath.Join(repo, ".git", "hooks", "pre-push")
+					if err := os.MkdirAll(filepath.Dir(hook), 0755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(hook, []byte("#!/bin/sh\necho invoked >.git/hook-ran\n"), 0755); err != nil {
+						t.Fatal(err)
+					}
 				}
 				args := append([]string{"push"}, strings.Fields(tc.args)...)
 				cwd := repo
@@ -75,16 +115,24 @@ func TestGitPushSetUpstream(t *testing.T) {
 					t.Chdir(cwd)
 					var msg string
 					code, msg = runGitFrontDoor(t, args)
-					if code != 0 {
-						t.Log(msg)
+					if refuse && !strings.Contains(msg, "bashy git push -u "+name+" "+tc.branch) {
+						t.Errorf("missing upstream advice: %q", msg)
 					}
 				} else {
 					cmd := exec.Command(git, args...)
 					cmd.Dir = cwd
-					if out, err := cmd.CombinedOutput(); err != nil {
+					if out, err := cmd.CombinedOutput(); err != nil && (!refuse || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 128) {
 						t.Fatalf("%v: %s", err, out)
 					}
 					code = cmd.ProcessState.ExitCode()
+				}
+				if refuse {
+					if code != 128 {
+						t.Errorf("expected refusal, exit %d", code)
+					}
+					if _, err := os.Stat(marker); !os.IsNotExist(err) {
+						t.Error("pre-push ran before refusal")
+					}
 				}
 				var tracking []string
 				for line := range strings.SplitSeq(host(repo, "config", "--local", "--list"), "\n") {

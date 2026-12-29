@@ -741,9 +741,6 @@ func gitPushCmd() *cobra.Command {
 					return outgit.ErrUnsupported
 				}
 			}
-			if setUpstream && branch == "" {
-				return outgit.ErrUnsupported
-			}
 			opts := outgit.PushOptions{
 				SetUpstream: setUpstream,
 				RunHooks:    true,
@@ -786,6 +783,13 @@ func gitPushCmd() *cobra.Command {
 				return renderGitResult(cmd, res)
 			}
 			result, err := outgit.Push(opts)
+			var missing *outgit.NoUpstreamError
+			if errors.As(err, &missing) {
+				return renderGitResult(cmd, &outgit.ExecResult{
+					ExitCode: 128,
+					Stderr:   fmt.Sprintf("fatal: %s\nTo push the current branch and set the remote as upstream, use\n\n    bashy git push -u %s %s\n", missing, missing.Remote, missing.Branch),
+				})
+			}
 			if err != nil {
 				return err
 			}
