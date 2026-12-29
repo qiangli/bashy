@@ -133,11 +133,6 @@ if test -n '$FOCUS'; then
 	esac
 fi
 printf '### bashy-git call: %s\n' "\$(printf '%s ' "\$@" | tr '\n' ' ' | sed 's/ *\$//')" >>"\$log"
-# The library makes some test repositories with an empty template. That is its
-# own set-up, before the first test; refused, it would hide the whole script.
-if test \$# = 3 && test "\$1 \$2" = 'init --template='; then
-	case "\$3" in *'/trash directory.'*) set -- init "\$3" ;; esac
-fi
 # The suite names its first branch through a variable only real git reads.
 if test "\$1" = init && test -n "\$GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME"; then
 	case " \$* " in
