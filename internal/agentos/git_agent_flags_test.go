@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,5 +97,54 @@ func TestGitAgentFlags(t *testing.T) {
 	must(t, clone, "push", "--tags")
 	if tags := must(t, origin, "tag"); !strings.Contains(tags, "v3") {
 		t.Fatalf("push --tags did not send v3: %q", tags)
+	}
+}
+
+// fetch --prune deletes the tracking name of a branch that is gone, and only
+// that; --tags with pruning on never deletes a tag that only the clone has.
+func TestBashyGitFetchPrune(t *testing.T) {
+	root := t.TempDir()
+	git := func(dir string, args ...string) (string, error) {
+		t.Chdir(dir)
+		cmd := gitCmd()
+		buf := &bytes.Buffer{}
+		cmd.SetOut(buf)
+		cmd.SetErr(buf)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return buf.String(), err
+	}
+	must := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := git(dir, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+	origin := filepath.Join(root, "origin")
+	must(root, "init", "-b", "main", origin)
+	must(origin, "commit", "--allow-empty", "-m", "one", "--author-name", "T", "--author-email", "t@example.com")
+	must(origin, "tag", "there")
+	for i, args := range [][]string{{"--tags"}, {"-p"}, {"--prune"}, {"--prune", "origin"}, {"--prune", "--tags"}, {"--no-prune"}} {
+		must(origin, "branch", "gone")
+		clone := filepath.Join(root, fmt.Sprint("clone", i))
+		must(root, "clone", origin, clone)
+		must(clone, "tag", "mine")
+		must(clone, "config", "fetch.prune", "true")
+		must(origin, "branch", "-D", "gone")
+		must(clone, append([]string{"fetch"}, args...)...)
+		refs := must(clone, "for-each-ref")
+		if got, want := strings.Contains(refs, "origin/gone"), args[0] == "--no-prune"; got != want {
+			t.Errorf("fetch %v: tracking branch kept is %v, want %v\n%s", args, got, want, refs)
+		}
+		for _, ref := range []string{"refs/tags/mine", "refs/tags/there", "refs/remotes/origin/main"} {
+			if !strings.Contains(refs, ref) {
+				t.Errorf("fetch %v lost %s\n%s", args, ref, refs)
+			}
+		}
+	}
+	if out, err := git(origin, "fetch", "--prune", "--no-prune"); err == nil {
+		t.Errorf("--prune with --no-prune accepted: %s", out)
 	}
 }

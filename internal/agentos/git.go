@@ -877,6 +877,8 @@ func gitFetchCmd() *cobra.Command {
 		sshKey   string
 		noTags   bool
 		allTags  bool
+		prune    bool
+		noPrune  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "fetch [remote] [refspec...]",
@@ -884,6 +886,7 @@ func gitFetchCmd() *cobra.Command {
 		Args:  cobra.ArbitraryArgs,
 		Example: `  bashy git fetch
   bashy git fetch origin
+  bashy git fetch --prune
   bashy git fetch --no-tags ../workspace feature:feature`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			remoteName := ""
@@ -897,27 +900,24 @@ func gitFetchCmd() *cobra.Command {
 			if allTags && noTags {
 				return fmt.Errorf("git fetch: --tags and --no-tags are mutually exclusive")
 			}
-			auth := outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}
-			if allTags {
-				// git fetch --tags: every tag in addition to what is
-				// normally fetched.
-				if len(refspecs) == 0 {
-					if _, err := outgit.Fetch(outgit.FetchOptions{Remote: remoteName, Auth: auth}); err != nil {
-						return err
-					}
-				}
-				refspecs = append(refspecs, "+refs/tags/*:refs/tags/*")
+			opts := outgit.FetchOptions{
+				Remote: remoteName, RefSpecs: refspecs, NoTags: noTags,
+				Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey},
 			}
-			result, err := outgit.Fetch(outgit.FetchOptions{
-				Remote:   remoteName,
-				RefSpecs: refspecs,
-				NoTags:   noTags,
-				Auth: outgit.AuthConfig{
-					Username: username,
-					Password: password,
-					SSHKey:   sshKey,
-				},
-			})
+			if prune || noPrune { // else the configuration decides
+				opts.Prune = &prune
+			}
+			result, err := outgit.Fetch(opts)
+			if err == nil && allTags {
+				// git fetch --tags: every tag in addition to what is fetched
+				// otherwise. A pass of its own, because these tags are never
+				// pruned: a tag that only this clone has must stay.
+				keep, warnings := false, result.Warnings
+				opts.RefSpecs, opts.Prune, opts.Append = []string{"+refs/tags/*:refs/tags/*"}, &keep, true
+				if result, err = outgit.Fetch(opts); err == nil {
+					result.Warnings = warnings + result.Warnings
+				}
+			}
 			if errors.Is(err, outgit.ErrFetchCheckedOut) {
 				return renderGitResult(cmd, &outgit.ExecResult{ExitCode: 128, Stderr: "fatal: " + err.Error() + "\n"})
 			}
@@ -937,6 +937,9 @@ func gitFetchCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sshKey, "ssh-key", "", "Path to SSH private key (ssh:// remotes)")
 	cmd.Flags().BoolVar(&noTags, "no-tags", false, "Do not fetch tags")
 	cmd.Flags().BoolVarP(&allTags, "tags", "t", false, "Fetch all tags from the remote, in addition to what is otherwise fetched")
+	cmd.Flags().BoolVarP(&prune, "prune", "p", false, "Delete remote-tracking refs whose branch is gone on the remote")
+	cmd.Flags().BoolVar(&noPrune, "no-prune", false, "Do not prune, whatever fetch.prune or remote.NAME.prune says")
+	cmd.MarkFlagsMutuallyExclusive("prune", "no-prune")
 	return cmd
 }
 
