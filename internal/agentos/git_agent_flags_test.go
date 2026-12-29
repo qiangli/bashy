@@ -144,6 +144,13 @@ func TestBashyGitFetchPrune(t *testing.T) {
 			}
 		}
 	}
+	// One fetch: the branch stays in FETCH_HEAD beside the tag.
+	clone := filepath.Join(root, "clone0")
+	must(clone, "fetch", "--tags")
+	head, err := os.ReadFile(filepath.Join(clone, ".git", "FETCH_HEAD"))
+	if err != nil || !strings.Contains(string(head), "branch 'main' of") || strings.Count(string(head), "tag 'there' of") != 1 {
+		t.Errorf("FETCH_HEAD after fetch --tags: %v\n%s", err, head)
+	}
 	if out, err := git(origin, "fetch", "--prune", "--no-prune"); err == nil {
 		t.Errorf("--prune with --no-prune accepted: %s", out)
 	}

@@ -901,23 +901,13 @@ func gitFetchCmd() *cobra.Command {
 				return fmt.Errorf("git fetch: --tags and --no-tags are mutually exclusive")
 			}
 			opts := outgit.FetchOptions{
-				Remote: remoteName, RefSpecs: refspecs, NoTags: noTags,
+				Remote: remoteName, RefSpecs: refspecs, Tags: allTags, NoTags: noTags,
 				Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey},
 			}
 			if prune || noPrune { // else the configuration decides
 				opts.Prune = &prune
 			}
 			result, err := outgit.Fetch(opts)
-			if err == nil && allTags {
-				// git fetch --tags: every tag in addition to what is fetched
-				// otherwise. A pass of its own, because these tags are never
-				// pruned: a tag that only this clone has must stay.
-				keep, warnings := false, result.Warnings
-				opts.RefSpecs, opts.Prune, opts.Append = []string{"+refs/tags/*:refs/tags/*"}, &keep, true
-				if result, err = outgit.Fetch(opts); err == nil {
-					result.Warnings = warnings + result.Warnings
-				}
-			}
 			if errors.Is(err, outgit.ErrFetchCheckedOut) {
 				return renderGitResult(cmd, &outgit.ExecResult{ExitCode: 128, Stderr: "fatal: " + err.Error() + "\n"})
 			}
