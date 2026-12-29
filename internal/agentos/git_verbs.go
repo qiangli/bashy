@@ -36,6 +36,7 @@ func gitConfigCmd() *cobra.Command {
 		getAll                bool
 		getRegexp             bool
 		list                  bool
+		add                   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "config [flags] <key> [value]",
@@ -48,6 +49,18 @@ func gitConfigCmd() *cobra.Command {
   bashy git config --global --get-all credential.https://github.com.helper
   bashy git config -f .gitmodules --get-regexp '^submodule\..*\.path$'`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if add {
+				// The line that a refusal for another owner's folder names.
+				if !global || len(args) != 2 || !strings.EqualFold(args[0], "safe.directory") || unset || get || getAll || getRegexp || list {
+					return fmt.Errorf("%w. Only bashy git config --global --add safe.directory FOLDER adds a value", outgit.ErrNeedsExternal([]string{"config", "--add"}))
+				}
+				res, err := outgit.Exec(cmd.Context(), ".", []string{"config", "--global", "--add", args[0], args[1]})
+				if err != nil {
+					return err
+				}
+				cmd.SilenceErrors = true
+				return renderGitResult(cmd, res)
+			}
 			if file != "" {
 				if unset {
 					return outgit.ErrNeedsExternal([]string{"config", "--unset", "-f", "--file"})
@@ -136,6 +149,7 @@ func gitConfigCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&file, "file", "f", "", "Use the given config file instead of the repository config")
 	cmd.MarkFlagsMutuallyExclusive("global", "local", "system", "file")
 	cmd.Flags().BoolVar(&unset, "unset", false, "Remove the key")
+	cmd.Flags().BoolVar(&add, "add", false, "With --global: add a folder to safe.directory, keeping those that are there")
 	cmd.Flags().BoolVar(&get, "get", false, "Read the key's value (the same as giving only the key)")
 	cmd.Flags().BoolVar(&getAll, "get-all", false, "Read every value of a multi-valued key, one per line (system, global, then local; only the global file with --global)")
 	cmd.Flags().BoolVar(&getRegexp, "get-regexp", false, "Match keys against a regular expression")

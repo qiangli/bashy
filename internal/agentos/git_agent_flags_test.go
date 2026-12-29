@@ -155,3 +155,50 @@ func TestBashyGitFetchPrune(t *testing.T) {
 		t.Errorf("--prune with --no-prune accepted: %s", out)
 	}
 }
+
+// A folder of another user is refused, and the line in the refusal works.
+func TestBashyGitOwnerExceptionLineWorks(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("GIT_CONFIG_GLOBAL", "")
+	os.Unsetenv("GIT_CONFIG_GLOBAL")
+	dir := filepath.Join(home, "with space")
+	git := func(args ...string) (string, error) {
+		cmd := gitCmd()
+		buf := &bytes.Buffer{}
+		cmd.SetOut(buf)
+		cmd.SetErr(buf)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return buf.String(), err
+	}
+	if out, err := git("init", "-b", "main", dir); err != nil {
+		t.Fatal(out, err)
+	}
+	t.Chdir(dir)
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "true")
+	out, err := git("status", "--porcelain")
+	if err == nil || !strings.Contains(out, "bashy git config --global --add safe.directory ") {
+		t.Fatalf("another owner's folder: %v\n%s", err, out)
+	}
+	physical, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{"/elsewhere", filepath.ToSlash(physical)} {
+		if out, err := git("config", "--global", "--add", "safe.directory", folder); err != nil {
+			t.Fatal(out, err)
+		}
+	}
+	if out, err := git("status", "--porcelain"); err != nil {
+		t.Fatalf("after the exception: %v\n%s", err, out)
+	}
+	if out, _ := git("config", "--global", "--get-all", "safe.directory"); strings.Count(out, "\n") != 2 {
+		t.Errorf("safe.directory = %q, want both folders", out)
+	}
+	if out, err := git("config", "--global", "--add", "user.name", "x"); err == nil {
+		t.Errorf("--add for another key accepted: %s", out)
+	}
+}
