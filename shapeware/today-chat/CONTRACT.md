@@ -1640,3 +1640,31 @@ PASS TestPhoneRefusalSaysWhatToDo
 PASS TestPhoneSignInLastsAsLongAsThePairing
 ```
 exit: 0
+
+### A-172
+Browser. The chat's top bar holds one switch, Chat and Terminal, that keeps its place and marks the open view. An agent without a running session says so under Terminal, and the owner can start one there, the assistant included; its terminal then opens. Watching never takes the keyboard. Changing the agent goes back to Chat. Where Terminal is not allowed (a phone without the right, dhnt.io) only the title Chat is left.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatTerminalTabs && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAvailability
+PASS TestTodayChatTerminalTabs
+PASS TestTodayTerminalAvailability
+```
+exit: 0
+
+### A-173
+A session that a restart of the computer ended is no address and blocks nothing: its member is offered a new start, and the start replaces the ended session. A session that still runs refuses a second one.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentpool TestTodayLeaseReplacesEndedSession && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayEndedMemberCanStart
+PASS TestTodayLeaseReplacesEndedSession
+PASS TestTodayEndedMemberCanStart
+```
+exit: 0
+
+### A-174
+Browser. The chat link beside a sprint's manager opens Today's chat with whoever holds that seat now, never a new conversation under a recorded name. The link names the sprint's seat only; any other address in it is ignored. A sprint without a manager to chat with says so. Without Today, or behind the relay, the link opens Meet as before.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayOpensManagerSeat && session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMSprintManagerChatOpensTodaySeat && session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMSprintLinksToItsMeetRoomAndManagerChat
+PASS TestTodayOpensManagerSeat
+PASS TestDOMSprintManagerChatOpensTodaySeat
+PASS TestDOMSprintLinksToItsMeetRoomAndManagerChat
+```
+exit: 0
