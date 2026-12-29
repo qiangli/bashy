@@ -2,6 +2,7 @@ package agentos
 
 import (
 	"fmt"
+	outgit "github.com/qiangli/yoke/git"
 	"strings"
 )
 
@@ -75,7 +76,7 @@ func splitGitGlobals(args []string) (dirs, rest []string, err error) {
 		case gitNoopGlobals[a]:
 			i++
 		case gitValueGlobals[a] || gitValueGlobals[strings.SplitN(a, "=", 2)[0]]:
-			return nil, nil, fmt.Errorf("git %s is not applied by bashy's native git engine; retry with --external to run it on a host git", a)
+			return nil, nil, outgit.ErrNeedsExternal([]string{a})
 		default:
 			return dirs, finish(args[i:]), nil
 		}

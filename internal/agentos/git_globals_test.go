@@ -69,11 +69,11 @@ func TestGitDashCExternalStillWorks(t *testing.T) {
 	}
 }
 
-func TestGitUnappliableGlobalNamesExternal(t *testing.T) {
+func TestGitUnappliableGlobalNamesSelection(t *testing.T) {
 	repo := gitGlobalsRepo(t)
 	_, errOut, code := runGitDoor(t, repo, "--git-dir=x", "status", "--short")
-	if code == 0 || !strings.Contains(errOut, "--external") {
-		t.Fatalf("-c natively: want refusal naming --external, code=%d stderr=%q", code, errOut)
+	if code == 0 || !strings.Contains(errOut, "--git-dir") || !strings.Contains(errOut, "nothing was changed") || strings.Contains(errOut, "--external") {
+		t.Fatalf("-c natively: want repository selection error, code=%d stderr=%q", code, errOut)
 	}
 }
 
@@ -94,7 +94,7 @@ func TestSplitGitGlobals(t *testing.T) {
 		{[]string{"--git-dir=/x", "log"}, []string{"--git-dir=/x", "log"}, nil, ""},
 		{[]string{"--work-tree", "/x", "-C", "d", "--no-pager", "-c", "a=b", "--git-dir", "g", "add", "f"}, []string{"--work-tree=/x", "-c", "a=b", "--git-dir=g", "add", "f"}, []string{"d"}, ""},
 		{[]string{"--git-dir"}, nil, nil, "no directory given"},
-		{[]string{"--namespace=n", "log"}, nil, nil, "--external"},
+		{[]string{"--namespace=n", "log"}, nil, nil, "--namespace"},
 		{[]string{"--version"}, []string{"--version"}, nil, ""},
 	}
 	for _, tc := range cases {
@@ -202,5 +202,42 @@ func TestGitDirAndWorkTreeDoor(t *testing.T) {
 	}
 	if _, stderr, code := runGitDoor(t, other, "--git-dir="+admin, "--work-tree="+other, "commit", "-m", "x"); code == 0 || stderr == "" {
 		t.Fatalf("a verb the engine cannot place must refuse: %d %q", code, stderr)
+	}
+}
+
+func TestGitNativeReadsOnly(t *testing.T) {
+	repo := gitGlobalsRepo(t)
+	git := gitscm.Path()
+	if err := exec.Command(git, "-C", repo, "add", "new.txt").Run(); err != nil {
+		t.Fatal(err)
+	}
+	trap := t.TempDir()
+	marker := filepath.Join(trap, "called")
+	t.Setenv("MARKER", marker)
+	if err := os.WriteFile(filepath.Join(trap, "git"), []byte("#!/bin/sh\necho called >\"$MARKER\"\nexit 42\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, argv := range [][]string{{"ls-remote", "."}, {"log", "--format=%h %s"}, {"log", "--pretty=format:%H"}, {"diff", "--cached", "--name-only"}, {"diff", "HEAD"}, {"diff", "--", "a.txt"}} {
+		want, err := exec.Command(git, append([]string{"-C", repo}, argv...)...).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Run(argv[0], func(t *testing.T) {
+			t.Setenv("PATH", trap)
+			got, msg, code := runGitDoor(t, repo, argv...)
+			if code != 0 || got != string(want) {
+				t.Errorf("%q: %d %q %q want %q", argv, code, got, msg, want)
+			}
+		})
+	}
+	t.Setenv("PATH", trap)
+	for _, argv := range [][]string{{"log", "--format=%s", "--no-merges"}, {"ls-remote", "--upload-pack=other", "."}, {"diff", "--cached", "--name-only", "--word-diff"}} {
+		_, msg, code := runGitDoor(t, repo, argv...)
+		if code == 0 || !strings.Contains(msg, "nothing was changed") {
+			t.Errorf("%q: %d %s", argv, code, msg)
+		}
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("started git")
 	}
 }

@@ -50,10 +50,10 @@ func gitConfigCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if file != "" {
 				if unset {
-					return fmt.Errorf("git config: --unset with -f/--file is not served natively; retry with: bashy git --external=true config -f %s --unset %s", file, strings.Join(args, " "))
+					return outgit.ErrNeedsExternal([]string{"config", "--unset", "-f", "--file"})
 				}
 				if len(args) > 1 {
-					return fmt.Errorf("git config: writing to -f/--file is not served natively; retry with: bashy git --external=true config -f %s %s", file, strings.Join(args, " "))
+					return outgit.ErrNeedsExternal([]string{"config", "-f", "--file"})
 				}
 				argv := []string{"config", "-f", file}
 				switch {
@@ -75,7 +75,7 @@ func gitConfigCmd() *cobra.Command {
 				return renderGitResult(cmd, res)
 			}
 			if list || getRegexp {
-				return fmt.Errorf("git config: --list and --get-regexp are served natively with -f/--file FILE; pass -f FILE or --external=true")
+				return fmt.Errorf("%w. Use bashy git config -f FILE with --list or --get-regexp", outgit.ErrNeedsExternal([]string{"config", "--list", "--get-regexp"}))
 			}
 			if len(args) == 0 {
 				return fmt.Errorf("git config: missing key")

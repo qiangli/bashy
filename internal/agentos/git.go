@@ -61,22 +61,22 @@ func gitSubmoduleShell(ctx context.Context, dir, script string, env []string) (s
 	return stdout.String(), stderr.String(), 0, err
 }
 
-// Yoke's engine decides which forms require PATH git. It inherits the process
-// environment for those children. At the limit, still serve native commands.
+// Ordinary reads and writes stay native. Only explicit compatibility calls
+// can delegate and therefore need the recursion guard.
 func gitExecOrExternal(ctx context.Context, dir string, args []string, external bool) (*outgit.ExecResult, error) {
-	delegate, guardErr := nextDelegation("git")
-	if guardErr != nil {
-		res, err := outgit.Exec(ctx, dir, args)
-		if err == outgit.ErrUnsupported && !external {
-			return nil, outgit.ErrNeedsExternal(args)
+	if external {
+		delegate, err := nextDelegation("git")
+		if err != nil {
+			return &outgit.ExecResult{Stderr: err.Error() + "\n", ExitCode: 128}, nil
 		}
-		if errors.Is(err, outgit.ErrUnsupported) {
-			return &outgit.ExecResult{Stderr: guardErr.Error() + "\n", ExitCode: 128}, nil
-		}
-		return res, err
+		defer delegate.enter()()
+		return outgit.RunExternal(ctx, dir, args)
 	}
-	defer delegate.enter()()
-	return outgit.ExecOrExternal(outgit.WithHostReads(ctx), dir, args, external)
+	res, err := outgit.Exec(ctx, dir, args)
+	if errors.Is(err, outgit.ErrUnsupported) {
+		return nil, outgit.ErrNeedsExternal(args)
+	}
+	return res, err
 }
 
 func gitCmd() *cobra.Command {
@@ -90,24 +90,8 @@ read paths (status, diff, log, branch, show, remote, fetch,
 merge-base, rev-list, ls-files, blame, grep), and local writes
 (merge fast-forward, tag, reset, rm, config).
 
-It is implemented on top of go-git/v5 and does NOT require a system
-'git' binary — that's the point: bashy stays self-sufficient on
-Windows machines where setting up real git is painful. Local-path
-remotes are served in-process too.
-
-pull and merge integrate fast-forwards only; local changes that don't
-conflict with the incoming commits survive, like real git. Diverged
-histories are an error — bashy git does not do conflict resolution.
-Beyond the verbs below, the native engine also serves cherry, revert,
-stash, worktree, clean and apply (dispatched automatically); still
-out of scope (use --external where a host git exists): rebase,
-bisect, submodules and the other verbs named below.
-
---external permits the host git binary as a fallback: verbs the
-native engine cannot serve run against system git with the verbatim
-arguments (stdout/stderr stream through; a missing binary fails
-loudly). Without the flag, unserved verbs fail with a workaround
-hint instead. Built-in verbs always run native.
+Local-path remotes are served in-process. Pull and merge support
+fast-forwards. Unsupported forms fail before making changes.
 
 Authentication for HTTPS remotes uses --username/--password when
 supplied, otherwise falls back to $GITHUB_TOKEN or $GIT_TOKEN as the
@@ -120,6 +104,7 @@ A direct git call under # Writes only: refuses hooks.
 @guard and @effects make no promises about programs a hook starts.`,
 	}
 	cmd.PersistentFlags().BoolVar(&external, "external", false, "allow falling back to the host git binary for verbs the native engine cannot serve (native remains the default)")
+	_ = cmd.PersistentFlags().MarkHidden("external")
 	cmd.AddCommand(
 		gitCloneCmd(),
 		gitInitCmd(),
@@ -185,10 +170,8 @@ A direct git call under # Writes only: refuses hooks.
 		}
 		verb := args[0]
 		if hint, ok := unimplementedGitVerbs[verb]; ok {
-			if external {
-				return fmt.Errorf("git %s is not served by the native engine, and no host git binary took it.\n%s", verb, hint)
-			}
-			return fmt.Errorf("git %s is not served by bashy's native git engine.\n%s\n(retry with --external=true where a host git binary exists)", verb, hint)
+			return fmt.Errorf("%w\n%s", err, hint)
+
 		}
 		return err
 	}
@@ -275,14 +258,10 @@ func renderGitResult(cmd *cobra.Command, res *outgit.ExecResult) error {
 // the engine still rejects. Keep in sync with yoke/git/GAPS.md.
 var unimplementedGitVerbs = map[string]string{
 	"rebase":      "it needs conflict resolution. Bring your branch up to date with \"bashy git merge <base>\" (fast-forward), or recreate it: checkout the base, \"checkout -b\" a fresh branch, and re-apply your changes",
-	"cherry-pick": "linear conflict-free picks run natively; --continue/--abort/--skip and conflicts need a host git (--external) or a by-hand re-apply (\"bashy git show <commit>\" prints the patch)",
-	"revert":      "single-commit reverts run natively; merges and sequencer flags need a host git (--external) or a by-hand inversion (\"bashy git show <commit>\" prints the patch)",
-	"stash":       "push/pop/apply/list/drop/show/clear run natively for supported forms; --index and conflict-producing application require a host git (--external)",
-	"apply":       "unified patches apply natively; binary patches and -R/--cached/--index need a host git (--external)",
-	"am":          "mailbox patch application is out of scope. Make the edits directly and commit",
-	"clean":       "clean -fd/-n runs natively; -x/-X/-e/-i need a host git (--external)",
-	"submodule":   "update --init [--recursive] [PATH...], status [--cached] [--recursive] [PATH...] and foreach [--quiet] [--recursive] CMD run natively; sync, add, deinit and the other forms need a host git (--external)",
-	"worktree":    "add/remove/list run natively; exotic flags need a host git (--external)",
+	"stash":       "push/pop/apply/list/drop/show/clear run natively for supported forms",
+	"cherry-pick": "bashy git show <commit> prints the patch for manual application",
+	"revert":      "bashy git show <commit> prints the patch for manual inversion",
+	"clean":       "bashy git clean -n previews untracked files",
 	"bisect":      "bisect is out of scope. \"bashy git checkout <commit>\" lets you test revisions manually",
 	"mergetool":   "interactive conflict resolution is out of scope",
 	"gc":          "object-store maintenance is unnecessary here — go-git repos work without it",
@@ -464,7 +443,7 @@ func gitCommitCmd() *cobra.Command {
 				case "user.name", "user.email":
 					config[key] = value
 				default:
-					return fmt.Errorf("git commit: -c %s=... is not served by the native commit path (only user.name/user.email identity overrides are); use a host git for this form", key)
+					return fmt.Errorf("%w (only user.name/user.email identity overrides are supported)", outgit.ErrNeedsExternal([]string{"commit", "-c"}))
 				}
 			}
 			// git-commit(1) <pathspec>...: everything after --, and every

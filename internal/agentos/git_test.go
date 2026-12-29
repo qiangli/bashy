@@ -530,9 +530,9 @@ func TestGitParityVerbsWiring(t *testing.T) {
 	}
 
 	// blame: host git's format is not reproduced natively, so it fails
-	// loudly and names --external rather than print a lookalike.
-	if _, err = run(t, "blame", "-L", "2,2", "a.txt"); err == nil || !strings.Contains(err.Error(), "--external=true") {
-		t.Errorf("blame: want a decline naming --external=true, got %v", err)
+	// loudly and names the refused form rather than print a lookalike.
+	if _, err = run(t, "blame", "-L", "2,2", "a.txt"); err == nil || !strings.Contains(err.Error(), "nothing was changed") || strings.Contains(err.Error(), "--external") {
+		t.Errorf("blame: want a native refusal, got %v", err)
 	}
 
 	// grep hit and miss (miss exits non-zero, like git grep); line
@@ -636,8 +636,8 @@ func TestGitUnimplementedVerbsError(t *testing.T) {
 		t.Errorf("rebase -i: %v", err)
 	}
 
-	// Truly unknown verbs carry the engine's external fallback hint too.
-	if _, err := run("frobnicate"); err == nil || !strings.Contains(err.Error(), "--external=true") {
+	// Truly unknown verbs carry the engine's refusal too.
+	if _, err := run("frobnicate"); err == nil || !strings.Contains(err.Error(), "nothing was changed") || strings.Contains(err.Error(), "--external") {
 		t.Errorf("frobnicate: %v", err)
 	}
 
@@ -887,7 +887,7 @@ func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 	if out, err := run("log", "--author=T"); err != nil || !strings.Contains(out, "base") {
 		t.Fatalf("native author filter: err=%v, output=%q", err, out)
 	}
-	if _, err := run("log", "--follow", "--", "a.txt"); err == nil || !strings.Contains(err.Error(), "--external=true") {
+	if _, err := run("log", "--follow", "--", "a.txt"); err == nil || !strings.Contains(err.Error(), "nothing was changed") || strings.Contains(err.Error(), "--external") {
 		t.Fatalf("native log unsupported flag: %v", err)
 	}
 	if out, err := run("log", "--external=true", "--follow", "--", "a.txt"); err != nil || !strings.Contains(out, "base") {
@@ -923,7 +923,7 @@ func TestGitCachedDiffAndExternalFallback(t *testing.T) {
 		t.Fatalf("native numstat: %v %q", err, out)
 	}
 	// An unsupported native form must require explicit delegation.
-	if out, err := run("diff", "--cached", "--word-diff=plain"); err == nil || !strings.Contains(err.Error(), "--external=true") {
+	if out, err := run("diff", "--cached", "--word-diff=plain"); err == nil || !strings.Contains(err.Error(), "nothing was changed") || strings.Contains(err.Error(), "--external") {
 		t.Fatalf("native refusal: err=%v, output=%q", err, out)
 	}
 	if out, err := run("diff", "--external=true", "--cached", "--word-diff=plain"); err != nil || !strings.Contains(out, "a.txt") || strings.Contains(out, "unknown flag") {
