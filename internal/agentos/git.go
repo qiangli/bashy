@@ -198,7 +198,7 @@ A direct git call under # Writes only: refuses hooks.
 			return err
 		}
 		verb := args[0]
-		if hint, ok := unimplementedGitVerbs[verb]; ok {
+		if hint, ok := gitRefusalHints[verb]; ok {
 			return fmt.Errorf("%w\n%s", err, hint)
 		}
 		return err
@@ -278,13 +278,10 @@ func renderGitResult(cmd *cobra.Command, res *outgit.ExecResult) error {
 	return nil
 }
 
-// unimplementedGitVerbs maps git verbs the native engine cannot serve
-// to a workaround hint. Verbs the engine HAS started serving (cherry,
-// revert, stash, worktree, clean, apply) are dispatched before this map
-// is consulted; their entries below cover only the flag combinations
-// the engine still rejects. Keep in sync with yoke/git/GAPS.md.
-var unimplementedGitVerbs = map[string]string{
-	"rebase":      "it needs conflict resolution. Bring your branch up to date with \"bashy git merge <base>\" (fast-forward), or recreate it: checkout the base, \"checkout -b\" a fresh branch, and re-apply your changes",
+// These hints accompany refusals only. The engine also serves some
+// forms of these verbs, including linear replays and tar archives.
+var gitRefusalHints = map[string]string{
+	"rebase":      "For a fast-forward use bashy git merge <base>.",
 	"stash":       "push/pop/apply/list/drop/show/clear run natively for supported forms",
 	"cherry-pick": "bashy git show <commit> prints the patch for manual application",
 	"revert":      "bashy git show <commit> prints the patch for manual inversion",
@@ -293,7 +290,7 @@ var unimplementedGitVerbs = map[string]string{
 	"mergetool":   "interactive conflict resolution is out of scope",
 	"gc":          "object-store maintenance is unnecessary here — go-git repos work without it",
 	"fsck":        "object-store verification is out of scope",
-	"archive":     "archive export is out of scope. \"bashy git checkout <rev>\" then copy the tree",
+	"archive":     "For a tar archive use bashy git archive --format=tar <rev>.",
 }
 
 func gitCloneCmd() *cobra.Command {

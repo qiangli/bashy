@@ -78,6 +78,7 @@ func TestGitRefusalHints(t *testing.T) {
 		args         []string
 		option, hint string
 	}{
+		{[]string{"archive", "--format=zip", "HEAD"}, "--format", "bashy git archive --format=tar"},
 		{[]string{"commit", "--dry-run", "-a", "-m", "preview"}, "--dry-run", "bashy git add"},
 		{[]string{"config", "--local", "user.name", "unused"}, "--local", "bashy git config user.name"},
 		{[]string{"config", "--list"}, "--list", "bashy git config -f FILE"},
