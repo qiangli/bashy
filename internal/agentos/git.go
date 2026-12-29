@@ -709,20 +709,21 @@ func gitLogCmd(external *bool) *cobra.Command {
 
 func gitPushCmd() *cobra.Command {
 	var (
-		force    bool
-		quiet    bool
-		username string
-		password string
-		sshKey   string
-		tags     bool
-		noVerify bool
+		setUpstream bool
+		force       bool
+		quiet       bool
+		username    string
+		password    string
+		sshKey      string
+		tags        bool
+		noVerify    bool
 	)
 	cmd := &cobra.Command{
-		Use:   "push [remote] [branch]",
+		Use:   "push [-u] [remote] [branch]",
 		Short: "Push the current branch to a remote",
 		Args:  cobra.MaximumNArgs(2),
 		Example: `  bashy git push
-  bashy git push origin main
+  bashy git push -u origin main
   bashy git push --force
   GITHUB_TOKEN=ghp_xxx bashy git push origin feature`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -740,11 +741,28 @@ func gitPushCmd() *cobra.Command {
 					return outgit.ErrUnsupported
 				}
 			}
+			if setUpstream && branch == "" {
+				return outgit.ErrUnsupported
+			}
+			opts := outgit.PushOptions{
+				SetUpstream: setUpstream,
+				RunHooks:    true,
+				NoVerify:    noVerify,
+				RepoPath:    findGitHere().root,
+				Remote:      remoteName,
+				Branch:      branch,
+				Force:       force,
+				Auth: outgit.AuthConfig{
+					Username: username,
+					Password: password,
+					SSHKey:   sshKey,
+				},
+			}
 			if tags {
 				// git push --tags: every tag (refs/tags/*), plus the
 				// branch when one is named.
 				if branch != "" {
-					if _, err := outgit.Push(outgit.PushOptions{RunHooks: true, NoVerify: noVerify, RepoPath: findGitHere().root, Remote: remoteName, Branch: branch, Force: force, Auth: outgit.AuthConfig{Username: username, Password: password, SSHKey: sshKey}}); err != nil {
+					if _, err := outgit.Push(opts); err != nil {
 						return err
 					}
 				}
@@ -767,19 +785,7 @@ func gitPushCmd() *cobra.Command {
 				}
 				return renderGitResult(cmd, res)
 			}
-			result, err := outgit.Push(outgit.PushOptions{
-				RunHooks: true,
-				NoVerify: noVerify,
-				RepoPath: findGitHere().root,
-				Remote:   remoteName,
-				Branch:   branch,
-				Force:    force,
-				Auth: outgit.AuthConfig{
-					Username: username,
-					Password: password,
-					SSHKey:   sshKey,
-				},
-			})
+			result, err := outgit.Push(opts)
 			if err != nil {
 				return err
 			}
@@ -790,6 +796,7 @@ func gitPushCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&setUpstream, "set-upstream", "u", false, "Set upstream for the pushed branch")
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Force push (replaces remote history)")
 	cmd.Flags().BoolVar(&noVerify, "no-verify", false, "Skip the pre-push hook")
 	cmd.Flags().BoolVar(&tags, "tags", false, "Push all tags (refs/tags/*), plus the named branch if any")
