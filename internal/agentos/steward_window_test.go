@@ -148,6 +148,24 @@ func TestStewardWindowStatusListsAgentsAndRunningAgent(t *testing.T) {
 			t.Fatalf("%s and %s are both listed for %s; the app lists one agent per tool and model", prev, a.Name, key)
 		}
 		seen[key] = a.Name
+		if st.Members[a.Name] != meet.StewardMemberOK {
+			t.Fatalf("%s is offered but its answer is %q", a.Name, st.Members[a.Name])
+		}
+	}
+	if len(st.Members) < len(st.Agents) {
+		t.Fatalf("%d answers for %d agents", len(st.Members), len(st.Agents))
+	}
+
+	// With no usable tool each agent still has its reason.
+	stewardOperable = func(string) (bool, string) { return false, "not installed" }
+	st = stewardWindowStatus()
+	if len(st.Agents) != 0 || len(st.Members) == 0 || st.Detail == "" {
+		t.Fatalf("no tool: %+v", st)
+	}
+	for name, answer := range st.Members {
+		if answer != meet.StewardMemberNotReady {
+			t.Fatalf("%s: %q", name, answer)
+		}
 	}
 }
 

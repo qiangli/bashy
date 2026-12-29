@@ -119,8 +119,9 @@ type stewardCandidate struct {
 // reported: an agent that silently vanishes from a roster is indistinguishable
 // from one that was never registered.
 type stewardSkip struct {
-	Name   string
-	Reason string
+	Name    string
+	Reason  string
+	NoQuota bool // the budget gate refused it; otherwise its tool is not ready
 }
 
 // stewardSelection is the outcome of a pick.
@@ -204,14 +205,14 @@ func selectStewardAgent(name, tool string, band int) (*stewardSelection, error) 
 			continue
 		}
 		if ok, reason := stewardOperable(t.Name); !ok {
-			sel.Skipped = append(sel.Skipped, stewardSkip{a.Name, reason})
+			sel.Skipped = append(sel.Skipped, stewardSkip{Name: a.Name, Reason: reason})
 			continue
 		}
 		// THE METER, NOT A GUESS. If the budget gate would refuse this model's
 		// next turn, it cannot steward — a seat that blocks on its first write
 		// is an unattended host wearing a steward's name.
 		if d := previewStewardBudget(m.Name, a.Name); !d.Allowed() {
-			sel.Skipped = append(sel.Skipped, stewardSkip{a.Name, "budget gate: " + d.Reason})
+			sel.Skipped = append(sel.Skipped, stewardSkip{Name: a.Name, Reason: "budget gate: " + d.Reason, NoQuota: true})
 			continue
 		}
 		sel.Runners = append(sel.Runners, c)
@@ -230,7 +231,8 @@ func selectStewardAgent(name, tool string, band int) (*stewardSelection, error) 
 		if tool != "" {
 			using = " using " + tool
 		}
-		return nil, fmt.Errorf("steward start: no operable agent%s at band L%d or above%s. "+
+		// The selection still says why each agent was skipped.
+		return sel, fmt.Errorf("steward start: no operable agent%s at band L%d or above%s. "+
 			"`bashy agent list --min-band %d` shows the roster; --band lowers the bar "+
 			"(and --agent names one outright)", using, band, hint, band)
 	}

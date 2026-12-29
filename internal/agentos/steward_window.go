@@ -63,13 +63,24 @@ func stewardWindowStatus() meet.StewardStatus {
 			}
 		}
 	}
-	if sel, err := selectStewardAgent("", "", 0); err == nil {
+	sel, err := selectStewardAgent("", "", 0)
+	if sel != nil {
+		out.Members = map[string]string{}
+		for _, s := range sel.Skipped {
+			out.Members[s.Name] = meet.StewardMemberNotReady
+			if s.NoQuota {
+				out.Members[s.Name] = meet.StewardMemberNoQuota
+			}
+		}
+	}
+	if err == nil {
 		// ONE ENTRY PER TOOL AND MODEL, the best-ranked agent for it. A host's
 		// fleet carries per-sprint clones of the same binding (252 agents for
 		// 20 bindings on the dev box), and the window is for choosing the
 		// tool and model, not a clone. The running agent is always listed.
 		seen := map[string]bool{}
 		for _, c := range append([]stewardCandidate{sel.Chosen}, sel.Runners...) {
+			out.Members[c.Name] = meet.StewardMemberOK
 			key := c.Tool + ":" + c.Model
 			if seen[key] && c.Name != out.Agent {
 				continue

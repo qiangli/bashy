@@ -1499,3 +1499,57 @@ PASS TestSeatReminder
 PASS TestSessionStartRestoresSeatRules
 ```
 exit: 0
+
+### A-160
+The Team page shows who reports to whom: the owner by name, the personal assistant, the steward, the manager of each sprint in work and the workers under it. Each row names its holder and says whether that holder runs. A role with no holder says so. The rows come from the same record as `bashy team show`, carry no session or model identifier, and a phone gets them without sprint titles.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestReporting && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChainRows
+PASS TestReporting
+PASS TestTeamChainRows
+```
+exit: 0
+
+### A-161
+The owner, signed in on this computer, changes the assistant from the Team page. The result is the record that `bashy team assign assistant --to NAME` writes, and it names who made the change. An assistant that is answering finishes first.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeAssistant && session gotest github.com/qiangli/yoke/pkg/meet TestTodayAssistantFinishesFirst
+PASS TestTeamChangeAssistant
+PASS TestTodayAssistantFinishesFirst
+```
+exit: 0
+
+### A-162
+The owner changes a sprint's manager from the Team page through `sprint handoff`: the same checks, the same card entries, and the card names the person who asked. The new manager starts in the sprint's own folder. The console's owner is the only caller that needs no terminal; an agent gains nothing. A refusal, an unread message for the current manager included, starts no session and leaves that manager in place. If the sprint gets another manager while the chosen one starts, the other one keeps it and the chosen one is stopped.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHandoffFromConsole && session gotest github.com/qiangli/yoke/pkg/weave TestConsoleHandoffError && session gotest github.com/qiangli/yoke/pkg/weave TestHandoffLeaseRights && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeManager
+PASS TestHandoffFromConsole
+PASS TestConsoleHandoffError
+PASS TestHandoffLeaseRights
+PASS TestTeamChangeManager
+```
+exit: 0
+
+### A-163
+The owner changes the steward from the Team page through the Steward window's own controls. A running steward hands over with its note. With none running, the owner types the number the page shows, and a wrong number changes nothing. A member who cannot be steward shows its own reason: not strong enough, its tool not installed, or its plan used up.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestChangeSteward && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeSteward
+PASS TestChangeSteward
+PASS TestTeamChangeSteward
+```
+exit: 0
+
+### A-164
+Only the owner's own sign-in on this computer may ask for the choices or make a change. A phone, also one that may change the team, a relayed request, another website and a signed-out browser are refused, and nothing changes. Every accepted change is recorded with who made it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeRefusals
+PASS TestTeamChangeRefusals
+```
+exit: 0
+
+### A-165
+Browser. A Change button stands beside the assistant, the steward and each sprint's manager. It lists every member; one who cannot be chosen stays in the list with the reason in plain words and no button. A choice asks before it changes anything. A phone sees the rows and no button.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChainInBrowser
+PASS TestTeamChainInBrowser
+```
+exit: 0

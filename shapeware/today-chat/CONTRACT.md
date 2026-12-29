@@ -825,7 +825,7 @@ PASS TestTodayNoAssistantStart
 exit: 0
 
 ### A-73
-Browser. With no assistant the list opens with no assistant row. Only the explicit action at the end of the list appoints an eligible agent, whose row then comes first.
+Browser. With no assistant the list opens with no assistant row and offers no way to appoint one in the chat. The Team page does that (chain-of-command A-161). The appointed member's row then comes first.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantMenu
 PASS TestTodayAssistantMenu
@@ -833,7 +833,7 @@ PASS TestTodayAssistantMenu
 exit: 0
 
 ### A-74
-Browser. Change the assistant from the list after choosing another member. The current assistant has no assignment action. An active turn finishes before reassignment.
+Browser. The chat never changes the assistant: choosing another member only opens that member's chat. On this computer a link under the assistant's row leads to the Team page, where the change is made. A phone gets no such link. After a change there, the new assistant's row comes first.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAssistantChange
 PASS TestTodayAssistantChange
