@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/qiangli/yoke/external/gitscm"
 	outgit "github.com/qiangli/yoke/git"
@@ -146,8 +147,36 @@ A direct git call under # Writes only: refuses hooks.
 	// are conditions, not usage mistakes — don't dump help text after
 	// them. Same convention as connect/ssh/sshd.
 	cmd.SilenceUsage = true
+	// Handle unknown options before the general flag-wish recorder writes a file.
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		var unknown *pflag.NotExistError
+		if !errors.As(err, &unknown) {
+			return err
+		}
+		prefix := "--"
+		if unknown.GetSpecifiedShortnames() != "" {
+			prefix = "-"
+		}
+		return outgit.ErrNeedsExternal([]string{c.Name(), prefix + unknown.GetSpecifiedName()})
+	})
 	for _, sub := range cmd.Commands() {
 		sub.SilenceUsage = true
+		// Some commands call a typed operation directly. Attach the original
+		// option names when it returns the bare unsupported sentinel.
+		run := sub.RunE
+		sub.RunE = func(c *cobra.Command, args []string) error {
+			err := run(c, args)
+			if err != outgit.ErrUnsupported {
+				return err
+			}
+			argv := []string{c.Name()}
+			if c.DisableFlagParsing {
+				argv = append(argv, args...)
+			} else {
+				c.Flags().Visit(func(f *pflag.Flag) { argv = append(argv, "--"+f.Name) })
+			}
+			return outgit.ErrNeedsExternal(argv)
+		}
 	}
 	// Unmatched subcommands land here and dispatch through the native
 	// engine; only --external permits the host binary as a fallback.
@@ -171,15 +200,13 @@ A direct git call under # Writes only: refuses hooks.
 		verb := args[0]
 		if hint, ok := unimplementedGitVerbs[verb]; ok {
 			return fmt.Errorf("%w\n%s", err, hint)
-
 		}
 		return err
 	}
 	return cmd
 }
 
-// gitNeverExternal is what a run with limits adds to a call of git: no host git
-// starts, not even for the reading forms that otherwise need no --external.
+// gitNeverExternal marks a limited call so hooks and helpers stay disabled.
 const gitNeverExternal = "--external=never"
 
 // splitGitExternal extracts the one-door selector from a `bashy git`
@@ -443,7 +470,10 @@ func gitCommitCmd() *cobra.Command {
 				case "user.name", "user.email":
 					config[key] = value
 				default:
-					return fmt.Errorf("%w (only user.name/user.email identity overrides are supported)", outgit.ErrNeedsExternal([]string{"commit", "-c"}))
+					if strings.ContainsAny(key, "@:/") {
+						key = "(redacted)"
+					}
+					return fmt.Errorf("%w. Unsupported key %q. Only user.name and user.email are supported", outgit.ErrNeedsExternal([]string{"commit", "-c"}), key)
 				}
 			}
 			// git-commit(1) <pathspec>...: everything after --, and every
@@ -535,7 +565,7 @@ func gitCommitCmd() *cobra.Command {
 // forms are declined.
 func gitCommitDryRun(cmd *cobra.Command, otherIndex bool) error {
 	if otherIndex {
-		return fmt.Errorf("git commit --dry-run: with -a, --amend or paths it is not served natively; stage first (bashy git add PATH...) and run bashy git commit --dry-run, or read bashy git status --short")
+		return fmt.Errorf("%w. With -a, --amend or paths, review changes with bashy git status --short. To preview staged changes, use bashy git add PATH... then bashy git commit --dry-run", outgit.ErrNeedsExternal([]string{"commit", "--dry-run"}))
 	}
 	// The engine renders the long form for a pathspec; the whole tree is
 	// the pathspec here, named relative to the working directory.
@@ -937,7 +967,7 @@ func gitDiffCmd(external *bool) *cobra.Command {
 					break
 				}
 				if !strings.HasPrefix(arg, "-") && strings.Contains(arg, "..") && !strings.Contains(arg, "...") {
-					res, err := outgit.Exec(cmd.Context(), ".", append([]string{"diff"}, args...))
+					res, err := gitExecOrExternal(cmd.Context(), ".", append([]string{"diff"}, args...), false)
 					if err != nil {
 						return err
 					}

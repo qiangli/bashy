@@ -107,8 +107,11 @@ func gitConfigCmd() *cobra.Command {
 			if unset && len(args) != 1 {
 				return outgit.ErrUnsupported
 			}
-			if local || system {
-				return fmt.Errorf("git config: --local and --system support reads only, use --get <key>")
+			if system {
+				return outgit.ErrNeedsExternal([]string{"config", "--system"})
+			}
+			if local {
+				return fmt.Errorf("%w. Omit --local for repository writes, for example bashy git config user.name NAME", outgit.ErrNeedsExternal([]string{"config", "--local"}))
 			}
 			value := ""
 			if len(args) == 2 {

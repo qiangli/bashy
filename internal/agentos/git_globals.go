@@ -2,8 +2,9 @@ package agentos
 
 import (
 	"fmt"
-	outgit "github.com/qiangli/yoke/git"
 	"strings"
+
+	outgit "github.com/qiangli/yoke/git"
 )
 
 // gitNoopGlobals are real-git global options with no effect on the native
@@ -15,8 +16,7 @@ var gitNoopGlobals = map[string]bool{
 }
 
 // gitValueGlobals are global options the native engine cannot honor; they
-// are valid real-git syntax, so they get a pointer to --external instead of
-// cobra's "unknown flag".
+// must be refused before the verb runs.
 var gitValueGlobals = map[string]bool{
 	"--namespace": true, "--config-env": true, "--exec-path": true, "--super-prefix": true,
 }
@@ -29,7 +29,7 @@ var gitPlaceGlobals = map[string]bool{"--git-dir": true, "--work-tree": true}
 // way real git does. -C DIR is returned (in order) for the caller to apply;
 // no-op options are dropped; -c k=v, --git-dir and --work-tree stay at the front of the returned argv for the engine;
 // options the native engine cannot apply fail
-// with a hint naming --external. Parsing stops at the first non-option, and
+// with the shared refusal. Parsing stops at the first non-option, and
 // at options it does not know (--version, --help, …), which pass through.
 func splitGitGlobals(args []string) (dirs, rest []string, err error) {
 	var confs []string

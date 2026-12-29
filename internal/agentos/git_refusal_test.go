@@ -1,0 +1,104 @@
+package agentos
+
+import (
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	outgit "github.com/qiangli/yoke/git"
+)
+
+type gitEntry struct {
+	Mode    fs.FileMode
+	Content string
+}
+
+// Include empty directories, symlink targets and the entire .git directory,
+// even loose objects and lock files which status would miss.
+func gitFolder(t *testing.T, root string) map[string]gitEntry {
+	t.Helper()
+	files := map[string]gitEntry{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		entry := gitEntry{Mode: info.Mode()}
+		switch {
+		case info.Mode().IsRegular():
+			data, e := os.ReadFile(path)
+			if e != nil {
+				return e
+			}
+			entry.Content = string(data)
+		case info.Mode()&fs.ModeSymlink != 0:
+			entry.Content, err = os.Readlink(path)
+		}
+		files[path] = entry
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestGitRefusalEveryVerb(t *testing.T) {
+	verbs := outgit.ExecCommands()
+	for _, cmd := range gitCmd().Commands() {
+		verbs = append(verbs, cmd.Name())
+	}
+	slices.Sort(verbs)
+	repo := gitGlobalsRepo(t)
+	const option = "--unknown-option"
+	for _, verb := range slices.Compact(verbs) {
+		t.Run(verb, func(t *testing.T) {
+			before := gitFolder(t, repo)
+			out, msg, code := runGitDoor(t, repo, verb, option)
+			if !maps.Equal(before, gitFolder(t, repo)) {
+				t.Errorf("repository changed")
+			}
+			if code == 0 || !strings.Contains(msg, option) || !strings.Contains(msg, "nothing was changed") || strings.Contains(msg, "--external") || strings.Contains(msg, "host git") {
+				t.Errorf("exit %d stdout %q stderr %q", code, out, msg)
+			}
+		})
+	}
+}
+
+func TestGitRefusalHints(t *testing.T) {
+	repo := gitGlobalsRepo(t)
+	for _, tc := range []struct {
+		args         []string
+		option, hint string
+	}{
+		{[]string{"commit", "--dry-run", "-a", "-m", "preview"}, "--dry-run", "bashy git add"},
+		{[]string{"config", "--local", "user.name", "unused"}, "--local", "bashy git config user.name"},
+		{[]string{"config", "--list"}, "--list", "bashy git config -f FILE"},
+		{[]string{"commit", "--only"}, "--only", ""},
+		{[]string{"commit", "-Z"}, "-Z", ""},
+		{[]string{"--namespace=space", "status"}, "--namespace", ""},
+		{[]string{"diff", "--word-diff", "HEAD..HEAD"}, "--word-diff", ""},
+	} {
+		before := gitFolder(t, repo)
+		_, msg, code := runGitDoor(t, repo, tc.args...)
+		if !maps.Equal(before, gitFolder(t, repo)) || code == 0 || !strings.Contains(msg, tc.option) || !strings.Contains(msg, "nothing was changed") || !strings.Contains(msg, tc.hint) || strings.Contains(msg, "--external") {
+			t.Errorf("%v: exit %d %q", tc.args, code, msg)
+		}
+	}
+}
+
+func TestGitHelpHidesCompatibilityFlag(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"commit", "--help"}, {"status", "--help"}} {
+		out, msg, code := runGitDoor(t, t.TempDir(), args...)
+		if code != 0 || out == "" || strings.Contains(out+msg, "--external") {
+			t.Errorf("%v: exit %d %q %q", args, code, out, msg)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -214,7 +215,11 @@ func TestGitNativeReadsOnly(t *testing.T) {
 	trap := t.TempDir()
 	marker := filepath.Join(trap, "called")
 	t.Setenv("MARKER", marker)
-	if err := os.WriteFile(filepath.Join(trap, "git"), []byte("#!/bin/sh\necho called >\"$MARKER\"\nexit 42\n"), 0755); err != nil {
+	name, body := "git", "#!/bin/sh\necho called >\"$MARKER\"\nexit 42\n"
+	if runtime.GOOS == "windows" {
+		name, body = "git.cmd", "@echo off\r\necho called > \"%MARKER%\"\r\nexit /b 42\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(trap, name), []byte(body), 0755); err != nil {
 		t.Fatal(err)
 	}
 	for _, argv := range [][]string{{"ls-remote", "."}, {"log", "--format=%h %s"}, {"log", "--pretty=format:%H"}, {"diff", "--cached", "--name-only"}, {"diff", "HEAD"}, {"diff", "--", "a.txt"}} {
