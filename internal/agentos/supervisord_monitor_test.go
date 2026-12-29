@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -454,6 +457,74 @@ func TestMonitorHealthFailureRestartsWithProbe(t *testing.T) {
 	st = waitState(t, m, "web", service.Active)
 	if prov.count(prov.deacts, "web") < 1 || st.Restarts < 1 {
 		t.Fatalf("a failing probe must restart the unit: deacts=%d %+v", prov.count(prov.deacts, "web"), st)
+	}
+}
+
+// startBuildOf runs a process that holds the build lock of a service's program,
+// as a builder does, and returns the service and that process.
+func startBuildOf(t *testing.T, name string) (fleet.Service, *exec.Cmd) {
+	t.Helper()
+	t.Setenv(adapterCacheEnvKey, t.TempDir())
+	bin := adapterCachedBinary(os.Environ(), "yoke", name)
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command(os.Args[0])
+	build.Env = append(os.Environ(), "BASHY_TEST_HOLD_LOCK="+bin+".lock")
+	out, err := build.StdoutPipe()
+	if err == nil {
+		err = build.Start()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = build.Process.Kill(); _ = build.Wait() })
+	if _, err := io.ReadFull(out, make([]byte, len("held"))); err != nil {
+		t.Fatal(err)
+	}
+	u := testUnit(name, true)
+	u.Exec = []string{"bashy", name, "serve"}
+	u.Health = fleet.ServiceHealth{TCP: true, Interval: "5ms", Failures: 2}
+	u.Ports = []fleet.ServicePort{{Port: 1}}
+	u.Restart.StartLimit = fleet.ServiceStartLim{Burst: 3, Interval: "5m"}
+	return u, build
+}
+
+// A service whose program is still being built is not a failing service: it
+// keeps its starts and says what it waits for. It gives up as usual when the
+// builder was killed (its lock file stays behind) and never answers, or when
+// the build takes longer than anybody waits for it.
+func TestMonitorWaitsForAProgramThatIsBeingBuilt(t *testing.T) {
+	for _, end := range []string{"builder killed", "build hangs"} {
+		t.Run(end, func(t *testing.T) {
+			u, build := startBuildOf(t, "web")
+			prov := newFakeProvider(fleet.ServiceProviderProcess)
+			clk := &unitClock{t: time.Now()}
+			m := newMonitor()
+			m.now = clk.now
+			m.checkPorts = nil
+			var probes atomic.Int32
+			m.probe = func(context.Context, fleet.Service, unitPolicy) (error, bool) {
+				probes.Add(1)
+				return errors.New("connection refused"), true
+			}
+			runMonitor(t, m, &unitSet{units: map[string]fleet.Service{u.Name: u}}, prov)
+			waitUntil(t, "20 probes", func() bool { return probes.Load() >= 20 })
+			st := unitStatus(t, m, "web")
+			if prov.count(prov.deacts, "web") != 0 || st.State != service.Starting || !strings.Contains(st.Health, "being built") {
+				t.Fatalf("during the build: %d stops, %+v", prov.count(prov.deacts, "web"), st)
+			}
+			if end == "build hangs" {
+				clk.advance(adapterBuildWait + time.Second)
+			} else {
+				_ = build.Process.Kill()
+				_ = build.Wait()
+				if _, err := os.Stat(adapterCachedBinary(os.Environ(), "yoke", "web") + ".lock"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitState(t, m, "web", service.Failed)
+		})
 	}
 }
 

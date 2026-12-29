@@ -12,6 +12,7 @@ import (
 	"github.com/bashsharp/bashsharp/cli"
 	"github.com/qiangli/bashy/internal/tmpl"
 	_ "github.com/qiangli/coreutils/cmds/all"
+	"github.com/qiangli/coreutils/pkg/lockfile"
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/principal"
@@ -90,6 +91,13 @@ func TestMain(m *testing.M) {
 		adapterBuildLimit = 4 * time.Second
 	}
 	RunAdapterBuilder()
+	if path := os.Getenv("BASHY_TEST_HOLD_LOCK"); path != "" { // until it is killed
+		if _, err := lockfile.TryAcquire(path, lockfile.Holder{Name: "test"}); err == nil {
+			fmt.Println("held")
+			time.Sleep(time.Minute)
+		}
+		os.Exit(1)
+	}
 	if os.Getenv("BASHY_TEST_SHAPING_CLI") == "1" && len(os.Args) > 1 && (os.Args[1] == "shape" || os.Args[1] == "todo") {
 		preferredShapingAgent = func() string { return "fixture:replay" }
 		newShapingDelegate = todayReplay

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/qiangli/coreutils/pkg/lockfile"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/resources"
 )
 
@@ -198,6 +199,27 @@ func ensureAdapterBuilt(self string, env []string, dir, bin string, wait bool) e
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+// unitProgramBuilding reports whether the helper program a service runs is
+// being built, or waits for its turn. On a new computer that takes minutes.
+func unitProgramBuilding(u fleet.Service) bool {
+	if len(u.Exec) < 2 || u.Exec[0] != "bashy" {
+		return false
+	}
+	env := os.Environ()
+	for k, v := range u.Env {
+		env = append(env, k+"="+v)
+	}
+	name := adapterCachedBinary(env, "yoke", u.Exec[1]) + ".lock"
+	if _, err := os.Stat(name); err != nil {
+		return false
+	}
+	lock, err := lockfile.TryAcquire(name, lockfile.Holder{Name: "bashy"})
+	if err == nil {
+		_ = lock.Release()
+	}
+	return errors.Is(err, lockfile.ErrHeld)
 }
 
 // RunAdapterBuilder is the process that builds one helper.

@@ -75,7 +75,10 @@ type unitRun struct {
 	ladder    backoffLadder
 	limit     startLimiter
 	startedAt time.Time
-	fails     int // consecutive failed probes
+	// preparingSince is the first failed probe during a build of the unit's
+	// program; zero again once the unit answered.
+	preparingSince time.Time
+	fails          int // consecutive failed probes
 }
 
 // monitor messages, all handled on the loop goroutine.
@@ -101,9 +104,10 @@ type (
 		ev   service.Event
 	}
 	msgProbe struct {
-		unit string
-		gen  int
-		err  error
+		unit      string
+		gen       int
+		err       error
+		preparing bool // its program was being built when the probe failed
 	}
 	msgTimer struct {
 		unit string
@@ -126,6 +130,7 @@ type monitor struct {
 	resolve func(context.Context, fleet.Service) (service.Runtime, error)
 	// probe runs the declared probe; checkPorts refuses foreign listeners.
 	probe      func(context.Context, fleet.Service, unitPolicy) (error, bool)
+	preparing  func(fleet.Service) bool // its program is being built
 	checkPorts func(fleet.Service) error
 	// replaceOrphans stops the unit's own look-alike orphans holding its ports
 	// (supervisord_adopt.go); nil = a held port is always foreign.
@@ -167,6 +172,7 @@ func newMonitor() *monitor {
 		probe: func(ctx context.Context, u fleet.Service, p unitPolicy) (error, bool) {
 			return runProbe(ctx, u, p, nil)
 		},
+		preparing:  unitProgramBuilding,
 		checkPorts: checkPorts,
 		checkBuild: checkServiceBuildHook,
 		now:        time.Now,
@@ -620,7 +626,7 @@ func (m *monitor) tick(u *unitRun, first bool) {
 		if !declared {
 			err = prov.Health(m.ctx, decl.Name)
 		}
-		m.post(msgProbe{unit: decl.Name, gen: gen, err: err})
+		m.post(msgProbe{unit: decl.Name, gen: gen, err: err, preparing: err != nil && m.preparing(decl)})
 	}
 	if delay == 0 {
 		go run()
@@ -638,14 +644,21 @@ func (m *monitor) onProbe(v msgProbe) {
 		m.tick(u, false)
 		return
 	}
+	if v.preparing && u.preparingSince.IsZero() {
+		u.preparingSince = m.now()
+	}
 	switch {
 	case v.err == nil:
-		u.fails, u.st.Health = 0, "ok"
+		u.fails, u.st.Health, u.preparingSince = 0, "ok", time.Time{}
 		if u.st.State != service.Active {
 			m.transition(u, service.Active, "")
 		}
 	case errors.Is(v.err, errHealthPending):
 		u.st.Health = "pending"
+	case v.preparing && m.now().Sub(u.preparingSince) < adapterBuildWait:
+		// It cannot answer yet. A build that takes longer than any caller
+		// waits for it is a failure like any other.
+		u.st.Health = "waiting: its program is being built"
 	case isUnavailable(v.err):
 		// Backend absent: rest Inactive with the reason as the health
 		// verdict. fails stays 0 — no threshold, no deactivate, no
