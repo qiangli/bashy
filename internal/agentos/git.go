@@ -194,7 +194,7 @@ A direct git call under # Writes only: refuses hooks.
 		}
 		// A stable compatibility baseline, independent of any installed Git.
 		if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), "git version 2.0.0\nbashy git")
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), "git version 2.0.0 (bashy)")
 			return err
 		}
 		res, err := gitExecOrExternal(outgit.WithCommandInput(cmd.Context(), cmd.InOrStdin()), ".", args, external)

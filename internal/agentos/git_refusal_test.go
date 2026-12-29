@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -124,11 +125,16 @@ func TestGitHelpShowsCompatibilityFlag(t *testing.T) {
 		}
 	}
 }
+
 func TestGitNativeVersion(t *testing.T) {
+	pipVersion := regexp.MustCompile(`^git version (\d+)\.(\d+)(?:\.(\d+))?.*$`)
 	for _, verb := range []string{"--version", "version"} {
 		out, msg, code := runGitDoor(t, t.TempDir(), verb)
-		if code != 0 || out != "git version 2.0.0\nbashy git\n" {
+		if code != 0 || out != "git version 2.0.0 (bashy)\n" {
 			t.Errorf("%s: %d %q %q", verb, code, out, msg)
+		}
+		if strings.Count(out, "\n") != 1 || !pipVersion.MatchString(strings.TrimSuffix(out, "\n")) {
+			t.Errorf("%s: expected one version line readable by pip, got %q", verb, out)
 		}
 	}
 }
