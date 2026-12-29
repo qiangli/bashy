@@ -16,7 +16,7 @@ evidence: Owner rules stated 2026-12-04 during Sprint 785; Sprint 783 closed on 
 source:
     tool: claude-9a5d8f44
 created: "2026-12-04T18:17:54Z"
-updated: "2026-12-15T20:10:00Z"
+updated: "2026-12-28T20:00:00Z"
 ---
 
 # Working rules for agents: who decides what
@@ -207,6 +207,17 @@ writing, is left alone. Never dispatch an unattended seat that needs a
 person at its terminal: pass `--yolo` or set `"yolo": true` in the pool settings, as
 the refusal says. Only a
 go, a credential, a policy or a budget question reaches the person.
+
+**Story or one-off work** (owner, 2026-12-28). Ask one question first: is the
+work one-off and simple?
+
+- **Yes:** any worker may do it, a named team member included. No story is
+  needed. Whoever starts the worker checks its result.
+- **No:** it needs a story. Create one with `bashy todo add`. If it needs
+  action now, add it to a sprint or create a new sprint.
+- **A story needs a named team member** from `bashy agent list`. So does its
+  review, and the reviewer is never the one who did the work. Add members to
+  the team when more are needed.
 
 ## 5. Three strikes: the third time, write it for reuse
 
