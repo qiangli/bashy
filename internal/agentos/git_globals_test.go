@@ -222,7 +222,7 @@ func TestGitNativeReadsOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(trap, name), []byte(body), 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, argv := range [][]string{{"ls-remote", "."}, {"log", "--format=%h %s"}, {"log", "--pretty=format:%H"}, {"diff", "--cached", "--name-only"}, {"diff", "HEAD"}, {"diff", "--", "a.txt"}} {
+	for _, argv := range [][]string{{"ls-remote", "."}, {"log", "--format=%h %s"}, {"log", "--format=%s", "--no-merges"}, {"log", "--pretty=format:%H"}, {"diff", "--cached", "--name-only"}, {"diff", "HEAD"}, {"diff", "--", "a.txt"}} {
 		want, err := exec.Command(git, append([]string{"-C", repo}, argv...)...).Output()
 		if err != nil {
 			t.Fatal(err)
@@ -236,7 +236,7 @@ func TestGitNativeReadsOnly(t *testing.T) {
 		})
 	}
 	t.Setenv("PATH", trap)
-	for _, argv := range [][]string{{"log", "--format=%s", "--no-merges"}, {"ls-remote", "--upload-pack=other", "."}, {"diff", "--cached", "--name-only", "--word-diff"}} {
+	for _, argv := range [][]string{{"log", "--format=%s", "--no-merges", "--simplify-merges"}, {"ls-remote", "--upload-pack=other", "."}, {"diff", "--cached", "--name-only", "--word-diff"}} {
 		_, msg, code := runGitDoor(t, repo, argv...)
 		if code == 0 || !strings.Contains(msg, "nothing was changed") {
 			t.Errorf("%q: %d %s", argv, code, msg)
