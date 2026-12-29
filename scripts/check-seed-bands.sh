@@ -1,21 +1,30 @@
 #!/bin/sh
 set -eu
 
-usage() { echo "usage: $0 TAG [--yoke DIR] [--reseed]" >&2; exit 2; }
+usage() { echo "usage: $0 TAG [--yoke DIR] [--fleet DIR] [--reseed]" >&2; exit 2; }
 [ "$#" -gt 0 ] || usage
 tag=$1
 shift
 yoke_dir=
+fleet_dir=
 reseed=${BASHY_RESEED:-0}
 while [ "$#" -gt 0 ]; do
   case $1 in
     --yoke) [ "$#" -ge 2 ] || usage; yoke_dir=$2; shift 2 ;;
+    --fleet) [ "$#" -ge 2 ] || usage; fleet_dir=$2; shift 2 ;;
     --reseed) reseed=1; shift ;;
     *) usage ;;
   esac
 done
 [ -n "$yoke_dir" ] || yoke_dir=../yoke
-models=$yoke_dir/pkg/fleet/baseline/models
+# The catalog is the module github.com/dhnt/fleet at the version yoke pins.
+if [ -z "$fleet_dir" ]; then
+  fleet_dir=$(cd "$yoke_dir" && GOWORK=off go mod download github.com/dhnt/fleet && GOWORK=off go list -m -f '{{.Dir}}' github.com/dhnt/fleet) || {
+    echo "cannot find the fleet catalog that $yoke_dir pins; pass --fleet DIR (a checkout of github.com/dhnt/fleet)" >&2
+    exit 1
+  }
+fi
+models=$fleet_dir/models
 [ -d "$models" ] || { echo "seed models directory not found: $models" >&2; exit 1; }
 # Seed lint (plan §E): every non-retired agent seed is L3+ and binds a
 # curated (built-in, non-retired, non-hidden) tool and model. The rule lives
@@ -27,7 +36,7 @@ if [ "${BASHY_SEED_LINT:-1}" != 0 ]; then
     exit 1
   fi
 fi
-stamp=$yoke_dir/pkg/fleet/baseline/seed-bands.txt
+stamp=$fleet_dir/seed-bands.txt
 [ -f "$stamp" ] || { echo "seed bands stamp not found: $stamp" >&2; exit 1; }
 seed_date=$(awk -F: '/^[[:space:]]*date[[:space:]]*:/ { sub(/^[[:space:]]*/, "", $2); sub(/[[:space:]]*$/, "", $2); print $2; exit }' "$stamp")
 case $seed_date in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) echo "seed bands stamp has missing or invalid date" >&2; exit 1;; esac
@@ -78,7 +87,7 @@ fi
 if [ "$major_release" -eq 1 ] || [ "$reseed" = 1 ]; then
   if [ "$fresh" -ne 1 ]; then
     if [ "$major_release" -eq 1 ]; then kind="major release"; else kind="release with --reseed"; fi
-    echo "$kind needs regenerated seed bands (stamp date $newest older than $previous of $previous_date) — run yoke-seedfit (docs/research/fleet-seed-bands-*.md) and re-pin yoke" >&2
+    echo "$kind needs regenerated seed bands (stamp date $newest older than $previous of $previous_date) — run yoke-seedfit (docs/research/fleet-seed-bands-*.md) in dhnt/fleet and re-pin it in yoke" >&2
     exit 1
   fi
   if [ "$major_release" -eq 1 ]; then echo "seed regenerated on major release (newest seed $newest)"
