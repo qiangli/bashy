@@ -123,3 +123,11 @@ func TestGitHelpShowsCompatibilityFlag(t *testing.T) {
 		}
 	}
 }
+func TestGitNativeVersion(t *testing.T) {
+	for _, verb := range []string{"--version", "version"} {
+		out, msg, code := runGitDoor(t, t.TempDir(), verb)
+		if code != 0 || out != "git version 2.0.0\nbashy git\n" {
+			t.Errorf("%s: %d %q %q", verb, code, out, msg)
+		}
+	}
+}

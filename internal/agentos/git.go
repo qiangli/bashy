@@ -192,6 +192,11 @@ A direct git call under # Writes only: refuses hooks.
 		if len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 			return cmd.Help()
 		}
+		// A stable compatibility baseline, independent of any installed Git.
+		if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), "git version 2.0.0\nbashy git")
+			return err
+		}
 		res, err := gitExecOrExternal(outgit.WithCommandInput(cmd.Context(), cmd.InOrStdin()), ".", args, external)
 		if err == nil {
 			return renderGitResult(cmd, res)
