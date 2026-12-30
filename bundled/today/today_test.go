@@ -164,6 +164,108 @@ func TestRecordCarriesNoChat(t *testing.T) {
 	}
 }
 
+// A-215: bashy today --json never emits caught_up beside open needs_you
+// questions, and restores caught_up when no needs_you items are open.
+func TestTodayCaughtUpOmitsOpenQuestions(t *testing.T) {
+	script, err := os.ReadFile("runner/engine.bsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, code, ok := bytes.Cut(script, []byte("~~~go\n"))
+	if !ok {
+		t.Fatal("missing Go fence")
+	}
+	code, _, ok = bytes.Cut(code, []byte("\n~~~"))
+	if !ok {
+		t.Fatal("unterminated Go fence")
+	}
+	dir := t.TempDir()
+	copyRecoveryTestModule(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), code, 0600); err != nil {
+		t.Fatal(err)
+	}
+	testSrc := `package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestTodayCaughtUpOmitsOpenQuestions(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("BASHY_HOME", "")
+	t.Setenv("BASHY_AGENT", "owner")
+	now, _ := time.Parse(time.RFC3339, "2026-12-30T16:00:00Z")
+
+	withOpen := func(args ...string) ([]byte, error) {
+		switch strings.Join(args, " ") {
+		case "sprint agenda --json":
+			return []byte(` + "`" + `{"result":{"needs":{"count":2,"severity":"red","line":"2 approvals wait","approvals":2,"newest_approval":{"id":"req-1","title":"Ship release"}}}}` + "`" + `), nil
+		case "approve list --json":
+			return []byte(` + "`" + `{"approvals":[]}` + "`" + `), nil
+		case "profile show --json":
+			return []byte(` + "`" + `{"profile":{"id":"p-owner"}}` + "`" + `), nil
+		}
+		return []byte("[]"), nil
+	}
+	var out bytes.Buffer
+	if err := run([]string{"--json"}, &out, withOpen, now); err != nil {
+		t.Fatal(err)
+	}
+	var doc document
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.CaughtUp != "" {
+		t.Fatalf("caught_up = %q while needs_you has open questions; want empty", doc.CaughtUp)
+	}
+	out.Reset()
+	if err := run(nil, &out, withOpen, now); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(out.String()), "caught up") {
+		t.Fatalf("terminal view shows caught up beside open questions:\n%s", out.String())
+	}
+
+	withoutOpen := func(args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "sprint agenda --json" {
+			return []byte(` + "`" + `{"result":{"needs":{"count":0,"severity":"none"}}}` + "`" + `), nil
+		}
+		return withOpen(args...)
+	}
+	out.Reset()
+	if err := run([]string{"--json"}, &out, withoutOpen, now); err != nil {
+		t.Fatal(err)
+	}
+	doc = document{}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.CaughtUp == "" {
+		t.Fatal("caught_up is empty when no needs_you questions are open")
+	}
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "caught_up_test.go"), []byte(testSrc), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "test", "-v", "-run", "TestTodayCaughtUpOmitsOpenQuestions", "main.go", "recovery_helper.go", "recovery_testshim.go", "caught_up_test.go")
+	cmd.Dir = dir
+	templates, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "GOWORK=off", "BASHY_TODAY_TEMPLATE_DIR="+templates)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // TestTodayEngineImportsStandardLibrary keeps the engine eligible for the Go program cache.
 func TestTodayEngineImportsStandardLibrary(t *testing.T) {
 	script, err := os.ReadFile("runner/engine.bsh")

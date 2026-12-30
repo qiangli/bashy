@@ -2073,3 +2073,19 @@ $ session gotest github.com/qiangli/yoke/pkg/weave TestTeamVisible
 PASS TestTeamVisible
 ```
 exit: 0
+
+### A-215
+`bashy today --json` never emits a `caught_up` line beside open `needs_you` questions.
+```console
+$ session gotest ./bundled/today TestTodayCaughtUpOmitsOpenQuestions
+PASS TestTodayCaughtUpOmitsOpenQuestions
+```
+exit: 0
+
+### A-216
+`today` runs under a gateway `net,pure,read` cap while mismatched `BASHY_TODAY_TEMPLATE_DIR` overrides stay refused.
+```console
+$ session gotest ./internal/agentos TestGatewayTodayAllowedUnderCap
+PASS TestGatewayTodayAllowedUnderCap
+```
+exit: 0

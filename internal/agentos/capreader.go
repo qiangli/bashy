@@ -87,12 +87,22 @@ func (r effectReader) governsStart(name string) bool {
 // changed reports whether the script gave its children another value for one
 // of names than this process was started with.
 func (r effectReader) changed(names []string) bool {
+	return r.changedExcept(names, "")
+}
+
+func (r effectReader) changedExcept(names []string, todayDir string) bool {
 	if r.env == nil {
 		return false
 	}
 	return slices.ContainsFunc(r.env(), func(kv string) bool {
 		k, v, _ := strings.Cut(kv, "=")
 		if !nameIn(k, names) {
+			return false
+		}
+		if k == "BASHY_TODAY_TEMPLATE_DIR" && todayDir != "" && nativeDir(v) == todayDir {
+			return false
+		}
+		if k == "BASHY_SELF" && os.Getenv(k) == "" && ownBinary(r.dir, v) {
 			return false
 		}
 		if k == "HOME" || k == "BASHY_SELF" || k == "BASHY_EXE" || k == "BASHY_HOME" {
@@ -103,6 +113,19 @@ func (r effectReader) changed(names []string) bool {
 		}
 		return v != os.Getenv(k)
 	})
+}
+
+// todayTemplateDir returns the today app folder when argv is the today.bsh
+// launcher handoff (`bashy --bashsharp <dir>/runner/engine.bsh ...`).
+func todayTemplateDir(argv []string) string {
+	if len(argv) < 3 || (argv[1] != "--bashsharp" && argv[1] != "--bashpp") {
+		return ""
+	}
+	p := nativeDir(argv[2])
+	if filepath.Base(p) != "engine.bsh" || filepath.Base(filepath.Dir(p)) != "runner" {
+		return ""
+	}
+	return filepath.Dir(filepath.Dir(p))
 }
 
 // foreignPath reports whether a PATH value has a directory bashy was not
@@ -236,7 +259,7 @@ func argumentsDecide(name string) bool {
 // script to the cap, unless this call would leave the cap behind or give it a
 // PATH it would then trust.
 func (r effectReader) bashyEffects(argv []string, depth int) []string {
-	if r.tainted || r.changed(shellNames) {
+	if r.tainted || r.changedExcept(shellNames, todayTemplateDir(argv)) {
 		return nil // its settings decide where it keeps files and which tools it has
 	}
 	governed := !r.uncapped && !slices.ContainsFunc(r.paths(), foreignPath)

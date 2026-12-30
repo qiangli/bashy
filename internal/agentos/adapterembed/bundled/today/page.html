@@ -75,7 +75,7 @@
 </section>{{end}}
 </div>
 {{if .Updating}}<p class="note">Still updating, shown from your last look: {{range $i, $r := .Updating}}{{if $i}}, {{end}}{{$r}}{{end}}. Reload in a few seconds.</p>{{end}}
-<p class="note">{{.CaughtUp}} This page is your today app's page.html: change it with <code>bashy shape wish today "..."</code>.</p>
+<p class="note">{{if .CaughtUp}}{{.CaughtUp}} {{end}}This page is your today app's page.html: change it with <code>bashy shape wish today "..."</code>.</p>
 {{if .Links}}<footer>{{range $i, $link := .Links}}{{if $i}} · {{end}}<a href="{{$link.URL}}" target="_blank" rel="noopener noreferrer">{{$link.Label}}</a>{{end}}</footer>{{end}}
 </main>
 </body>

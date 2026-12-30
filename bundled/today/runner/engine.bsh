@@ -1489,6 +1489,9 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 	for _, section := range sections {
 		if len(section.Items) > 0 {
 			doc.Sections = append(doc.Sections, section)
+			if section.ID == "needs_you" {
+				doc.CaughtUp = ""
+			}
 		}
 	}
 	return doc
@@ -1662,7 +1665,9 @@ func terminal(w io.Writer, doc document) {
 	if len(doc.Updating) > 0 {
 		fmt.Fprintf(w, "Still updating (shown from the last look): %s. Run bashy today again in a few seconds.\n", strings.Join(doc.Updating, ", "))
 	}
-	fmt.Fprintln(w, doc.CaughtUp)
+	if doc.CaughtUp != "" {
+		fmt.Fprintln(w, doc.CaughtUp)
+	}
 	if len(doc.Links) != 0 {
 		labels := make([]string, 0, len(doc.Links))
 		for _, link := range doc.Links {
@@ -2687,6 +2692,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 			items = append(items, item{ID: fmt.Sprintf("today-recovery-%d", i), Source: "today", Title: "Earlier Today data", Summary: notice})
 		}
 		doc.Sections = append([]section{{ID: "today-recovery", Title: "Needs you", Items: items}}, doc.Sections...)
+		doc.CaughtUp = ""
 	}
 	if *group == "" {
 		doc.Stats = machineStats(reads)

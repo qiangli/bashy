@@ -261,3 +261,62 @@ func TestMayBeInteractive(t *testing.T) {
 		}
 	}
 }
+
+// A-215: today.bsh exports BASHY_TODAY_TEMPLATE_DIR="$here" before execing
+// "$BASHY_SELF" --bashsharp "$here/runner/engine.bsh". The gateway read cap
+// admits that matching handoff while keeping tampered template directories
+// and unrelated BASHY_* mutations refused.
+func TestGatewayTodayAllowedUnderCap(t *testing.T) {
+	limit := mustCap(t, "net,pure,read")
+	dir := t.TempDir()
+	engine := filepath.Join(dir, "runner", "engine.bsh")
+	otherDir := t.TempDir()
+	self := bashySelfPath()
+	t.Setenv("BASHY_SELF", self)
+	t.Setenv("BASHY_EXE", self)
+
+	baseEnv := []string{
+		"PATH=",
+		"BASHY_SELF=" + self,
+		"BASHY_EXE=" + self,
+		EnvGatewayCap + "=net,pure,read",
+	}
+
+	matching := effectReader{
+		dir: dir,
+		env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+dir) },
+	}
+	if eff := matching.bashyEffects([]string{self, "--bashsharp", engine, "--json"}, 0); eff == nil || limit.Exceeded(eff) != nil {
+		t.Fatalf("matching today.bsh handoff refused: effects=%v", eff)
+	}
+
+	// A mismatched BASHY_TODAY_TEMPLATE_DIR (pointing elsewhere than engine.bsh's parent) stays refused.
+	mismatched := effectReader{
+		dir: dir,
+		env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+otherDir) },
+	}
+	if eff := mismatched.bashyEffects([]string{self, "--bashsharp", engine, "--json"}, 0); eff != nil {
+		t.Fatalf("mismatched BASHY_TODAY_TEMPLATE_DIR allowed: effects=%v", eff)
+	}
+
+	// Setting BASHY_TODAY_TEMPLATE_DIR for any other bashy invocation stays refused.
+	if eff := matching.bashyEffects([]string{self, "-c", "cat f"}, 0); eff != nil {
+		t.Fatalf("BASHY_TODAY_TEMPLATE_DIR allowed on bashy -c: effects=%v", eff)
+	}
+
+	// Setting BASHY_TODAY_TEMPLATE_DIR through env stays refused.
+	if eff := GatewayCommandEffects([]string{"env", "BASHY_TODAY_TEMPLATE_DIR=" + dir, "bashy", "--bashsharp", engine, "--json"}); eff != nil {
+		t.Fatalf("env BASHY_TODAY_TEMPLATE_DIR allowed: effects=%v", eff)
+	}
+
+	// Also setting another BASHY_* variable alongside BASHY_TODAY_TEMPLATE_DIR stays refused.
+	tainted := effectReader{
+		dir: dir,
+		env: func() []string {
+			return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+dir, "BASHY_HOME="+otherDir)
+		},
+	}
+	if eff := tainted.bashyEffects([]string{self, "--bashsharp", engine, "--json"}, 0); eff != nil {
+		t.Fatalf("BASHY_HOME mutation allowed beside BASHY_TODAY_TEMPLATE_DIR: effects=%v", eff)
+	}
+}
