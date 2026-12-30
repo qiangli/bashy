@@ -1588,12 +1588,7 @@ func activeView(home, app string, calls func(...string) ([]byte, error)) []byte 
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		return nil
 	}
-	var principal string
-	for _, key := range []string{"BASHY_PRINCIPAL", "USER", "LOGNAME", "USERNAME"} {
-		if principal = strings.TrimSpace(os.Getenv(key)); principal != "" {
-			break
-		}
-	}
+	principal := cmp.Or(strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL")), localViewUser())
 	raw, err := calls("shape", "status", app, "--user", principal, "--json")
 	var status struct{ Active string }
 	if err != nil || json.Unmarshal(raw, &status) != nil || len(status.Active) != 40 {
@@ -1627,8 +1622,51 @@ func viewLinks(raw []byte) []footerLink {
 	return links
 }
 
+// The standalone Today runner and the offline reader must agree on the
+// personal view. Use Today's owner reader and its local view identity.
+func personalBrief() bool {
+	for _, key := range []string{"BASHY_GATEWAY_CAP", "BASHY_APP_BOUNDARY", "BASHY_GATEWAY_CALLER", "BASHY_HOSTED"} {
+		if _, set := os.LookupEnv(key); set {
+			return false
+		}
+	}
+	if agent := os.Getenv("BASHY_AGENT"); agent != "" && agent != "owner" {
+		return false
+	}
+	principal := strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL"))
+	return principal == "" || principal == localViewUser()
+}
+
+func localViewUser() string {
+	for _, key := range []string{"USER", "LOGNAME", "USERNAME"} {
+		if local := strings.TrimSpace(os.Getenv(key)); local != "" {
+			return local
+		}
+	}
+	return ""
+}
+
+// Missing paths can be created privately. Never follow cache symlinks.
+func privateBriefPath(path string, dir bool) bool {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return os.IsNotExist(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
+		return false
+	}
+	if dir {
+		return info.IsDir()
+	}
+	return info.Mode().IsRegular()
+}
+
 // Save only the short display lines, never action payloads or chat bodies.
 func saveBrief(cacheDir string, doc document) {
+	path := filepath.Join(cacheDir, "brief.json")
+	if !personalBrief() || !privateBriefPath(cacheDir, true) || !privateBriefPath(path, false) {
+		return
+	}
 	var lines []string
 	add := func(text string) {
 		if text == "" || len(lines) >= 7 {
@@ -1646,16 +1684,36 @@ func saveBrief(cacheDir string, doc document) {
 	}
 	for _, section := range doc.Sections {
 		var titles []string
+		label := section.Title + " — "
 		for _, item := range section.Items {
-			titles = append(titles, item.Title)
+			title := item.Title
+			switch {
+			case item.ID == "needs_you:summary":
+				count, _, _ := strings.Cut(title, ",")
+				if !strings.HasPrefix(count, "Needs you: ") {
+					count, _, _ = strings.Cut(item.Summary, ",")
+					count += " · " + title
+				}
+				label = ""
+				title = count
+			case item.ID == "sprint:status":
+				// Keep the sprint visible even when the rest of Work is long.
+				add(strings.TrimSpace(title + " " + item.Summary))
+				continue
+			case section.ID == "apps" && item.Summary != "":
+				title += " — " + item.Summary
+			}
+			titles = append(titles, title)
 		}
-		add(section.Title + " — " + strings.Join(titles, " · "))
+		if len(titles) > 0 {
+			add(label + strings.Join(titles, " · "))
+		}
 	}
 	if len(doc.Sections) == 0 && !doc.Limited && len(doc.Updating) == 0 {
 		add(doc.CaughtUp)
 	}
 	if data, err := json.Marshal(lines); err == nil {
-		_ = saveState(filepath.Join(cacheDir, "brief.json"), string(data))
+		_ = saveState(path, string(data))
 	}
 }
 

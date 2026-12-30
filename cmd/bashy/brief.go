@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -47,35 +48,79 @@ func wantsBrief(args []string, in *os.File) bool {
 	return false
 }
 
-// Never run the live composer here. A damaged or missing cache is a first visit.
-func savedBrief() []string {
-	// A local personal feed is outside a delegated command's scope.
-	for _, key := range []string{"BASHY_GATEWAY_CAP", "BASHY_APP_BOUNDARY"} {
+// The standalone Today runner and the offline reader must agree on the
+// personal view. Use Today's owner reader and its local view identity.
+func personalBrief() bool {
+	for _, key := range []string{"BASHY_GATEWAY_CAP", "BASHY_APP_BOUNDARY", "BASHY_GATEWAY_CALLER", "BASHY_HOSTED"} {
 		if _, set := os.LookupEnv(key); set {
-			return nil
+			return false
 		}
 	}
+	if agent := os.Getenv("BASHY_AGENT"); agent != "" && agent != "owner" {
+		return false
+	}
+	principal := strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL"))
+	return principal == "" || principal == localViewUser()
+}
+
+func localViewUser() string {
+	for _, key := range []string{"USER", "LOGNAME", "USERNAME"} {
+		if local := strings.TrimSpace(os.Getenv(key)); local != "" {
+			return local
+		}
+	}
+	return ""
+}
+
+// Missing paths can be created privately. Never follow cache symlinks.
+func privateBriefPath(path string, dir bool) bool {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return os.IsNotExist(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
+		return false
+	}
+	if dir {
+		return info.IsDir()
+	}
+	return info.Mode().IsRegular()
+}
+
+// Never run the live composer here. A damaged or missing cache is a first visit.
+func savedBrief() []string {
+	if !personalBrief() {
+		return nil
+	}
+	missing := []string{"No saved brief yet. Run bashy brief for a first look."}
 	home := os.Getenv("BASHY_HOME")
 	if home == "" {
 		dir, err := os.UserHomeDir()
 		if err != nil {
-			return nil
+			return missing
 		}
 		home = filepath.Join(dir, ".bashy")
 	}
 	path := filepath.Join(home, "apps", "today", "cache", "brief.json")
+	if !privateBriefPath(filepath.Dir(path), true) || !privateBriefPath(path, false) {
+		return []string{"In apps/today, use a private folder and file: chmod 700 cache && chmod 600 cache/brief.json"}
+	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 16384 {
-		return nil
+		return missing
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		return missing
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) || runtime.GOOS != "windows" && opened.Mode().Perm()&0077 != 0 {
+		return missing
+	}
 	var lines []string
 	if json.NewDecoder(io.LimitReader(f, 16384)).Decode(&lines) != nil {
-		return nil
+		return missing
 	}
 	var result []string
 	for _, line := range lines {
@@ -96,18 +141,16 @@ func savedBrief() []string {
 			break
 		}
 	}
-	return result
+	if len(result) == 0 {
+		return missing
+	}
+	header := "Bashy • from " + opened.ModTime().Format("15:04") + " · Run bashy brief for a fresh look."
+	return append([]string{header}, result...)
 }
 
 func printBrief(w io.Writer) {
-	lines := savedBrief()
-	if len(lines) == 0 {
-		fmt.Fprintln(w, "No saved brief yet. Run bashy brief for a first look.")
-	} else {
-		fmt.Fprintln(w, "Bashy • last saved look")
-		for _, line := range lines {
-			fmt.Fprintln(w, line)
-		}
+	for _, line := range savedBrief() {
+		fmt.Fprintln(w, line)
 	}
 	fmt.Fprintln(w, "For a shell, set your terminal command to bashy -i.")
 	fmt.Fprintln(w, "Agents can learn more with bashy skill show bashy.")

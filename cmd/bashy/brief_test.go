@@ -14,7 +14,14 @@ import (
 	"github.com/creack/pty"
 )
 
+func localBrief(t *testing.T) {
+	t.Setenv("USER", "alice")
+	t.Setenv("BASHY_AGENT", "owner")
+	t.Setenv("BASHY_PRINCIPAL", "alice")
+}
+
 func TestBareBrief(t *testing.T) {
+	localBrief(t)
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	t.Setenv("HOME", home)
@@ -71,6 +78,7 @@ func TestBareBrief(t *testing.T) {
 }
 
 func TestBriefScope(t *testing.T) {
+	localBrief(t)
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	dir := filepath.Join(home, "apps", "today", "cache")
@@ -80,13 +88,36 @@ func TestBriefScope(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "brief.json"), []byte(`["personal"]`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"BASHY_GATEWAY_CAP", "BASHY_APP_BOUNDARY"} {
-		t.Run(key, func(t *testing.T) {
-			t.Setenv(key, "pure")
-			if len(savedBrief()) != 0 {
-				t.Error("personal brief visible outside local session")
+	render := func() string { var out strings.Builder; printBrief(&out); return out.String() }
+	if out := render(); !strings.Contains(out, "personal") || !strings.Contains(out, "from ") || !strings.Contains(out, "bashy brief") {
+		t.Errorf("saved look %q", out)
+	}
+	for _, tc := range []struct{ key, value string }{
+		{"BASHY_GATEWAY_CAP", "pure"},
+		{"BASHY_APP_BOUNDARY", "today"},
+		{"BASHY_GATEWAY_CALLER", "peer:alice"},
+		{"BASHY_HOSTED", "1"},
+		{"BASHY_PRINCIPAL", "mallory"},
+		{"BASHY_PRINCIPAL", "dhnt:agent/worker"},
+		{"BASHY_AGENT", "worker"},
+	} {
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			if out := render(); strings.Count(out, "\n") != 2 || !strings.Contains(out, "bashy -i") || !strings.Contains(out, "bashy skill show bashy") {
+				t.Errorf("restricted output %q", out)
 			}
 		})
+	}
+	for _, path := range []string{filepath.Join(dir, "brief.json"), dir} {
+		if err := os.Chmod(path, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if out := render(); strings.Contains(out, "personal") || !strings.Contains(out, "chmod") || strings.Count(out, "\n") != 3 {
+			t.Errorf("open %s: %q", path, out)
+		}
+		if err := os.Chmod(path, 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

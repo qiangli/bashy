@@ -335,7 +335,60 @@ func sameShape(t *testing.T, actual, fixture any) {
 	}
 }
 
+func TestBriefCache(t *testing.T) {
+	t.Setenv("USER", "alice")
+	t.Setenv("BASHY_PRINCIPAL", "alice")
+	t.Setenv("BASHY_AGENT", "owner")
+	var doc document
+	raw, err := os.ReadFile("today.json")
+	if err != nil || json.Unmarshal(raw, &doc) != nil {
+		t.Fatal("missing fixture")
+	}
+	doc.Sections[2].Items = append(doc.Sections[2].Items, item{ID: "sprint:status", Title: "Sprints", Summary: "1 on the clock."})
+	dir := filepath.Join(t.TempDir(), "cache")
+	path := filepath.Join(dir, "brief.json")
+	for _, tc := range []struct{ key, value string }{
+		{"BASHY_GATEWAY_CAP", "pure"},
+		{"BASHY_APP_BOUNDARY", "today"},
+		{"BASHY_GATEWAY_CALLER", "peer:alice"},
+		{"BASHY_HOSTED", "1"},
+		{"BASHY_PRINCIPAL", "mallory"},
+		{"BASHY_PRINCIPAL", "dhnt:agent/worker"},
+		{"BASHY_AGENT", "worker"},
+	} {
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			saveBrief(dir, doc)
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Error("restricted save")
+				os.Remove(path)
+			}
+		})
+	}
+	saveBrief(dir, doc)
+	data, err := os.ReadFile(path)
+	text := string(data)
+	if err != nil || strings.Count(text, "Needs you") != 1 || !strings.Contains(text, "Needs you: 1") || strings.Contains(text, "AMBER") || !strings.Contains(text, "1 on the clock") || !strings.Contains(text, "2 new orders") {
+		t.Errorf("saved %s %v", text, err)
+	}
+	if runtime.GOOS != "windows" {
+		for _, target := range []string{path, dir} {
+			if err := os.Chmod(target, 0755); err != nil {
+				t.Fatal(err)
+			}
+			saveBrief(dir, document{Stats: "replacement"})
+			if data, err := os.ReadFile(path); err != nil || string(data) != text {
+				t.Errorf("overwrote in open cache %s", target)
+			}
+			if err := os.Chmod(target, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestContract(t *testing.T) {
+	t.Setenv("BASHY_PRINCIPAL", "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

@@ -2078,6 +2078,11 @@ exit: 0
 
 - Bare `bashy` at a terminal prints a short summary of the last saved personal feed.
 - Empty standard input at EOF without a terminal prints the same brief.
+- A caller without the full personal view sees only the two help lines.
+- Only a full personal view can replace the saved look.
+- A shared cache file or directory produces a repair hint instead of the saved look.
+- The saved look gives its local save time and the command for a fresh look.
+- The output fits within ten lines.
 - POSIX startup settings keep the shell even at EOF.
 - The brief suggests `bashy -i` for terminal windows.
 - One line tells agents where to learn more.
@@ -2107,5 +2112,21 @@ Bashy's first page is Brief. The commands bashy brief and bashy today reach the 
 ```console
 $ session gotest ./cmd/bashy TestBriefCommands
 PASS TestBriefCommands
+```
+exit: 0
+
+### A-222
+The saved look follows personal view access and cache permissions.
+```console
+$ session gotest ./cmd/bashy TestBriefScope
+PASS TestBriefScope
+```
+exit: 0
+
+### A-223
+POSIX startup requests still reach the shell.
+```console
+$ session gotest ./cmd/bashy TestBriefPOSIX
+PASS TestBriefPOSIX
 ```
 exit: 0
