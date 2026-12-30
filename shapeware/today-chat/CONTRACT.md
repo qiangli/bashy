@@ -1671,12 +1671,13 @@ PASS TestDOMSprintLinksToItsMeetRoomAndManagerChat
 exit: 0
 
 ### A-175
-Browser. On Today, a click on Sprint or Team in the header opens that page beside the chat, without its own header, and the conversation goes on: unsent words stay. Either side can be closed so that the other is full. The choice survives a reload, and Today brings the feed back. Opening an app does not scroll the page around it, so in a low window Show chat stays in sight. A link to a chat inside the app opens in the chat. A narrow screen follows the link as before. The Today page may hold only this console's own Sprint and Team pages in a frame, and none behind a relay; a feed that loads one of them does so without the person's session, and still cannot send itself anywhere else.
+Browser. On Today, a click on Sprint or Team in the header opens that page beside the chat, without its own header, and the conversation goes on: unsent words stay. Either side can be closed so that the other is full. The choice survives a reload, and Today brings the feed back. Opening an app does not scroll the page around it, so in a low window Show chat stays in sight. A link to a chat inside the app opens in the chat. Its sign-in link opens the sign-in page itself, never in the frame, and Today then has the app beside the chat again. A narrow screen follows the link as before. The Today page may hold only this console's own Sprint and Team pages in a frame, and none behind a relay; a feed that loads one of them does so without the person's session, and still cannot send itself anywhere else.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAppBesideChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFrameHTTP && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFeedGainsNothingFromFrames
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAppBesideChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFrameHTTP && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFeedGainsNothingFromFrames && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySignInFromPageBesideChat
 PASS TestTodayAppBesideChat
 PASS TestTodayFrameHTTP
 PASS TestTodayFeedGainsNothingFromFrames
+PASS TestTodaySignInFromPageBesideChat
 ```
 exit: 0
 
@@ -1708,7 +1709,7 @@ PASS TestContentPagesUseAppsBackground
 exit: 0
 
 ### A-179
-Browser. Every page has the same top bar: the header, Needs you and the stats. The bar and the content have the same place and width on every page. Needs you turned on shows on every page, also when nothing waits; on Today the list of requests takes its place while one does. Two settings on the Apps page show or hide Needs you and the stats on all pages. The settings icon in the header of the other pages has the same two and leads to all settings. A chat icon stands in the header while the chat is closed or on another page; it brings the chat back, with Sprint or Team beside it when asked from there. From another page on a phone it opens the chat alone; on Today it brings back the view from before the chat was closed. When Needs you is hidden, by the setting or because only the chat is open, and a request waits, the header shows a bell with the count, and it opens the list. When the requests cannot be read, the bell says so. With nothing waiting there is no bell. A page held beside the chat has no top bar of its own; Sprint keeps its gauges, which are its content. Each part is written only for a visitor who may read its record.
+Browser. Every page has the same top bar: the header, Needs you and the stats. The bar and the content have the same place and width on every page. Needs you turned on shows on every page, also when nothing waits; on Today the list of requests takes its place while one does. Two settings on the Apps page show or hide Needs you and the stats on all pages. The settings icon in the header of the other pages has the same two and leads to all settings. A chat icon stands in the header while the chat is closed or on another page; it brings the chat back, with Sprint or Team beside it when asked from there. From another page on a phone it opens the chat alone; on Today it brings back the view from before the chat was closed. The setting alone decides, also when only the chat is open. When Needs you is hidden and a request waits, the header shows a bell with the count, and it opens the list. When the requests cannot be read, the bell says so. With nothing waiting there is no bell. A page held beside the chat has no top bar of its own; Sprint keeps its gauges, which are its content. Each part is written only for a visitor who may read its record.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTopBarNeedsAndStats && session gotest github.com/qiangli/yoke/pkg/webconsole TestTopBarOnlyForReaders
 PASS TestTopBarNeedsAndStats
