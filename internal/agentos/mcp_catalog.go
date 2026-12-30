@@ -51,6 +51,13 @@ func mcpCatalog(registry func() []yokemcp.RegisteredCommand) []mcpCatalogEntry {
 	for _, c := range mcpVerbCommands() {
 		add(c)
 	}
+	// Unknown effects require every MCP privilege. Keep this in the live
+	// catalog so a pack update never creates a stale direct tool.
+	for _, name := range packNames() {
+		entry := packAtlasEntry()
+		entry.Effects = atlas.Effects()
+		add(mcpVerbCommand(name, entry))
+	}
 	if registry != nil {
 		for _, c := range registry() {
 			add(c)
@@ -95,6 +102,12 @@ func registerMCPCatalog(srv *mcpsdk.Server, opts yokemcp.Options, registry func(
 			if call, ok := req.(*mcpsdk.CallToolRequest); ok && method == "tools/call" && call.Params != nil && call.Params.Name == "run_tool" {
 				var in yokemcp.RunToolInput
 				if json.Unmarshal(call.Params.Arguments, &in) == nil && tool.Lookup(in.Name) == nil {
+					if version, active := packCommand(in.Name); version != "" && !active {
+						msg := missingPack(in.Name, version)
+						res := mcpGatewayRefusal(msg)
+						res.StructuredContent = yokemcp.RunToolOutput{ExitCode: 127, Stderr: msg}
+						return res, nil
+					}
 					for _, e := range mcpCatalog(registry) {
 						if e.Name == in.Name {
 							yokemcp.DeclareSyntheticEffects(srv, e.Name, e.Effects)

@@ -35,7 +35,7 @@ func gatewayVerb(name string) bool {
 		return slices.Contains(atlas.VerbNames(), name)
 	}
 	_, ok := bashyOwnedVerbAtlas[name]
-	return ok
+	return ok || packOnly(name)
 }
 
 // gatewayEntry resolves name's classification the way bashy's own records
@@ -47,6 +47,9 @@ func gatewayEntry(name string) (atlas.Entry, bool) {
 		return e, true
 	}
 	e, ok := bashyOwnedVerbAtlas[name]
+	if !ok && packOnly(name) {
+		return packAtlasEntry(), true
+	}
 	return e, ok
 }
 
@@ -60,6 +63,7 @@ func gatewayVerbNames() []string {
 			own = append(own, name)
 		}
 	}
+	own = append(own, packNames()...)
 	slices.Sort(own)
 	return append(names, own...)
 }
@@ -67,6 +71,9 @@ func gatewayVerbNames() []string {
 // gatewayUnknownCommand is the refusal for a name this host does not run.
 // An MCP caller cannot type a CLI flag, so the fix it names is a tool call.
 func gatewayUnknownCommand(name string) string {
+	if version, active := packCommand(name); version != "" && !active {
+		return missingPack(name, version)
+	}
 	return "run_tool: \"" + name + "\" is not a command on this host. Call list_tools for the commands it runs, then call run_tool with one of those names and its arguments in args.\n"
 }
 
