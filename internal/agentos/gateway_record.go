@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 
@@ -52,6 +53,22 @@ func gatewayRecordPipe(record bus.GatewayRecord) (*os.File, error) {
 
 const gatewayRecordMarker = "BASHY_GATEWAY_RECORD_FD"
 
+// Go refuses ExtraFiles on Windows (syscall/exec_windows.go: EWINDOWS) and
+// DirectMCPParent has no Windows processCommand, so Windows sends neither the
+// record pipe nor its marker; the capped child records assistant via gateway.
+func attachGatewayRecord(goos string, cmd *exec.Cmd, record bus.GatewayRecord) (func(), error) {
+	if goos == "windows" {
+		return func() {}, nil
+	}
+	r, err := gatewayRecordPipe(record)
+	if err != nil {
+		return nil, err
+	}
+	cmd.ExtraFiles = []*os.File{r}
+	cmd.Env = append(cmd.Env, gatewayRecordMarker+"=3")
+	return func() { _ = r.Close() }, nil
+}
+
 func takeGatewayRecordPipe() *os.File {
 	marker := os.Getenv(gatewayRecordMarker)
 	os.Unsetenv(gatewayRecordMarker)
@@ -75,5 +92,15 @@ func readGatewayRecord() error {
 		return err
 	}
 	bus.SetGatewayRecord(record.Owner, record.Client)
+	return nil
+}
+
+func recordGatewayVerbStart() error {
+	if err := readGatewayRecord(); err != nil {
+		return err
+	}
+	if bus.CurrentGatewayRecord().Owner == "" {
+		bus.SetGatewayAssistant()
+	}
 	return nil
 }

@@ -985,7 +985,7 @@ func CheckGatewayProcessStart(argv0 string, args []string, stderr io.Writer) (in
 		argv = append([]string{"bashy"}, args...)
 	}
 	if len(args) > 0 && (args[0] == "todo" || args[0] == "sprint") {
-		if err := readGatewayRecord(); err != nil {
+		if err := recordGatewayVerbStart(); err != nil {
 			fmt.Fprintln(stderr, "gateway record:", err)
 			return capDeniedStatus, true
 		}

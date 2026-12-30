@@ -152,6 +152,12 @@ func TestMain(m *testing.M) {
 	// adapter marker. The fence environment identifies that child invocation.
 	skillProcessor := os.Getenv("BASHPP_FENCE_TYPE") == "skill" && len(os.Args) > 1 && os.Args[1] == "skills"
 	if os.Getenv(adapterExecEnv) == "1" || os.Getenv(adapterInprocEnv) == "1" || skillProcessor {
+		if os.Getenv("BASHY_TEST_FIXTURE_SHELL") == "1" {
+			bus.ParentProcess = func(int) (int, bool) { return 0, false }
+		}
+		if code, handled := CheckGatewayProcessStart(os.Args[0], os.Args[1:], os.Stderr); handled {
+			os.Exit(code)
+		}
 		cli.AgentOSDispatch = Dispatch
 		cli.AgentOSWireExec = WireExec
 		cli.AgentOSBashPPDefault = true

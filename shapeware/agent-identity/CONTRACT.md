@@ -12,7 +12,10 @@ launch speaks as the roster member in the live launch record, even with
 every launcher variable removed. A service started by the outpost's
 service manager speaks as the outpost through the service channel.
 A remote assistant speaks for the signed-in account identified by the
-gateway's stamped author. Everything else is unattributed.
+gateway's stamped author; where the host OS cannot carry that owner record
+safely to a verb child (Windows), the record omits the owner's name and says
+plainly that it came through an assistant (`assistant via gateway`).
+Everything else is unattributed.
 
 Environment names and session IDs are display hints. They cannot establish
 or replace the speaker. Attribution gives no authority to confirm a
@@ -512,6 +515,14 @@ A separate host grant stays out of the approved sprint child's effect cap.
 ```console
 $ session gotest ./internal/agentos TestGatewayApprovedChildExcludesHostGrant
 PASS TestGatewayApprovedChildExcludesHostGrant
+```
+exit: 0
+
+### A-65
+On Windows the gateway sends no extra descriptor or owner record, and todo and sprint records state plainly that they came through an assistant.
+```console
+$ session gotest ./internal/agentos TestGatewayRecordWindowsBranch
+PASS TestGatewayRecordWindowsBranch
 ```
 exit: 0
 

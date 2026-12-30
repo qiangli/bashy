@@ -145,3 +145,64 @@ func TestLocalMCPRecordIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayRecordWindowsBranch(t *testing.T) {
+	rec := bus.GatewayRecord{Owner: "owner@example.test", Client: "Duet"}
+	winCmd := &exec.Cmd{Env: []string{"BASHY_GATEWAY_CAP=net,pure,read,write"}}
+	cleanup, err := attachGatewayRecord("windows", winCmd, rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup()
+	if len(winCmd.ExtraFiles) != 0 {
+		t.Fatalf("windows attached ExtraFiles: %d", len(winCmd.ExtraFiles))
+	}
+	for _, kv := range winCmd.Env {
+		if strings.HasPrefix(kv, gatewayRecordMarker+"=") || strings.Contains(kv, rec.Owner) {
+			t.Fatalf("windows leaked marker or owner in env: %q", kv)
+		}
+	}
+
+	oldOS := gatewayRecordOS
+	gatewayRecordOS = "windows"
+	t.Cleanup(func() { gatewayRecordOS = oldOS })
+	t.Setenv("BASHY_TEST_FIXTURE_SHELL", "1")
+
+	ctx, connect := gatewayTypedServer(t)
+	owner := gatewayShapeCaller{tier: siteTierOwner, user: "owner@example.test", client: "Duet"}
+	call := func(key, verb string, args ...string) string {
+		t.Helper()
+		c := owner
+		c.task, c.key = "win-task-"+key, "win-key-"+key
+		res := mcpSessionCall(t, ctx, connect(c), "run_tool", map[string]any{"name": verb, "args": args})
+		out := mcpVerbDecode(t, res)
+		if res.IsError || out.ExitCode != 0 {
+			t.Fatalf("%s %v: err=%v exit=%d stdout=%q stderr=%q", verb, args, res.IsError, out.ExitCode, out.Stdout, out.Stderr)
+		}
+		return out.Stdout
+	}
+	call("tadd", "todo", "add", "windows item", "--user", "--id", "abcd1234abcd", "--reporter", "owner@example.test")
+	prepOut := call("tprep", "todo", "prepare", "--user", "abcd1234")
+	if !strings.Contains(prepOut, "prepared by assistant via gateway") || strings.Contains(prepOut, "owner@example.test") {
+		t.Fatalf("todo prepare output: %q", prepOut)
+	}
+	todoShow := call("tshow", "todo", "show", "--user", "abcd1234")
+	for _, want := range []string{"by assistant via gateway", "reporter  assistant via gateway"} {
+		if !strings.Contains(todoShow, want) {
+			t.Fatalf("todo show missing %q:\n%s", want, todoShow)
+		}
+	}
+	if strings.Contains(todoShow, "owner@example.test") {
+		t.Fatalf("todo show leaked owner:\n%s", todoShow)
+	}
+
+	call("sadd", "sprint", "add", "windows sprint")
+	call("scom", "sprint", "comment", "1", "--author", "owner@example.test", "-m", "windows assistant note")
+	sprintOut := call("sshow", "sprint", "show", "1")
+	if !strings.Contains(sprintOut, "assistant via gateway (note) [gateway:unknown]: windows assistant note") {
+		t.Fatalf("sprint show missing assistant attribution:\n%s", sprintOut)
+	}
+	if strings.Contains(sprintOut, "owner@example.test") || strings.Contains(sprintOut, "owner:") {
+		t.Fatalf("sprint show leaked owner or local account:\n%s", sprintOut)
+	}
+}
