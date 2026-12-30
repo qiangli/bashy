@@ -362,7 +362,7 @@ func TestEmbeddedAdaptersMatchSourceTree(t *testing.T) {
 		if werr != nil {
 			return werr
 		}
-		if d.IsDir() || p == "examples-index.txt" {
+		if d.IsDir() || p == "examples-index.txt" || p == "examples-scope.txt" {
 			return nil
 		}
 		raw, err := fs.ReadFile(adapterembed.FS, p)
