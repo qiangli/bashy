@@ -180,3 +180,38 @@ func TestBriefCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestBriefNamePrecedence(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("BASHY_COMMANDS_DIR", filepath.Join(home, "commands"))
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
+		cmd.Dir = home
+		cmd.Env = append(os.Environ(), asBashyMainEnv+"=1", "BASHY_OFFLINE=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("commands", "add", "today", "--set", "exec.0=/bin/echo", "--set", "exec.1=page")
+	for _, name := range []string{"brief", "Today"} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte("echo script\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := run(name); got != "script" {
+			t.Errorf("%s script: %q", name, got)
+		}
+		os.Remove(filepath.Join(home, name))
+	}
+	run("commands", "add", "brief", "--set", "exec.0=/bin/echo", "--set", "exec.1=personal")
+	if got := run("brief"); got != "personal" {
+		t.Errorf("registered: %q", got)
+	}
+	if got := run("today"); got != "page" {
+		t.Errorf("today: %q", got)
+	}
+}

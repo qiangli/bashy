@@ -84,7 +84,7 @@ func main() {
 			if os.Args[1] == "help" && len(os.Args) > 2 {
 				i++
 			}
-			if os.Args[i] == "brief" || os.Args[i] == "Today" {
+			if (os.Args[i] == "brief" || os.Args[i] == "Today") && !pageNameTaken(os.Args[i]) {
 				os.Args[i] = "today"
 			}
 		}
@@ -181,4 +181,11 @@ func main() {
 	}
 
 	cli.Main()
+}
+
+func pageNameTaken(name string) bool {
+	if _, err := os.Stat(name); err == nil {
+		return true
+	}
+	return agentos.RegisteredCommandExists(name)
 }

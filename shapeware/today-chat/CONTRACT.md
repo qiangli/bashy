@@ -2095,7 +2095,8 @@ exit: 0
 - `-l` preserves login behavior.
 - `-c` still executes its command.
 - `-i` starts the interactive shell.
-- A script filename still runs the script.
+- A script filename, including brief or Today, still runs the script.
+- A registered command named brief takes precedence over the page alias; today still opens the page.
 - Redirected commands still execute.
 - Piped commands still execute, including a delayed first write.
 

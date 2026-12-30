@@ -153,6 +153,12 @@ func registeredLookup(name string) (fleet.Command, bool) {
 	return registeredRuntime().Lookup(name)
 }
 
+// RegisteredCommandExists reports whether a name resolves in the personal command ring.
+func RegisteredCommandExists(name string) bool {
+	_, ok := registeredLookup(name)
+	return ok
+}
+
 // registeredNames returns the visible registered command names, sorted.
 func registeredNames() []string {
 	if certProfile() {
