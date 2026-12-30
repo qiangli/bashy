@@ -1734,3 +1734,64 @@ PASS TestPagesReportTheirViews
 PASS TestTodayReportedPagesBesideChat
 ```
 exit: 0
+
+## Install as an app
+
+The computer's own place (house) is installable straight from the browser:
+a web app manifest, its own window, and a plain page when the computer
+cannot be reached. The cloud place's own manifest is the hosted service's
+to serve and is specified, not built, here (see yoke's HOSTED.md).
+
+### A-185
+A fixed `today.webmanifest`, linked from both the direct page and the
+relayed one, names Today, opens in its own window (`display: standalone`),
+carries 192 and 512 pixel icons plus a maskable 512 variant, and keeps
+`start_url` inside `scope`. It names no account, token, ticket, session or
+other secret.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayManifestServed
+PASS TestTodayManifestServed
+```
+exit: 0
+
+### A-186
+Every icon the manifest lists is served at the exact size it claims.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayManifestIconsServed
+PASS TestTodayManifestIconsServed
+```
+exit: 0
+
+### A-187
+The page relayed through the cloud links the same manifest and theme colour
+as the page opened directly, keeping the house identity of A-83.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedManifestLink
+PASS TestTodayRelayedManifestLink
+```
+exit: 0
+
+### A-188
+Browser, phone width. Phone access shows exactly one of: the Install button,
+when the browser has itself offered to install (Android/Chromium's
+`beforeinstallprompt`), or the existing manual Add to Home Screen steps,
+when it has not (iPhone). The button triggers the browser's own prompt and
+the panel falls back to the manual steps once that one-shot offer is used
+or the browser revokes it; it never shows both at once.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneInstallAffordance
+PASS TestPhoneInstallAffordance
+```
+exit: 0
+
+### A-189
+A plain, static "can't be reached" page with a Try again control exists for
+the installed window to fall back to, and the worker that serves it offline
+caches nothing but itself, that page and the one icon it uses: no Today
+page, no API answer and no signed-in state is ever kept on the phone.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayOfflinePageServed
+PASS TestTodayOfflinePageServed
+```
+exit: 0
+
