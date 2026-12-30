@@ -526,6 +526,14 @@ PASS TestGatewayRecordWindowsBranch
 ```
 exit: 0
 
+### A-66
+A real outpost MCP server process records the signed-in owner and assistant on todo and sprint cards, while unverified callers record no owner.
+```console
+$ session gotest ./internal/agentos TestGatewayRecordRealOutpostServer
+PASS TestGatewayRecordRealOutpostServer
+```
+exit: 0
+
 ### A-68
 Pull carries the admitted owner of a gateway event and the client label to one todo or sprint command for display only.
 ```console

@@ -72,7 +72,7 @@ func attachGatewayRecord(goos string, cmd *exec.Cmd, record bus.GatewayRecord) (
 func takeGatewayRecordPipe() *os.File {
 	marker := os.Getenv(gatewayRecordMarker)
 	os.Unsetenv(gatewayRecordMarker)
-	if marker != "3" {
+	if marker != "3" || !isRecordPipeFD(3) {
 		return nil
 	}
 	return os.NewFile(3, "gateway record")

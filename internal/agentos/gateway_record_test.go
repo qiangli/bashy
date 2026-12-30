@@ -1,13 +1,19 @@
 package agentos
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/bus"
 )
 
@@ -204,5 +210,224 @@ func TestGatewayRecordWindowsBranch(t *testing.T) {
 	}
 	if strings.Contains(sprintOut, "owner@example.test") || strings.Contains(sprintOut, "owner:") {
 		t.Fatalf("sprint show leaked owner or local account:\n%s", sprintOut)
+	}
+}
+
+func TestGatewayRecordRealOutpostServer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ExtraFiles owner pipe applies to Unix hosts; Windows uses TestGatewayRecordWindowsBranch")
+	}
+	root, ok := findBashySourceRoot(".")
+	if !ok {
+		t.Fatal("cannot locate bashy source root")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bashy")
+	build := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-o", bin, "./cmd/bashy")
+	build.Dir = root
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build ./cmd/bashy: %v\n%s", err, out)
+	}
+
+	home := filepath.Join(dir, "home")
+	matrixDir := filepath.Join(home, ".config", "matrix")
+	if err := os.MkdirAll(matrixDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(matrixDir, "agent.json"),
+		[]byte(`{"cloudbox":{"owner_email":"owner@example.test"},"service_sso":{"`+mcpGatewayApp+`":"`+mcpFixtureKey+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{
+		"HOME=" + home,
+		"USERPROFILE=" + home,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
+		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
+		"XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
+		"BASHY_HOME=" + filepath.Join(home, ".bashy"),
+		"BASHY_HINTS=off",
+		"BASHY_SPRINT_ANNOUNCE=0",
+		"BASHY_ADAPTER_INPROC=1",
+		"TMPDIR=" + dir,
+		"PATH=/usr/bin:/bin",
+		"USER=tester",
+		"LOGNAME=tester",
+	}
+
+	startUnit := func(unitName string, serverArgs []string, extraEnv []string) string {
+		t.Helper()
+		var execYAML strings.Builder
+		fmt.Fprintf(&execYAML, "name: %s\nkind: service\nexec:\n  - %q\n", unitName, bin)
+		for _, a := range serverArgs {
+			fmt.Fprintf(&execYAML, "  - %q\n", a)
+		}
+		if len(extraEnv) > 0 {
+			execYAML.WriteString("env:\n")
+			for _, kv := range extraEnv {
+				k, v, _ := strings.Cut(kv, "=")
+				fmt.Fprintf(&execYAML, "  %s: %q\n", k, v)
+			}
+		}
+		execYAML.WriteString("restart:\n  policy: \"no\"\n")
+		unitFile := filepath.Join(dir, unitName+".yaml")
+		if err := os.WriteFile(unitFile, []byte(execYAML.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		addCmd := exec.CommandContext(t.Context(), bin, "service", "add", "-f", unitFile)
+		addCmd.Dir, addCmd.Env = home, env
+		if out, err := addCmd.CombinedOutput(); err != nil {
+			t.Fatalf("service add %s: %v\n%s", unitName, err, out)
+		}
+
+		srv := exec.CommandContext(t.Context(), bin, "service", "run", unitName)
+		srv.Dir, srv.Env = home, env
+		stderr, err := srv.StderrPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := srv.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = srv.Process.Signal(os.Interrupt)
+			done := make(chan struct{})
+			go func() {
+				_ = srv.Wait()
+				close(done)
+			}()
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				_ = srv.Process.Kill()
+				<-done
+			}
+		})
+
+		urlCh := make(chan string, 1)
+		errCh := make(chan string, 1)
+		go func() {
+			var lines []string
+			sc := bufio.NewScanner(stderr)
+			for sc.Scan() {
+				line := sc.Text()
+				lines = append(lines, line)
+				if _, addr, ok := strings.Cut(line, "listening on "); ok {
+					select {
+					case urlCh <- strings.TrimSpace(addr):
+					default:
+					}
+				}
+			}
+			select {
+			case errCh <- strings.Join(lines, "\n"):
+			default:
+			}
+		}()
+
+		select {
+		case endpoint := <-urlCh:
+			return endpoint
+		case logs := <-errCh:
+			t.Fatalf("%s exited before listening:\n%s", unitName, logs)
+		case <-time.After(20 * time.Second):
+			t.Fatalf("timed out waiting for %s to listen", unitName)
+		}
+		return ""
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
+	connectAt := func(endpoint string, rt http.RoundTripper) *mcpsdk.ClientSession {
+		t.Helper()
+		httpClient := &http.Client{Transport: rt}
+		cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "real-outpost-test", Version: "1"}, nil).Connect(ctx,
+			&mcpsdk.StreamableClientTransport{Endpoint: endpoint, HTTPClient: httpClient}, nil)
+		if err != nil {
+			t.Fatalf("connect %s: %v", endpoint, err)
+		}
+		t.Cleanup(func() { _ = cs.Close() })
+		return cs
+	}
+
+	// Real outpost server: signed owner records "owner via client" on todo and
+	// sprint cards; signed member is refused ("no" case 1).
+	outpostURL := startUnit("mcp-outpost", []string{"mcp", "serve", "--outpost", "--transport", "http", "--listen", "127.0.0.1:0"}, nil)
+	ownerCall := func(key, verb string, args ...string) string {
+		t.Helper()
+		cs := connectAt(outpostURL, gatewayShapeCaller{
+			tier: siteTierOwner, user: "owner@example.test", client: "Duet",
+			task: "real-task-" + key, key: "real-key-" + key,
+		})
+		res := mcpSessionCall(t, ctx, cs, "run_tool", map[string]any{"name": verb, "args": args})
+		out := mcpVerbDecode(t, res)
+		if res.IsError || out.ExitCode != 0 {
+			t.Fatalf("%s %v: isErr=%v exit=%d stdout=%q stderr=%q", verb, args, res.IsError, out.ExitCode, out.Stdout, out.Stderr)
+		}
+		return out.Stdout
+	}
+
+	ownerCall("tadd", "todo", "add", "real item", "--user", "--id", "112233445566", "--reporter", "someone-else")
+	memberCS := connectAt(outpostURL, gatewayShapeCaller{
+		tier: siteTierMember, user: "member@example.test", circle: "team", client: "Duet",
+		task: "real-task-member", key: "real-key-member",
+	})
+	if res := mcpSessionCall(t, ctx, memberCS, "run_tool", map[string]any{"name": "todo", "args": []string{"prepare", "--user", "11223344"}}); !res.IsError {
+		t.Fatalf("member call unexpectedly succeeded: %+v", res)
+	}
+
+	if prepOut := ownerCall("tprep", "todo", "prepare", "--user", "11223344"); !strings.Contains(prepOut, "prepared by owner@example.test via Duet") {
+		t.Fatalf("todo prepare output missing owner via client:\n%s", prepOut)
+	}
+	todoCard := ownerCall("tshow", "todo", "show", "--user", "11223344")
+	for _, want := range []string{"by owner@example.test via Duet", "reporter  owner@example.test via Duet"} {
+		if !strings.Contains(todoCard, want) {
+			t.Fatalf("todo card missing %q:\n%s", want, todoCard)
+		}
+	}
+	if strings.Contains(todoCard, "member@example.test") || strings.Contains(todoCard, "someone-else") {
+		t.Fatalf("todo card recorded unverified name:\n%s", todoCard)
+	}
+
+	ownerCall("sadd", "sprint", "add", "real sprint")
+	ownerCall("scom", "sprint", "comment", "1", "--author", "someone-else", "-m", "signed owner note")
+	sprintCard := ownerCall("sshow", "sprint", "show", "1")
+	if !strings.Contains(sprintCard, "owner@example.test (note) [gateway:Duet, started by person:owner@example.test]: signed owner note") {
+		t.Fatalf("sprint card missing owner via client:\n%s", sprintCard)
+	}
+
+	// Real local server ("no" case 2): even with planted gateway caller/client
+	// variables, a non-outpost server records no owner on todo or sprint cards.
+	localURL := startUnit("mcp-local", []string{"mcp", "serve", "--transport", "http", "--listen", "127.0.0.1:0", "--tools", "all"}, []string{
+		EnvGatewayCaller + "=forged@example.test",
+		"BASHY_GATEWAY_CLIENT=Duet",
+		gatewayRecordMarker + "=3",
+	})
+	localCS := connectAt(localURL, http.DefaultTransport)
+	localCall := func(verb string, args ...string) string {
+		t.Helper()
+		res := mcpSessionCall(t, ctx, localCS, "run_tool", map[string]any{"name": verb, "args": args})
+		out := mcpVerbDecode(t, res)
+		if res.IsError || out.ExitCode != 0 {
+			t.Fatalf("local %s %v: isErr=%v exit=%d stdout=%q stderr=%q", verb, args, res.IsError, out.ExitCode, out.Stdout, out.Stderr)
+		}
+		return out.Stdout
+	}
+	localCall("todo", "add", "local item", "--user", "--id", "998877665544")
+	localCall("todo", "prepare", "--user", "99887766")
+	localTodo := localCall("todo", "show", "--user", "99887766")
+	if strings.Contains(localTodo, "forged@example.test") || strings.Contains(localTodo, "via Duet") {
+		t.Fatalf("local todo card recorded gateway owner:\n%s", localTodo)
+	}
+	localCall("sprint", "comment", "1", "-m", "local sprint note")
+	localSprint := localCall("sprint", "show", "1")
+	for _, line := range strings.Split(localSprint, "\n") {
+		if strings.Contains(line, "local sprint note") && (strings.Contains(line, "forged@example.test") || strings.Contains(line, "gateway:Duet")) {
+			t.Fatalf("local sprint comment recorded gateway owner:\n%s", line)
+		}
 	}
 }
