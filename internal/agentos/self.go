@@ -134,9 +134,9 @@ func bashyReleaseBaseURL(version string) string {
 	return "https://github.com/" + bashyReleaseRepo + "/releases/download/" + v
 }
 
-// Pinned from the checked checksum module with the release source pins.
-// Empty until the first pack has been published.
-var firstPackSHA256 string
+// Pinned from the checked checksum module (github.com/dhnt/yoke-hashes v0.1.0).
+// An empty value means that this build brings no pack.
+var firstPackSHA256 = "3dbbc4f85cd8608d69913e1aab1af19adf08cfb674ac8801b89c5895e0c6f40a"
 
 func installFirstPack(stderr io.Writer) {
 	if firstPackSHA256 == "" {

@@ -9,7 +9,7 @@ Only a build pinned before freeze brings the first pack along.
    signing key, signing and publication. Explain that none can be quietly undone.
 3. Generate the raw Ed25519 seed only on the release computer. Keep SEED there
    outside all repositories and OUT, readable only by the release operator.
-   Commit only the raw public key PUBLIC in bashy. If lost or exposed, stop,
+   Commit only the raw public key in bashy (release/yoke-pack.pub). If lost or exposed, stop,
    announce retirement, obtain approval to rotate and review the new public key.
 4. Tag the reviewed yoke commit `yoke-pack/v0.1.0` to avoid a root module tag.
    In disposable sibling clones check `bashy mod drift` and `bashy mod sync --only yoke`
