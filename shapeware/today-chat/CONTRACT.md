@@ -1969,3 +1969,85 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayReplyAction
 PASS TestTodayReplyAction
 ```
 exit: 0
+
+## Sprint and Team on the hosted Today page
+
+### A-202
+The only new computer reads are `sprint` and `team`. They carry no other fields. The hub, satellite and computer reject unknown operations and extra fields; the browser supplies no path, URL or filter.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadClosedOperations
+PASS TestHostedReadClosedOperations
+```
+exit: 0
+
+### A-203
+These reads call record functions directly, never console HTTP routes, start no process and change no state.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadHasNoSideEffects
+PASS TestHostedReadHasNoSideEffects
+```
+exit: 0
+
+### A-204
+The reads expose only the paired-phone projection: Team omits task, stop_reason and addable; Sprint contains the brief board's doing and backlog columns. Paths, tokens, addresses and OS logins never appear. An answer over the connection limit produces a named error, never truncated data.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadPhoneProjection
+PASS TestHostedReadPhoneProjection
+```
+exit: 0
+
+### A-205
+The outer page fetches records and sends them into a sandboxed frame without allow-same-origin. The frame's CSP forbids connections; it accepts messages only from its parent. The outer page accepts only ready, height, and ask-in-chat with a member and sprint id present in the record. It never sends a chat message itself.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadFrameIsolation
+PASS TestHostedReadFrameIsolation
+```
+exit: 0
+
+### A-206
+The frame uses the computer's own Team and board part files vendored at a pinned commit, checked byte for byte. Data selects read-only mode, in which no action buttons exist.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadSharedParts
+PASS TestHostedReadSharedParts
+```
+exit: 0
+
+### A-207
+Reads occur only while the page is visible, at most once per 15 seconds, with a budget independent of chat. Audit records name the operation and use the chat-read sampling policy.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadVisibilityAndBudget
+PASS TestHostedReadVisibilityAndBudget
+```
+exit: 0
+
+### A-208
+Both read routes and the frame refuse strangers, members, bearer tokens, other Origins, other owners' computers and expired sessions. Refusals reveal no computer or member name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadRefusals
+PASS TestHostedReadRefusals
+```
+exit: 0
+
+### A-209
+An old computer or satellite yields a clear sentence naming what needs updating; chat continues to work.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadOldParts
+PASS TestHostedReadOldParts
+```
+exit: 0
+
+### A-210
+Assignment remains a message sent by the owner in chat. The page may prepare text but cannot send it; after the owner sends it, the page reads again.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadAssignmentDraft
+PASS TestHostedReadAssignmentDraft
+```
+exit: 0
+
+### A-211
+The Today menu orders Sprint, Team, Rooms. Rooms may remain a pushed copy and shows its age. A stand-in computer exercises both pages at desktop and phone widths; the contract judge runs before security review.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadMenuEndToEnd
+PASS TestHostedReadMenuEndToEnd
+```
+exit: 0
