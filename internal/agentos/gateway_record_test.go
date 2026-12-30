@@ -64,7 +64,9 @@ func TestGatewayRecordCannotComeFromCallerFlag(t *testing.T) {
 		defer r.Close()
 		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGatewayRecordCannotComeFromCallerFlag$")
 		cmd.Env = append(os.Environ(), "TEST_RECORD_READER=1", gatewayRecordMarker+"=3")
-		cmd.ExtraFiles = []*os.File{r}
+		if runtime.GOOS != "windows" {
+			cmd.ExtraFiles = []*os.File{r}
+		}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
@@ -76,8 +78,10 @@ func TestGatewayRecordCannotComeFromCallerFlag(t *testing.T) {
 	if _, ok := os.LookupEnv(gatewayRecordMarker); ok {
 		t.Error("record marker retained")
 	}
-	if err := os.NewFile(3, "record").Close(); err == nil {
-		t.Error("record descriptor retained")
+	if runtime.GOOS != "windows" {
+		if err := os.NewFile(3, "record").Close(); err == nil {
+			t.Error("record descriptor retained")
+		}
 	}
 	ctx := WithGatewayCaller(context.Background(), "owner@example.test")
 	if _, ok := ctx.Value(gatewayRecordKey{}).(bus.GatewayRecord); ok {
@@ -145,7 +149,9 @@ func TestLocalMCPRecordIsolation(t *testing.T) {
 		defer r.Close()
 		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestLocalMCPRecordIsolation$")
 		cmd.Env = append(os.Environ(), role+"=server", gatewayRecordMarker+"=3", "BASHY_HOME="+t.TempDir())
-		cmd.ExtraFiles = []*os.File{r}
+		if runtime.GOOS != "windows" {
+			cmd.ExtraFiles = []*os.File{r}
+		}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
