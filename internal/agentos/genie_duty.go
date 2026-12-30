@@ -108,7 +108,7 @@ func genieCommand(r execlog.Record) genieSignal {
 		return genieSignal{}
 	}
 	switch argv[0] {
-	case "today":
+	case "today", "brief", "Today":
 		if len(argv) == 1 || len(argv) == 2 && (argv[1] == "--json" || argv[1] == "--html" || argv[1] == "open") {
 			return genieSignal{"today", "today-compact", "opened Brief"}
 		}

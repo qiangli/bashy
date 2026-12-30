@@ -60,8 +60,8 @@ func TestGenieIdeaTick(t *testing.T) {
 	}
 	appendRecord("today", "--json")
 	tick(0)
-	for range 2 {
-		appendRecord("bashy", "today", "--json")
+	for _, name := range []string{"brief", "Today"} {
+		appendRecord("bashy", name, "--json")
 	}
 	for range 3 {
 		appendRecord("today", "ask", "private question")

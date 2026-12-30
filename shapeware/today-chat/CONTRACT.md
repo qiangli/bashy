@@ -2078,6 +2078,9 @@ exit: 0
 
 - Bare `bashy` at a terminal prints a short summary of the last saved personal feed.
 - Empty standard input at EOF without a terminal prints the same brief.
+- The today JSON retains its previous data strings byte for byte.
+- The first page counter recognizes brief, today and Today.
+- The reopen button says Show brief.
 - The owner’s local agent reads the saved personal look.
 - A caller without the full personal view sees a line directing it to bashy brief and the two help lines.
 - Only a full personal view can replace the saved look.
