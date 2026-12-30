@@ -599,3 +599,13 @@ $ session gotest ./internal/agentos TestShapeSourceFoundation
 PASS TestShapeSourceFoundation
 ```
 exit: 0
+
+### S-67
+Approving a change to src/bashy merges it into the local source, and a dirty
+checkout refuses the merge and names the fix. The message pack rules apply to
+src/yoke only.
+```console
+$ session gotest ./internal/agentos TestSelfShapingE2E
+PASS TestSelfShapingE2E
+```
+exit: 0

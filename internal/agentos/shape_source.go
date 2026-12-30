@@ -357,7 +357,7 @@ func isShapeCheckout(home, dir, repo string) bool {
 }
 
 func shapeFoundation(repo, path string) bool {
-	if repo == "bashy" || src.PathClass(repo, path) != src.ClassSkill {
+	if src.PathClass(repo, path) != src.ClassSkill {
 		return true
 	}
 	for _, root := range []string{"pkg/fleet/", "pkg/shape/", "pkg/policy/", "pkg/principal/", "pkg/secrets/", "pkg/room/", "pkg/identity/"} {
@@ -372,7 +372,9 @@ func shapeFoundation(repo, path string) bool {
 // from the resulting immutable commit, never the working directory.
 func approveShapeSource(ctx context.Context, home, dir string, pr src.PR, user string) (src.PR, error) {
 	repo := filepath.Base(dir)
-	if (repo != "yoke" && repo != "bashy") || !isShapeCheckout(home, dir, repo) {
+	// Only src/yoke holds the message pack. Any other checkout, src/bashy
+	// included, merges as it always has.
+	if repo != "yoke" || !isShapeCheckout(home, dir, repo) {
 		return src.MergePRForPrincipal(home, pr.ID, user)
 	}
 	paths, err := src.ProposalFiles(dir, pr)
