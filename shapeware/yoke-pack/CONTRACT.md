@@ -129,3 +129,6 @@ approved artifact under the ordinary catalog lock and record its digest.
 Both yoke update --undo and undo of the matching source proposal return to
 the previous pack. Source undo leaves a later selection alone. Downloaded
 packs still require the checked checksum module.
+
+Direct invocation of the pack must also refuse a detached assistant before
+reading messages (TestStandaloneInboxDetached). Help remains available.
