@@ -2270,6 +2270,9 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 			// A gateway cap holds here as well: `sh` in a capped shell is
 			// `bashy --posix`. Without a cap this mode stays as it is.
 			opts = append(opts, interp.OpenCheck(capOpenCheck), interp.NativeCheck(capNativeCheck), interp.ExecCheck(capExecCheck))
+			if gwCap != nil {
+				opts = append(opts, interp.ExecKeepsShell(func() bool { return true }))
+			}
 			handlers = append([]func(interp.ExecHandlerFunc) interp.ExecHandlerFunc{gatewayCapMiddleware(gwCap)}, handlers...)
 		}
 		return append(opts, interp.ExecHandlers(handlers...))
@@ -2294,7 +2297,7 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 			return checksFor(ctx).background(ctx, stmt, fn)
 		}),
 		interp.ExecKeepsShell(func() bool {
-			keep := len(runClaims) > 0 || endTurn != nil
+			keep := len(runClaims) > 0 || endTurn != nil || gwCap != nil
 			// When cleanup keeps the shell alive, ExecReplace will be false
 			// even though exec has ended the script.
 			if keep {

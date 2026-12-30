@@ -14,24 +14,14 @@ import (
 	"github.com/qiangli/bashy/internal/agentos/adapterembed/layout"
 )
 
-// embeddedDefaultsDirName returns the content-addressed folder name under an
-// embedded-adapters cache root for this binary's bundled defaults.
-func embeddedDefaultsDirName() string {
-	defaults, err := fs.ReadFile(adapterembed.FS, defaultsScriptRel)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(defaults)
-	return "defaults-" + hex.EncodeToString(sum[:16])
-}
-
 // materializeEmbeddedDefaults lays out the scripts and their runtime companions
 // together, so registrations continue to work after the installer exits.
 func materializeEmbeddedDefaults() (string, error) {
-	dirName := embeddedDefaultsDirName()
-	if dirName == "" {
-		return "", fmt.Errorf("read embedded %s: missing", defaultsScriptRel)
+	defaults, err := fs.ReadFile(adapterembed.FS, defaultsScriptRel)
+	if err != nil {
+		return "", fmt.Errorf("read embedded %s: %w", defaultsScriptRel, err)
 	}
+	sum := sha256.Sum256(defaults)
 	roots := embeddedAdapterCacheRoots()
 	roots = roots[:len(roots)-1] // Registrations must never point into the temp fallback.
 	if home := os.Getenv("BASHY_HOME"); home != "" {
@@ -39,7 +29,7 @@ func materializeEmbeddedDefaults() (string, error) {
 	}
 	var lastErr error
 	for _, cache := range roots {
-		root := filepath.Join(cache, dirName)
+		root := filepath.Join(cache, "defaults-"+hex.EncodeToString(sum[:16]))
 		paths := embeddedDefaultCommands()
 		paths["bashy-defaults"] = defaultsScriptRel
 		var cacheErr error

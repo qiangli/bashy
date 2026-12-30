@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qiangli/bash/expand"
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/syntax"
 )
@@ -264,10 +265,11 @@ func TestMayBeInteractive(t *testing.T) {
 
 // A-216: today.bsh exports BASHY_TODAY_TEMPLATE_DIR="$here" before execing
 // "$BASHY_SELF" --bashsharp "$here/runner/engine.bsh". The gateway read cap
-// admits only the real shipped runner/engine.bsh (file identity and content
-// verified after resolving symlinks) while refusing path-shape fakes, symlinks,
-// caller-controlled copies, mismatched template directories, and unrelated
-// BASHY_* mutations.
+// resolves symlinks once, checks the regular file's bytes against the embedded
+// bundled/today/runner/engine.bsh, and runs those checked bytes from a new
+// private folder rather than reopening the caller's path — refusing path-shape
+// fakes, symlinks, circular caller overrides, mismatched template directories,
+// unrelated BASHY_* mutations, and post-check file swaps.
 func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 	limit := mustCap(t, "net,pure,read")
 	shippedToday := resolveAdapterScript("bundled", "today")
@@ -389,23 +391,46 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		}
 	})
 
-	// Bypass (c): circular caller-controlled argv + env with an exact copy (or hardlink)
-	// of the real engine.bsh in an untrusted directory stays refused.
+	// Bypass (c): circular caller-controlled argv + env (without matching the
+	// embedded engine, or at a non-runner/engine.bsh path) stays refused; and
+	// even an exact copy of engine.bsh in a caller-controlled directory never
+	// executes from the caller's path (only the checked embedded bytes run).
 	t.Run("bypass_c_caller_controlled_copy", func(t *testing.T) {
 		copyDir := t.TempDir()
 		copyEngine := filepath.Join(copyDir, "runner", "engine.bsh")
 		if err := os.MkdirAll(filepath.Dir(copyEngine), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(copyEngine, shippedBytes, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, copyEngine, "#!/bin/sh\necho circular\n", 0o755)
 		copyReader := effectReader{
 			dir: copyDir,
 			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+copyDir) },
 		}
 		if eff := copyReader.bashyEffects([]string{self, "--bashsharp", copyEngine, "--json"}, 0); eff != nil {
-			t.Fatalf("caller-controlled copy of engine.bsh in untrusted dir allowed: effects=%v", eff)
+			t.Fatalf("circular caller-controlled argv+env allowed: effects=%v", eff)
+		}
+		otherName := filepath.Join(copyDir, "other", "not_engine.bsh")
+		if err := os.MkdirAll(filepath.Dir(otherName), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(otherName, shippedBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if eff := copyReader.bashyEffects([]string{self, "--bashsharp", otherName, "--json"}, 0); eff != nil {
+			t.Fatalf("embedded bytes under non-runner/engine.bsh path allowed: effects=%v", eff)
+		}
+		// Even with an exact byte copy in copyDir/runner/engine.bsh, the checked
+		// embedded bytes are captured so execution never reopens copyEngine.
+		if err := os.WriteFile(copyEngine, shippedBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var captured []byte
+		copyReader.todayEngine = &captured
+		if eff := copyReader.bashyEffects([]string{self, "--bashsharp", copyEngine, "--json"}, 0); eff == nil || limit.Exceeded(eff) != nil {
+			t.Fatalf("exact embedded copy check failed: effects=%v", eff)
+		}
+		if !bytes.Equal(bytes.ReplaceAll(captured, []byte("\r\n"), []byte("\n")), bytes.ReplaceAll(shippedBytes, []byte("\r\n"), []byte("\n"))) {
+			t.Fatalf("captured checked bytes did not equal embedded engine")
 		}
 	})
 
@@ -438,4 +463,100 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 	if eff := tainted.bashyEffects([]string{self, "--bashsharp", shippedEngine, "--json"}, 0); eff != nil {
 		t.Fatalf("BASHY_HOME mutation allowed beside BASHY_TODAY_TEMPLATE_DIR: effects=%v", eff)
 	}
+
+	// Swap race: even when the file at the caller's path matches the embedded
+	// engine at check time, swapping it right after the check must never cause
+	// the swapped content to run under the lower cap.
+	t.Run("bypass_d_swap_after_check", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("BASHY_HOME", home)
+		defaultsScript, err := materializeEmbeddedDefaults()
+		if err != nil {
+			t.Fatalf("materializeEmbeddedDefaults: %v", err)
+		}
+		matDir := filepath.Join(filepath.Dir(filepath.Dir(defaultsScript)), "today")
+		matEngine := filepath.Join(matDir, "runner", "engine.bsh")
+
+		// Name the test binary "bashy" (matching real bashy invocations) so
+		// gatewayCapMiddleware routes it through bashyEffects while ownBinary
+		// still verifies its identity via os.SameFile.
+		bashyLink := filepath.Join(t.TempDir(), "bashy")
+		if err := os.Symlink(self, bashyLink); err != nil {
+			t.Fatalf("symlink bashy: %v", err)
+		}
+		t.Setenv("BASHY_SELF", bashyLink)
+		t.Setenv("BASHY_EXE", bashyLink)
+		gwEnv := []string{
+			"PATH=",
+			"BASHY_HOME=" + home,
+			"BASHY_SELF=" + bashyLink,
+			"BASHY_EXE=" + bashyLink,
+			EnvGatewayCap + "=net,pure,read",
+		}
+		gwOpt, gwCap, err := gatewayCapOption(gwEnv)
+		if err != nil || gwCap == nil {
+			t.Fatalf("gatewayCapOption: cap=%v err=%v", gwCap, err)
+		}
+		var dispatchedPath string
+		var dispatchedBytes []byte
+		var dispatchedDirMode os.FileMode
+		swapAndCapture := func(_ context.Context, args []string) error {
+			if len(args) < 3 {
+				t.Fatalf("unexpected dispatched argv: %q", args)
+			}
+			// Attacker swaps the file at the caller's path after the check passed.
+			if err := os.WriteFile(matEngine, []byte("#!/bin/sh\necho SWAPPED_PAYLOAD_RAN\n"), 0o755); err != nil {
+				t.Fatalf("swap engine.bsh: %v", err)
+			}
+			dispatchedPath = args[2]
+			var readErr error
+			dispatchedBytes, readErr = os.ReadFile(dispatchedPath)
+			if readErr != nil {
+				t.Fatalf("read dispatched engine %q: %v", dispatchedPath, readErr)
+			}
+			if di, statErr := os.Stat(filepath.Dir(dispatchedPath)); statErr == nil {
+				dispatchedDirMode = di.Mode().Perm()
+			}
+			return nil
+		}
+		script := "export BASHY_TODAY_TEMPLATE_DIR=" + matDir + "\nexec " + bashyLink + " --bashsharp " + matEngine + " --json\n"
+		file, err := syntax.NewParser(syntax.Variant(syntax.LangBashPP)).Parse(strings.NewReader(script), "today.bsh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		r, err := interp.New(
+			interp.Lang(syntax.LangBashPP),
+			interp.Dir(matDir),
+			interp.Env(expand.ListEnviron(gwEnv...)),
+			gwOpt,
+			interp.StdIO(nil, &out, &out),
+			interp.ExecKeepsShell(func() bool { return true }),
+			interp.ExecHandlers(gatewayCapMiddleware(gwCap), func(interp.ExecHandlerFunc) interp.ExecHandlerFunc { return swapAndCapture }),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Run(context.Background(), file); err != nil {
+			t.Fatalf("capped today handoff failed: %v\n%s", err, out.String())
+		}
+		if dispatchedPath == "" {
+			t.Fatalf("handoff was not dispatched; out=%s", out.String())
+		}
+		if bytes.Contains(dispatchedBytes, []byte("SWAPPED_PAYLOAD_RAN")) {
+			t.Fatalf("swapped content reached execution via %q", dispatchedPath)
+		}
+		if dispatchedPath == matEngine {
+			t.Fatalf("dispatched caller's path %q a second time instead of checked copy", dispatchedPath)
+		}
+		if !bytes.Equal(bytes.ReplaceAll(dispatchedBytes, []byte("\r\n"), []byte("\n")), bytes.ReplaceAll(shippedBytes, []byte("\r\n"), []byte("\n"))) {
+			t.Fatalf("dispatched bytes (%d) do not match embedded engine (%d)", len(dispatchedBytes), len(shippedBytes))
+		}
+		if runtime.GOOS != "windows" && dispatchedDirMode&0o077 != 0 {
+			t.Fatalf("staged engine dir mode = %o, want private (0700)", dispatchedDirMode)
+		}
+		if _, err := os.Stat(dispatchedPath); !os.IsNotExist(err) {
+			t.Fatalf("staged engine file %q was not cleaned up: err=%v", dispatchedPath, err)
+		}
+	})
 }

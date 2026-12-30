@@ -246,12 +246,23 @@ func gatewayCapMiddleware(envCap *GatewayCap) func(interp.ExecHandlerFunc) inter
 			if g.Caller != "" {
 				ctx = WithGatewayCaller(ctx, g.Caller)
 			}
-			effects := readerFor(ctx).effects(args, 0, false)
+			var pinnedEngine []byte
+			r := readerFor(ctx)
+			r.todayEngine = &pinnedEngine
+			effects := r.effects(args, 0, false)
 			if over := g.Cap.Exceeded(effects); len(over) > 0 {
 				if stderr := safeHandlerStderr(ctx); stderr != nil {
 					fmt.Fprint(stderr, gatewayRefusalText(gatewayOffenderArgv(args, g.Cap), effects, over, g))
 				}
 				return interp.ExitStatus(capDeniedStatus)
+			}
+			if len(pinnedEngine) > 0 {
+				pinned, cleanup, err := stageTodayEngine(args, pinnedEngine)
+				if err != nil {
+					return err
+				}
+				defer cleanup()
+				args = pinned
 			}
 			return next(ctx, args)
 		}
