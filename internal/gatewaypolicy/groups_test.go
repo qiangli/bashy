@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -149,7 +150,7 @@ func TestWorkspaceDanglingHomeSymlinkRefused(t *testing.T) {
 		workspaces: []string{data},
 		home:       filepath.Join(data, "bashy"),
 	}
-	if _, err := table.Workspace(data); err == nil || !strings.Contains(err.Error(), linkHome) || !strings.Contains(err.Error(), "set HOME") {
+	if _, err := table.Workspace(data); err == nil || !strings.Contains(err.Error(), strconv.Quote(linkHome)) || !strings.Contains(err.Error(), "set HOME") {
 		t.Fatalf("expected refusal naming dangling symlink %q and fix, got %v", linkHome, err)
 	}
 }
