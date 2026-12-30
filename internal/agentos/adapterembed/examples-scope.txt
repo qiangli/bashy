@@ -78,6 +78,7 @@ search-agy|none|it starts the assistant tool the person already has
 search-claude|none|it starts the assistant tool the person already has
 search-codex|none|it starts the assistant tool the person already has
 search-muse|none|it starts the assistant tool the person already has
+selling-guide|record|docs/example-licence-records.md
 serper|out|it calls the Serper service
 session|none|first-party code, served on this computer
 shape-feed|record|docs/example-licence-records.md

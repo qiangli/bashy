@@ -6,8 +6,8 @@ somebody else's program, code or service. One line for each name is in
 `tools/licensegate` fails when a new name has none.
 
 Read 2026-12-29 at dhnt/examples 5ce3188 and, for the natural voice of
-media, 5a521a4. Read again by 2027-06-29, or when an example changes what it
-uses.
+media, 5a521a4; `selling-guide` read 2026-12-30 at 4cce9c7.
+Read again by 2027-06-29, or when an example changes what it uses.
 
 ## Names in the examples index
 
@@ -23,6 +23,7 @@ uses.
 | `notes` | Memos, from the fork qiangli/memos-shape at d0c6e2a7 | MIT, LICENSE at that commit |
 | `table` | Grist Core at a3c557ac | Apache-2.0, LICENSE.txt at that commit |
 | `whiteboard` | Excalidraw, from the fork qiangli/excalidraw-shape at 1304220c | MIT, LICENSE at that commit |
+| `selling-guide` | first-party code. Its post step runs our `posting` example: a Go program with golang.org/x/text v0.38.0 that writes a sheet on this computer; the person posts it. It contacts no posting site and signs in nowhere. A Nextdoor sheet can carry the ready link of Nextdoor's Share Plugin; Facebook is only named by the address of its page | x/text BSD-3-Clause, https://raw.githubusercontent.com/golang/text/v0.38.0/LICENSE; Share Plugin: "an open offering and you are free to integrate it without Nextdoor approval", https://developer.nextdoor.com/reference/sharing-availability, provided "as is", https://developer.nextdoor.com/reference/share-plugin; no Nextdoor logo is used. The person's own account and its terms apply when they post. All read 2026-12-30 |
 | `site` | Hugo, Sveltia CMS, Puck, GrapesJS, open-lovable | Apache-2.0, MIT, MIT, BSD-3-Clause, MIT; table with the pinned versions in examples/site/README.md |
 
 ## Default commands
