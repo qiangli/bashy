@@ -92,6 +92,13 @@ func TestBriefScope(t *testing.T) {
 	if out := render(); !strings.Contains(out, "personal") || !strings.Contains(out, "from ") || !strings.Contains(out, "bashy brief") {
 		t.Errorf("saved look %q", out)
 	}
+	t.Run("owner agent", func(t *testing.T) {
+		t.Setenv("BASHY_AGENT", "pool-worker")
+		t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/worker")
+		if out := render(); !strings.Contains(out, "personal") {
+			t.Errorf("agent output %q", out)
+		}
+	})
 	for _, tc := range []struct{ key, value string }{
 		{"BASHY_GATEWAY_CAP", "pure"},
 		{"BASHY_APP_BOUNDARY", "today"},
@@ -103,7 +110,7 @@ func TestBriefScope(t *testing.T) {
 	} {
 		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			t.Setenv(tc.key, tc.value)
-			if out := render(); strings.Count(out, "\n") != 2 || !strings.Contains(out, "bashy -i") || !strings.Contains(out, "bashy skill show bashy") {
+			if out := render(); strings.Count(out, "\n") != 3 || !strings.Contains(out, "Run bashy brief for the page.") || !strings.Contains(out, "bashy -i") || !strings.Contains(out, "bashy skill show bashy") {
 				t.Errorf("restricted output %q", out)
 			}
 		})

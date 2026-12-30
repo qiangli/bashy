@@ -56,10 +56,11 @@ func personalBrief() bool {
 			return false
 		}
 	}
-	if agent := os.Getenv("BASHY_AGENT"); agent != "" && agent != "owner" {
-		return false
-	}
+	agent := os.Getenv("BASHY_AGENT")
 	principal := strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL"))
+	if agent != "" && agent != "owner" {
+		return strings.HasPrefix(principal, "dhnt:agent/")
+	}
 	return principal == "" || principal == localViewUser()
 }
 
@@ -90,7 +91,7 @@ func privateBriefPath(path string, dir bool) bool {
 // Never run the live composer here. A damaged or missing cache is a first visit.
 func savedBrief() []string {
 	if !personalBrief() {
-		return nil
+		return []string{"Run bashy brief for the page."}
 	}
 	missing := []string{"No saved brief yet. Run bashy brief for a first look."}
 	home := os.Getenv("BASHY_HOME")

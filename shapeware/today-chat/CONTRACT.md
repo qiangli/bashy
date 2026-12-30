@@ -2078,7 +2078,8 @@ exit: 0
 
 - Bare `bashy` at a terminal prints a short summary of the last saved personal feed.
 - Empty standard input at EOF without a terminal prints the same brief.
-- A caller without the full personal view sees only the two help lines.
+- The owner’s local agent reads the saved personal look.
+- A caller without the full personal view sees a line directing it to bashy brief and the two help lines.
 - Only a full personal view can replace the saved look.
 - A shared cache file or directory produces a repair hint instead of the saved look.
 - The saved look gives its local save time and the command for a fresh look.
