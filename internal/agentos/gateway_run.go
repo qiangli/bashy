@@ -208,7 +208,11 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 	if *caller != "" {
 		actor.Human = *caller
 	}
-	p.audit = mcpAuditFor(actor)
+	// Pull collects both streams as the command answer. The MCP server's
+	// stderr fallback would prepend an audit row to that answer.
+	if auditEnabled() {
+		p.audit = mcpAuditFor(actor)
+	}
 	if (argv[0] == "todo" || argv[0] == "sprint") && bus.DirectConductorParent() {
 		var record bus.GatewayRecord
 		if json.NewDecoder(io.LimitReader(os.Stdin, 4096)).Decode(&record) == nil {

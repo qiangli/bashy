@@ -180,3 +180,23 @@ func sameEffects(a, b []string) bool {
 	slices.Sort(b)
 	return slices.Equal(a, b)
 }
+
+func TestGatewayPullAuditOutput(t *testing.T) {
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("BASHY_AUDIT", "off")
+	old := gatewayVerbRun
+	defer func() { gatewayVerbRun = old }()
+	gatewayVerbRun = func(context.Context, yokemcp.RunToolInput) (string, string, int) { return "board", "warning", 0 }
+	f, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldErr := os.Stderr
+	defer func() { os.Stderr = oldErr; f.Close() }()
+	os.Stderr = f
+	code := dispatchGateway(t.Context(), []string{"run", "--", "sprint", "board"}, f, f)
+	out, err := os.ReadFile(f.Name())
+	if err != nil || code != 0 || string(out) != "boardwarning" {
+		t.Fatalf("%d: %s %v", code, out, err)
+	}
+}

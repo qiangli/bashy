@@ -530,3 +530,11 @@ $ session gotest ./internal/agentos TestGatewayPullGitAdvice
 PASS TestGatewayPullGitAdvice
 ```
 exit: 0
+
+### A-70
+A pull command keeps audit records out of the answer even when local audit logging is off.
+```console
+$ session gotest ./internal/agentos TestGatewayPullAuditOutput
+PASS TestGatewayPullAuditOutput
+```
+exit: 0
