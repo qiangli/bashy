@@ -66,3 +66,13 @@
   acceptance:
     - A-183 shows the new question above the chat input at phone width, once per question, and removes it when answered over the existing endpoint.
     - A-184 makes the sound in the page only after a first touch, only for newly waiting questions, with vibration where available and a remembered on/off choice.
+- id: terminal-waits
+  effort: 3
+  status: draft
+  intent: Show an agent waiting at its own terminal prompt in the chat and in Needs you, answer only after re-reading the screen, and never guess at a long quiet or type a sign-in.
+  acceptance:
+    - A-190 shows a still choice prompt above the chat input with its choices as buttons and as one Needs you entry, at phone and desktop width.
+    - A-191 shows a still yes/no prompt with Yes and No buttons and a free-text prompt with one text field, drawing prompt text as text.
+    - A-192 types an answer only while the screen still shows exactly that prompt, tells the person when it changed, and removes the entry when the prompt is gone.
+    - A-193 shows a long quiet with no recognised prompt as quiet minutes with one Open terminal button that types nothing.
+    - A-194 answers only for a person who may already write to that terminal, gives a permission question no answer buttons, and never shows or types a sign-in prompt.
