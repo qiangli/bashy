@@ -422,7 +422,8 @@ func TestSelfInstallFirstPackWarning(t *testing.T) {
 	}
 	firstPackSHA256 = "wrong"
 	installFirstPack(&stderr)
-	if strings.Count(stderr.String(), "\n") != 1 || !strings.Contains(stderr.String(), "bashy yoke update v0.1.0") || yokeStore.Packs("")[0].Version != "" {
+	if strings.Count(stderr.String(), "\n") != 1 || !strings.Contains(stderr.String(), "missing or mismatched first pack digest") ||
+		!strings.Contains(stderr.String(), "bashy yoke update v0.1.0") || yokeStore.Packs("")[0].Version != "" {
 		t.Fatalf("refused pack: %s", stderr.String())
 	}
 }

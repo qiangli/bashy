@@ -90,5 +90,5 @@ and the payloads against the exact checksum module before pinning the common
 digest in bashy. On a fresh paired install, including offline, check the
 embedded empty manifest against that pin. Preserve existing choices and undo.
 An unpinned build silently keeps the built-ins. With a pin, a missing or
-refused pack leaves them available with one warning naming the update command
+refused pack leaves them available with one warning naming the cause and update command
 (TestSelfInstallFirstPackWarning).
