@@ -1627,6 +1627,38 @@ func viewLinks(raw []byte) []footerLink {
 	return links
 }
 
+// Save only the short display lines, never action payloads or chat bodies.
+func saveBrief(cacheDir string, doc document) {
+	var lines []string
+	add := func(text string) {
+		if text == "" || len(lines) >= 7 {
+			return
+		}
+		r := []rune(text)
+		if len(r) > 160 {
+			r = append(r[:159], '…')
+		}
+		lines = append(lines, string(r))
+	}
+	add(doc.Stats)
+	if doc.Limited || len(doc.Updating) > 0 {
+		add("Some sources were unavailable or still updating.")
+	}
+	for _, section := range doc.Sections {
+		var titles []string
+		for _, item := range section.Items {
+			titles = append(titles, item.Title)
+		}
+		add(section.Title + " — " + strings.Join(titles, " · "))
+	}
+	if len(doc.Sections) == 0 && !doc.Limited && len(doc.Updating) == 0 {
+		add(doc.CaughtUp)
+	}
+	if data, err := json.Marshal(lines); err == nil {
+		_ = saveState(filepath.Join(cacheDir, "brief.json"), string(data))
+	}
+}
+
 func terminal(w io.Writer, doc document) {
 	if doc.Stats != "" {
 		fmt.Fprintln(w, doc.Stats)
@@ -2714,6 +2746,9 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	if late := reads.late(); len(late) > 0 {
 		doc.Updating = late
 		startRefresh(cacheDir, *group)
+	}
+	if *group == "" && *topic == "" && reader == "owner" {
+		saveBrief(cacheDir, doc)
 	}
 	if *asJSON {
 		return json.NewEncoder(w).Encode(doc)

@@ -1,0 +1,113 @@
+//go:build !windows
+
+package main
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/creack/pty"
+)
+
+func TestBareBrief(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	t.Setenv("HOME", home)
+	t.Setenv(asBashyMainEnv, "1")
+	t.Setenv(fixtureShellEnv, "1")
+	run := func(in *os.File, args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], args...)
+		if in != nil {
+			cmd.Stdin = in
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%v: %v, %q", args, err, out)
+		}
+		return string(out)
+	}
+	if out := run(nil); !strings.Contains(out, "bashy today") || !strings.Contains(out, "bashy -i") || !strings.Contains(out, "bashy skill show bashy") {
+		t.Errorf("first look %q", out)
+	}
+	dir := filepath.Join(home, "apps", "today", "cache")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "brief.json"), []byte(`["Work — review\u001b[31m changes"]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{"", "echo intact\n"} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { time.Sleep(100 * time.Millisecond); w.WriteString(body); w.Close() }()
+		out := run(r)
+		r.Close()
+		if body == "" && (!strings.Contains(out, "review") || strings.Contains(out, "\x1b")) || body != "" && out != "intact\n" {
+			t.Errorf("pipe %q: %q", body, out)
+		}
+	}
+	if out := run(nil, "-c", "echo explicit"); out != "explicit\n" {
+		t.Errorf("-c: %q", out)
+	}
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer slave.Close()
+	if out := run(slave); !strings.Contains(out, "review") {
+		t.Errorf("tty %q", out)
+	}
+}
+
+func TestBriefScope(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BASHY_HOME", home)
+	dir := filepath.Join(home, "apps", "today", "cache")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "brief.json"), []byte(`["personal"]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"BASHY_GATEWAY_CAP", "BASHY_APP_BOUNDARY"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, "pure")
+			if len(savedBrief()) != 0 {
+				t.Error("personal brief visible outside local session")
+			}
+		})
+	}
+}
+
+func TestBriefRoutes(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "stdin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, args := range [][]string{{"bash"}, {"sh"}, {"-bashy"}, {"/bin/-bashy"}, {"bashy", "-c", "true"}, {"bashy", "-l"}, {"bashy", "-i"}, {"bashy", "script.sh"}} {
+		if wantsBrief(args, f) {
+			t.Errorf("unexpected brief for %q", args)
+		}
+	}
+	if !wantsBrief([]string{"bashy"}, f) {
+		t.Error("empty file missed")
+	}
+	if _, err := f.WriteAt([]byte("echo hello"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if wantsBrief([]string{"bashy"}, f) {
+		t.Error("redirected file intercepted")
+	}
+}

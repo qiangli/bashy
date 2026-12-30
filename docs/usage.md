@@ -4,6 +4,7 @@ Invocation, flags, shell modes, Bash 5.3 compatibility notes and development. Ba
 ## Usage
 
 ```sh
+bashy                          # print the last saved brief and exit
 bashy script.sh arg1 arg2      # run a script
 bashy -c 'echo "$BASH_VERSION"'# run a command string
 bashy -i                       # interactive shell

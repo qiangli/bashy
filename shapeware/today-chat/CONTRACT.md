@@ -2073,3 +2073,30 @@ $ session gotest github.com/qiangli/yoke/pkg/weave TestTeamVisible
 PASS TestTeamVisible
 ```
 exit: 0
+
+## Command line
+
+- Bare `bashy` at a terminal prints a short summary of the last saved personal feed.
+- Empty standard input at EOF without a terminal prints the same brief.
+- The brief suggests `bashy -i` for terminal windows.
+- One line tells agents where to learn more.
+- The brief exits with status 0.
+- Reading the brief makes no network requests.
+- Without a saved look the brief still responds within about a second.
+- Invoking as `bash` keeps its shell behavior.
+- Invoking as `sh` keeps its shell behavior.
+- A leading dash in the invocation name preserves login behavior.
+- `-l` preserves login behavior.
+- `-c` still executes its command.
+- `-i` starts the interactive shell.
+- A script filename still runs the script.
+- Redirected commands still execute.
+- Piped commands still execute, including a delayed first write.
+
+### A-220
+Bare Bashy reads the saved brief and preserves shell inputs.
+```console
+$ session gotest ./cmd/bashy TestBareBrief
+PASS TestBareBrief
+```
+exit: 0

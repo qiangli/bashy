@@ -33,6 +33,9 @@ frozen release candidate before the tag.
 
 ### Changed
 
+- Bare `bashy` prints the last saved brief and exits. If your terminal window
+  starts plain `bashy`, change its command to `bashy -i` to open a shell.
+
 - A new computer no longer gets commands that use an outside company's service
   or product, or whose licences have not been reviewed: `song-suno`,
   `image-chatgpt`, `animate-kling`, `tavily`, `brave`, `serper`, `chrome`,

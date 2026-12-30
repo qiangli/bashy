@@ -116,6 +116,10 @@ func main() {
 	// intercept it before everything. cli.Main also intercepts, but by then
 	// telemetry.Init below would already have run. Never returns in helper mode.
 	cli.MaybeRunJobCarrierHelper()
+	if wantsBrief(os.Args, os.Stdin) {
+		printBrief(os.Stdout)
+		return
+	}
 	agentos.MarkOutputParent()
 	installInheritedSignalIgnores()
 

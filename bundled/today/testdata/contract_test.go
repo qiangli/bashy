@@ -358,6 +358,11 @@ func TestContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	sameShape(t, actual, sample)
+	saved, err := os.ReadFile(filepath.Join(home, ".bashy", "apps", "today", "cache", "brief.json"))
+	var lines []string
+	if err != nil || json.Unmarshal(saved, &lines) != nil || len(lines) > 7 || !strings.Contains(strings.Join(lines, " "), "Needs you") {
+		t.Fatalf("saved brief %s: %v", saved, err)
+	}
 	var doc document
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
