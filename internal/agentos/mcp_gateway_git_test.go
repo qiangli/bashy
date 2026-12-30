@@ -142,3 +142,17 @@ printf '%s\007\n' '` + gitTestToken + `' >&2
 		}
 	}
 }
+
+func TestGatewayPullGitAdvice(t *testing.T) {
+	for _, verb := range []string{"status", "diff", "log", "show", "merge"} {
+		var output strings.Builder
+		code := dispatchGateway(t.Context(), []string{"plan", "--", "git", verb}, &output, &output)
+		want := "live connection"
+		if verb == "merge" {
+			want = "sprint comment"
+		}
+		if code != 126 || !strings.Contains(output.String(), want) {
+			t.Errorf("%s: %d %s", verb, code, output.String())
+		}
+	}
+}

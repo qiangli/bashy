@@ -17,6 +17,7 @@ import (
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/coreutils/tool"
 	yokemcp "github.com/qiangli/yoke/mcp"
+	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/bus"
 )
 
@@ -156,6 +157,14 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	if group != "approve" && group != "allow" && group != "audit" {
 		out := gatewayDenied(argv[0], group, effects).StructuredContent.(yokemcp.RunToolOutput)
+		if argv[0] == "git" && len(argv) > 1 {
+			switch {
+			case argv[1] == "merge":
+				out.Stderr = gatewayGitMergeAdvice + "\n"
+			case atlas.GitReadRefusal(argv) == "":
+				out.Stderr = "Git reads need a live connection, so bring the paired computer online, check Outpost with `outpost status` and retry with the workspace directory.\n"
+			}
+		}
 		fmt.Fprint(stderr, out.Stderr)
 		return out.ExitCode
 	}
