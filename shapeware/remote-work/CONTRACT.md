@@ -374,3 +374,133 @@ $ session gotest github.com/qiangli/yoke/pkg/broker TestRemoteCallerClaims
 PASS TestRemoteCallerClaims
 ```
 exit: 0
+
+### A-36
+
+Recognize a word that names a path of the owner's computer in every form the programs accept.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/cligw TestNamesHostPath
+PASS TestNamesHostPath
+```
+exit: 0
+
+### A-37
+
+Refuse such a word from another person in text and in typed calls. What an offered tool does with its input beyond that is limited only by offering it.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/cligw TestPeerWordsRefusedBothWays
+PASS TestPeerWordsRefusedBothWays
+```
+exit: 0
+
+### A-38
+
+A typed file of another person is fetched from the call itself, never opened by its name here.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/cligw TestPeerJSONFileOnlyFetched
+PASS TestPeerJSONFileOnlyFetched
+```
+exit: 0
+
+### A-39
+
+A one-shot offer passes the caller's text as text only.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestOfferOneShotTextOnly
+PASS TestOfferOneShotTextOnly
+```
+exit: 0
+
+### A-40
+
+Start an agent for another person only after the owner's switch for that one offer or peer. What runs decides; unsure needs the switch. An offer without it is refused before an app is made, and the refusal names the command.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestShareAgentAtTheOffer
+PASS TestShareAgentAtTheOffer
+```
+exit: 0
+
+### A-41
+
+Ask again at every call, so an offer from before the switch stops until the owner says yes. The owner's own calls are never asked.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/offer TestShareAgentAtEveryCall
+PASS TestShareAgentAtEveryCall
+```
+exit: 0
+
+### A-42
+
+Ask the same at the text door, by command name and by capability.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/cligw TestShareAgentAtTheTextDoor
+PASS TestShareAgentAtTheTextDoor
+```
+exit: 0
+
+### A-43
+
+A plain request, by model, band, auto or held session, is answered for another person only by a program whose own tools are off, unless the switch is on.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/cligw TestShareAgentAtACompletion
+PASS TestShareAgentAtACompletion
+```
+exit: 0
+
+### A-44
+
+Among the shipped tools only claude and codex count as answering without tools of their own.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/cligw TestAnswersOnlyShippedTools
+PASS TestAnswersOnlyShippedTools
+```
+exit: 0
+
+### A-45
+
+A tool list or entry that cannot be read needs the switch.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/fleet TestRunsAgentUnreadableTool
+PASS TestRunsAgentUnreadableTool
+```
+exit: 0
+
+### A-46
+
+The switch of a peer belongs to its present list of commands. A new list clears it.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestPeerShareAgent
+PASS TestPeerShareAgent
+```
+exit: 0
+
+### A-47
+
+An offered model keeps the limit when this computer makes the call for the other person.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestNoAgentReachesTheBackend
+PASS TestNoAgentReachesTheBackend
+```
+exit: 0
+
+### A-48
+
+A peer runs a capability only when it is on the owner's list for that peer. The refusal names the command.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/broker TestPeerCredentialShareAllowDenyRevoke
+PASS TestPeerCredentialShareAllowDenyRevoke
+```
+exit: 0

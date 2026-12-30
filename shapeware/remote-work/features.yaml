@@ -19,3 +19,10 @@
   intent: Manage workers of one sprint with a verified owner account and local approval.
   acceptance:
     - A-25 to A-32.
+- id: other-people-limits
+  effort: 5
+  status: tbd
+  critical: true
+  intent: Keep the owner's files and agents out of reach of other people until the owner switches it on.
+  acceptance:
+    - A-36 to A-48.
