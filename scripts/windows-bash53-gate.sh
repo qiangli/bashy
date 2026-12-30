@@ -109,17 +109,22 @@ store=$(./bin/bash53locales.exe) || exit 2
 export LOCPATH="$store"
 echo "gate: corpus locale store: $store"
 
+mode_args=()
+if [ -n "${BASH53_BASHPP:-}" ]; then
+  mode_args=(-bashpp-mode "$BASH53_BASHPP")
+fi
+
 listed=0
-./bin/bash53suite.exe -tests-dir "$tree/tests" -list >"$log.list" || exit 2
+./bin/bash53suite.exe "${mode_args[@]}" -tests-dir "$tree/tests" -list >"$log.list" || exit 2
 while IFS= read -r _listline; do listed=$((listed + 1)); done <"$log.list"
 rm -f "$log.list"
 echo "gate: $listed fixtures in the corpus; running (per-fixture timeout $BASH53_TIMEOUT, jobs $BASH53_JOBS_TIMEOUT)"
 
 if [ -n "${TESTS:-}" ]; then
-  ./bin/bash53suite.exe -tests-dir "$tree/tests" -bash "$testee_path" \
+  ./bin/bash53suite.exe "${mode_args[@]}" -tests-dir "$tree/tests" -bash "$testee_path" \
     -userland "$BASH53_USERLAND" -tests "$TESTS" >"$log" 2>&1
 else
-  ./bin/bash53suite.exe -tests-dir "$tree/tests" -bash "$testee_path" \
+  ./bin/bash53suite.exe "${mode_args[@]}" -tests-dir "$tree/tests" -bash "$testee_path" \
     -userland "$BASH53_USERLAND" >"$log" 2>&1
 fi
 rc=$?
