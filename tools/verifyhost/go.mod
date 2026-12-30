@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20261230090426-753035d27037
+require github.com/qiangli/yoke v0.0.0-20261230095253-4c20a04e0c54
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -36,7 +36,7 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/bash v0.0.0-20261229085739-ea63272d798b // indirect
 	github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261230090426-753035d27037 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261230095253-4c20a04e0c54 // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
@@ -97,4 +97,4 @@ replace github.com/gtsteffaniak/filebrowser/backend => github.com/qiangli/filebr
 
 // bashy git needs the changes in this copy (Sprint 980); a replace is not
 // passed on by the module that declares it.
-replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261230090426-753035d27037
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261230095253-4c20a04e0c54
