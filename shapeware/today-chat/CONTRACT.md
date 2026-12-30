@@ -77,6 +77,24 @@ remembered. Questions already waiting when the page loads and questions
 still waiting at an agent make no sound. Nothing here answers, widens who
 may answer, or notifies while the page is closed.
 
+An agent waiting at its own terminal prompt is shown the same way. When
+that agent's screen has stood still for a few seconds at a recognised
+prompt at the bottom of the screen — a choice list, a yes/no question or
+a free-text question — the chat says the agent waits for your answer,
+shows the question as text with its choices as buttons (a free-text
+prompt gets one text field), and the prompt is one entry in Needs you.
+An answer is typed only after the screen is read again and still shows
+exactly that prompt; when it has changed, nothing is typed and the
+person is told. The entry leaves when the prompt is gone, including
+when it was answered at the terminal. A screen that stays unchanged
+for a long while with no recognised prompt is never guessed at: the
+chat says the agent has been quiet and offers its terminal. Only a
+person who may already write to that terminal may answer here. A
+permission question never gets answer buttons here, and a sign-in,
+device-code, API-key or password prompt is never shown or typed here:
+the chat says a sign-in is needed and offers the terminal. Prompt-like
+text above the bottom of the screen makes no button.
+
 ## The agent's terminal
 
 The signed-in owner and an authorized LAN phone may open Terminal beside a running
@@ -1847,5 +1865,47 @@ that worker, each scoped to its own true path, never wider.
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayOfflinePageServed && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedServiceWorkerRegistered
 PASS TestTodayOfflinePageServed
 PASS TestTodayRelayedServiceWorkerRegistered
+```
+exit: 0
+
+### A-190
+Browser. When a running agent's screen has stood still for a few seconds at a recognised choice prompt at the bottom of the screen, the chat says the agent waits for your answer, shows the question as text with its choices as buttons, and the same waiting prompt is one entry in Needs you that the arrival alert announces. At phone width the line stands above the chat input; the same arrival shows at desktop width.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitChoiceShowsAndAnswers
+PASS TestTodayWaitChoiceShowsAndAnswers
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitDesktopWidth
+PASS TestTodayWaitDesktopWidth
+```
+exit: 0
+
+### A-191
+Browser. A still yes/no prompt and a still free-text prompt at the bottom of the screen are shown the same way: a yes/no prompt offers Yes and No buttons, and a free-text prompt offers one text field with a Send button. Prompt text is drawn as text and never runs as markup.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitYesNoAndFree
+PASS TestTodayWaitYesNoAndFree
+```
+exit: 0
+
+### A-192
+An answer goes to exactly the prompt that was shown: the screen is read again just before anything is typed, and when it has changed nothing is typed and the person is told the prompt changed. The Needs you entry and the chat line leave when the prompt is gone, including when the person answered at the terminal.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitAnswerRechecksScreen
+PASS TestTodayWaitAnswerRechecksScreen
+```
+exit: 0
+
+### A-193
+Browser. A running agent whose screen stays unchanged for a long while with no recognised prompt and no finished turn shows no guessed question: the chat says the agent has been quiet for that many minutes and offers one button that opens its terminal. The button only opens the terminal and types nothing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitQuietOpensTerminal
+PASS TestTodayWaitQuietOpensTerminal
+```
+exit: 0
+
+### A-194
+Browser. Only a person who may already write to that terminal may answer a waiting prompt here; no new right is created. A permission question is shown as text with no answer buttons, only a button that opens the terminal. A sign-in, device-code, API-key or password prompt is never shown and never typed here: the chat says a sign-in is needed and offers only the terminal. Screen text that merely looks like a prompt above the bottom of a still screen, for instance in a file the agent printed, makes no button that presses keys.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitSafetyNoSecretsNoPermissionButtons
+PASS TestTodayWaitSafetyNoSecretsNoPermissionButtons
 ```
 exit: 0
