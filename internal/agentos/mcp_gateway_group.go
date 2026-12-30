@@ -369,6 +369,22 @@ func gatewayRunRecord(ctx context.Context, rec fleet.Command, args []string) (st
 	if len(rec.Exec) > 0 && rec.Exec[0] == fleet.ArgsToken {
 		return "", "registered executable is an argument placeholder; fix the registration at the machine", 126
 	}
+	if rec.Name == "today" || isTodayCall(argv) {
+		todayArgs := args[1:]
+		if rec.Name != "today" {
+			todayArgs = argv[3:]
+		}
+		cap, _ := advice.CapFrom(ctx)
+		caller, _ := GatewayCallerFrom(ctx)
+		if err := runEmbeddedToday(ctx, todayArgs, GatewayCap{Cap: cap, Caller: caller}); err != nil {
+			var status interp.ExitStatus
+			if errors.As(err, &status) {
+				return "", "", int(status)
+			}
+			return "", err.Error() + "; inspect the gateway host", 126
+		}
+		return "", "", 0
+	}
 	if !filepath.IsAbs(argv[0]) {
 		path, err := exec.LookPath(argv[0])
 		if err != nil {

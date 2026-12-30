@@ -4,11 +4,12 @@
 package agentos
 
 import (
-	"bytes"
 	"context"
-	"io"
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -31,15 +32,15 @@ import (
 // there and what a child would no longer be held to. The zero value reads for
 // this process: its own PATH and environment, which it was given and trusts.
 type effectReader struct {
-	dir         string
-	env         func() []string // what a child gets; nil: this process's own
-	uncapped    bool            // the child would not carry the gateway cap, or not as bashy
-	limit       bool            // judged for a limit in the script, not for the gateway: calls that only read count as that
-	appended    bool            // more arguments follow that cannot be seen (xargs)
-	noPath      bool            // an env call takes PATH away: the system decides where to look
-	tainted     bool            // an env call sets what a shell reads before its script
-	shell       expand.Environ  // the script's variables, exported or not
-	todayEngine *[]byte         // when non-nil, receives verified embedded engine bytes to run directly
+	dir          string
+	env          func() []string // what a child gets; nil: this process's own
+	uncapped     bool            // the child would not carry the gateway cap, or not as bashy
+	limit        bool            // judged for a limit in the script, not for the gateway: calls that only read count as that
+	appended     bool            // more arguments follow that cannot be seen (xargs)
+	noPath       bool            // an env call takes PATH away: the system decides where to look
+	tainted      bool            // an env call sets what a shell reads before its script
+	shell        expand.Environ  // the script's variables, exported or not
+	todayHandoff *bool           // when non-nil, set true when argv selects the embedded today runner
 }
 
 func readerFor(ctx context.Context) (r effectReader) {
@@ -63,7 +64,7 @@ func namedOther(as string) bool {
 // shellNames what a shell does before its script.
 var (
 	loaderNames = []string{"LD_*", "DYLD_*", "GCONV_PATH", "LOCPATH", "Malloc*"}
-	shellNames  = []string{"BASH_*", "ENV", "HIST*", "OTEL_*", "PROMPT_COMMAND", "POSIXLY_CORRECT", "SHELLOPTS", "BASHOPTS", "PS4", "HOME", EnvGatewayCap, "BASHY_*", "XDG_*", "VSC_PROFILE"}
+	shellNames  = []string{"BASH_*", "BASHPP_*", "ENV", "HIST*", "OTEL_*", "PROMPT_COMMAND", "POSIXLY_CORRECT", "SHELLOPTS", "BASHOPTS", "PS4", "HOME", EnvGatewayCap, "BASHY_*", "XDG_*", "VSC_PROFILE"}
 )
 
 // harmlessNames are the names a script may set for a child shell anyway: they
@@ -92,10 +93,10 @@ func (r effectReader) governsStart(name string) bool {
 // changed reports whether the script gave its children another value for one
 // of names than this process was started with.
 func (r effectReader) changed(names []string) bool {
-	return r.changedExcept(names, "")
+	return r.changedExcept(names, false)
 }
 
-func (r effectReader) changedExcept(names []string, todayDir string) bool {
+func (r effectReader) changedExcept(names []string, today bool) bool {
 	if r.env == nil {
 		return false
 	}
@@ -104,7 +105,7 @@ func (r effectReader) changedExcept(names []string, todayDir string) bool {
 		if !nameIn(k, names) {
 			return false
 		}
-		if k == "BASHY_TODAY_TEMPLATE_DIR" && todayDir != "" && sameDir(r.dir, v, todayDir) {
+		if k == "BASHY_TODAY_TEMPLATE_DIR" && today {
 			return false
 		}
 		if k == "BASHY_SELF" && os.Getenv(k) == "" && ownBinary(r.dir, v) {
@@ -120,73 +121,208 @@ func (r effectReader) changedExcept(names []string, todayDir string) bool {
 	})
 }
 
-const shippedTodayEngineRel = "bundled/today/runner/engine.bsh"
+const shippedTodayRoot = "bundled/today"
 
-// sameDir reports whether candidate (resolved relative to baseDir, following
-// symlinks) names the same existing directory as wantDir.
-func sameDir(baseDir, candidate, wantDir string) bool {
-	if candidate == "" || wantDir == "" {
+// isTodayCall reports whether argv names the first page (`today.bsh` or
+// `runner/engine.bsh` via `bashy --bashsharp` / `--bashpp`). Under a gateway
+// cap the path only selects the embedded copy; its on-disk content is never
+// opened, compared, or executed.
+func isTodayCall(argv []string) bool {
+	if len(argv) < 3 || (argv[1] != "--bashsharp" && argv[1] != "--bashpp") || strings.HasPrefix(argv[2], "-") {
 		return false
 	}
-	resolved, err := filepath.EvalSymlinks(pathconv.ToOS(baseDir, pathconv.JoinAbs(baseDir, candidate)))
-	if err != nil {
-		return false
-	}
-	ci, err := os.Stat(resolved)
-	wi, err2 := os.Stat(wantDir)
-	return err == nil && err2 == nil && ci.IsDir() && wi.IsDir() && os.SameFile(ci, wi)
+	clean := filepath.Clean(pathconv.ToOS("", argv[2]))
+	base := filepath.Base(clean)
+	return base == "today.bsh" || (base == "engine.bsh" && filepath.Base(filepath.Dir(clean)) == "runner")
 }
 
-// verifiedTodayEngine checks the single rule for the today.bsh handoff
-// (`bashy --bashsharp <dir>/runner/engine.bsh ...`): resolve symlinks once,
-// read the regular file once, and require its bytes equal the embedded
-// bundled/today/runner/engine.bsh.
-func verifiedTodayEngine(dir string, argv []string) (engine []byte, templateDir string, ok bool) {
-	if len(argv) < 3 || (argv[1] != "--bashsharp" && argv[1] != "--bashpp") {
-		return nil, "", false
-	}
-	realTarget, err := filepath.EvalSymlinks(pathconv.ToOS(dir, pathconv.JoinAbs(dir, argv[2])))
-	if err != nil || filepath.Base(realTarget) != "engine.bsh" || filepath.Base(filepath.Dir(realTarget)) != "runner" {
-		return nil, "", false
-	}
-	f, err := os.Open(realTarget)
+// stageTodayTree writes the entire embedded bundled/today tree (restoring
+// `.embed` filenames to their runtime names) into a fresh private per-call
+// directory (`0700` dirs, `0400` files).
+func stageTodayTree() (dir, engine string, cleanup func(), err error) {
+	dir, err = os.MkdirTemp("", "bashy-today-*")
 	if err != nil {
-		return nil, "", false
+		return "", "", nil, err
 	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
-		return nil, "", false
+	if runtime.GOOS != "windows" {
+		if err = os.Chmod(dir, 0o700); err != nil {
+			_ = os.RemoveAll(dir)
+			return "", "", nil, err
+		}
 	}
-	shipped, err := fs.ReadFile(adapterembed.FS, shippedTodayEngineRel)
+	err = fs.WalkDir(adapterembed.FS, shippedTodayRoot, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil || d.IsDir() {
+			return werr
+		}
+		rel := strings.TrimPrefix(p, shippedTodayRoot+"/")
+		rel = strings.TrimSuffix(rel, ".embed")
+		data, rerr := fs.ReadFile(adapterembed.FS, p)
+		if rerr != nil {
+			return rerr
+		}
+		dst := filepath.Join(dir, filepath.FromSlash(rel))
+		if merr := os.MkdirAll(filepath.Dir(dst), 0o700); merr != nil {
+			return merr
+		}
+		return os.WriteFile(dst, data, 0o400)
+	})
 	if err != nil {
-		return nil, "", false
+		_ = removeStagedTree(dir)
+		return "", "", nil, err
 	}
-	got, err := io.ReadAll(io.LimitReader(f, int64(len(shipped))*2+64))
-	if err != nil || !bytes.Equal(bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")), bytes.ReplaceAll(shipped, []byte("\r\n"), []byte("\n"))) {
-		return nil, "", false
-	}
-	return shipped, filepath.Dir(filepath.Dir(realTarget)), true
+	return dir, filepath.Join(dir, "runner", "engine.bsh"), func() { _ = removeStagedTree(dir) }, nil
 }
 
-// stageTodayEngine writes the checked embedded engine bytes into a new private
-// folder of this process so execution never reopens the caller's path.
-func stageTodayEngine(args []string, engine []byte) ([]string, func(), error) {
-	dir, err := os.MkdirTemp("", "bashy-today-*")
+func removeStagedTree(dir string) error {
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil {
+			if d.IsDir() {
+				_ = os.Chmod(p, 0o700)
+			} else {
+				_ = os.Chmod(p, 0o600)
+			}
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}
+
+// ownTodayBinary returns this running process's own executable path, never
+// consulting caller-supplied BASHY_SELF, BASHY_EXE, or PATH.
+func ownTodayBinary() (string, error) {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		return "", fmt.Errorf("locate bashy executable: %w", err)
+	}
+	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil && resolved != "" {
+		return resolved, nil
+	}
+	return filepath.Abs(exe)
+}
+
+// stagedTodayDrop lists variables (exact or prefix*) removed for every
+// gateway-capped today run so neither the caller nor the host environment can
+// redirect templates, adapters, shell startup, loaders, Go builds, or engine
+// targets.
+var stagedTodayDrop = []string{
+	"BASHY_TODAY_*",
+	"BASHY_ADAPTERS_ROOT",
+	"BASHY_ADAPTER_BUILD_NOWAIT",
+	"BASHY_ENV",
+	"BASHY_SELF",
+	"BASHY_EXE",
+	"BASHY_ROOT",
+	"BASHY_CONSOLE_URL",
+	"BASHY_SCHEDULE_STATE",
+	"BASHY_SCRIPT_PATH",
+	"BASHY_SKILLS_DIR",
+	"BASHY_AUDIT",
+	"BASHY_EXECHIST",
+	"BASHY_AGENT",
+	"BASHY_PRINCIPAL",
+	"BASH_*",
+	"BASHPP_*",
+	"ENV",
+	"BASHOPTS",
+	"SHELLOPTS",
+	"POSIXLY_CORRECT",
+	"POSIX_PEDANTIC",
+	"PROMPT_COMMAND",
+	"PS4",
+	"HIST*",
+	"CDPATH",
+	"GLOBIGNORE",
+	"VSC_PROFILE",
+	"OTEL_*",
+	"LD_*",
+	"DYLD_*",
+	"GCONV_PATH",
+	"LOCPATH",
+	"Malloc*",
+	"GOENV",
+	"GOWORK",
+	"GOFLAGS",
+	"GOBIN",
+	"GOTOOLCHAIN",
+	"GOEXPERIMENT",
+	EnvGatewayCap,
+	EnvGatewayCaller,
+}
+
+func envKeyMatchesCI(name string, patterns []string) bool {
+	upper := strings.ToUpper(name)
+	return slices.ContainsFunc(patterns, func(p string) bool {
+		up := strings.ToUpper(p)
+		prefix, wild := strings.CutSuffix(up, "*")
+		return upper == up || wild && strings.HasPrefix(upper, prefix)
+	})
+}
+
+// stagedTodayEnv builds the child environment for a gateway-capped today run
+// from this process's own environment, stripping PATH and every variable in
+// stagedTodayDrop, and pinning the staged template dir, own executable, Go
+// isolation flags, and effective gateway cap.
+func stagedTodayEnv(baseEnv []string, stageDir, ownBin string, g GatewayCap) []string {
+	out := make([]string, 0, len(baseEnv)+8)
+	for _, kv := range baseEnv {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || k == "" || strings.EqualFold(k, "PATH") || envKeyMatchesCI(k, stagedTodayDrop) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	out = append(out,
+		"PATH=",
+		"BASHY_TODAY_TEMPLATE_DIR="+stageDir,
+		"BASHY_SELF="+ownBin,
+		"BASHY_EXE="+ownBin,
+		"GOWORK=off",
+		"GOENV=off",
+	)
+	if g.Cap.String() != "" {
+		out = append(out, g.Env()...)
+	}
+	return out
+}
+
+// runEmbeddedToday stages the entire embedded bundled/today tree into a new
+// private per-call folder, scrubs the child environment, and executes the
+// embedded runner/engine.bsh using this process's own binary.
+func runEmbeddedToday(ctx context.Context, todayArgs []string, g GatewayCap) error {
+	stageDir, stagedEngine, cleanup, err := stageTodayTree()
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
-	path := filepath.Join(dir, "engine.bsh")
-	if err := os.WriteFile(path, engine, 0o400); err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, nil, err
+	defer cleanup()
+	ownBin, err := ownTodayBinary()
+	if err != nil {
+		return err
 	}
-	pinned := slices.Clone(args)
-	pinned[2] = path
-	return pinned, func() {
-		_ = os.Chmod(path, 0o600)
-		_ = os.RemoveAll(dir)
-	}, nil
+	pinned := append([]string{ownBin, "--bashsharp", stagedEngine}, todayArgs...)
+	env := stagedTodayEnv(os.Environ(), stageDir, ownBin, g)
+	return runStagedToday(ctx, stageDir, pinned, env)
+}
+
+// runStagedToday executes the staged embedded today runner. Overridden in
+// tests to inspect the staged tree and child environment without running a
+// nested test binary.
+var runStagedToday = execStagedToday
+
+func execStagedToday(ctx context.Context, stageDir string, args, env []string) error {
+	hc := interp.HandlerCtx(ctx)
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Dir = stageDir
+	cmd.Env = env
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = hc.Stdin, hc.Stdout, hc.Stderr
+	err := cmd.Run()
+	if err == nil {
+		return nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return interp.ExitStatus(exitErr.ExitCode())
+	}
+	return err
 }
 
 // foreignPath reports whether a PATH value has a directory bashy was not
@@ -320,17 +456,18 @@ func argumentsDecide(name string) bool {
 // script to the cap, unless this call would leave the cap behind or give it a
 // PATH it would then trust.
 func (r effectReader) bashyEffects(argv []string, depth int) []string {
-	var engine []byte
-	var todayDir string
-	var ok bool
-	if depth == 0 {
-		engine, todayDir, ok = verifiedTodayEngine(r.dir, argv)
+	if isTodayCall(argv) {
+		if depth > 0 || r.tainted || r.changedExcept(shellNames, true) || mayBeInteractive(argv[1:]) ||
+			r.uncapped || r.appended || slices.ContainsFunc(r.paths(), foreignPath) {
+			return nil
+		}
+		if r.todayHandoff != nil {
+			*r.todayHandoff = true
+		}
+		return []string{atlas.EffPure}
 	}
-	if r.tainted || r.changedExcept(shellNames, todayDir) {
+	if r.tainted || r.changedExcept(shellNames, false) {
 		return nil // its settings decide where it keeps files and which tools it has
-	}
-	if ok && r.todayEngine != nil {
-		*r.todayEngine = engine
 	}
 	governed := !r.uncapped && !slices.ContainsFunc(r.paths(), foreignPath)
 	if len(argv) < 2 {

@@ -2083,7 +2083,7 @@ PASS TestTodayCaughtUpOmitsOpenQuestions
 exit: 0
 
 ### A-216
-`today` runs under a gateway `net,pure,read` cap only when the resolved `runner/engine.bsh` file matches the embedded engine bytes, and executes those checked bytes from a new private folder rather than reopening the caller's path; fake files, symlinks to other scripts or outside template directories, circular caller-controlled overrides, mismatched `BASHY_TODAY_TEMPLATE_DIR` values, and files swapped after the check never run with the lower cap.
+Under a gateway cap, `today` runs only from the program's own embedded `bundled/today` tree staged into a new private per-call folder, ignoring the caller's path content and setting or removing every variable or option that can redirect its files, scripts, adapters, or `bashy` binary; fake files, symlinks, caller-controlled copies, swapped files, tampered siblings (`recover.bsh`, `cmd/server/main.go`, `site.json`), and caller-planted environment variables never run or take effect.
 ```console
 $ session gotest ./internal/agentos TestGatewayTodayAllowedUnderCap
 PASS TestGatewayTodayAllowedUnderCap

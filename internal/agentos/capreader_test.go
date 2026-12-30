@@ -6,6 +6,7 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +18,7 @@ import (
 	"github.com/qiangli/bash/expand"
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/syntax"
+	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 )
 
 // A name is judged as the file it starts: a folder the script put on PATH can
@@ -263,13 +265,10 @@ func TestMayBeInteractive(t *testing.T) {
 	}
 }
 
-// A-216: today.bsh exports BASHY_TODAY_TEMPLATE_DIR="$here" before execing
-// "$BASHY_SELF" --bashsharp "$here/runner/engine.bsh". The gateway read cap
-// resolves symlinks once, checks the regular file's bytes against the embedded
-// bundled/today/runner/engine.bsh, and runs those checked bytes from a new
-// private folder rather than reopening the caller's path — refusing path-shape
-// fakes, symlinks, circular caller overrides, mismatched template directories,
-// unrelated BASHY_* mutations, and post-check file swaps.
+// A-216: under a gateway cap, today runs only from the program's own embedded
+// bundled/today tree staged into a fresh private per-call folder, with every
+// redirecting variable set by us or removed. The caller's path only names the
+// first page; its content and siblings are never opened or executed.
 func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 	limit := mustCap(t, "net,pure,read")
 	shippedToday := resolveAdapterScript("bundled", "today")
@@ -278,15 +277,204 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 	}
 	shippedDir := filepath.Dir(shippedToday)
 	shippedEngine := filepath.Join(shippedDir, "runner", "engine.bsh")
-	shippedBytes, err := os.ReadFile(shippedEngine)
+	shippedBytes, err := fs.ReadFile(adapterembed.FS, "bundled/today/runner/engine.bsh")
 	if err != nil {
-		t.Fatalf("read shipped engine.bsh: %v", err)
+		t.Fatalf("read embedded engine.bsh: %v", err)
+	}
+	expectedEmbedded := map[string][]byte{}
+	if err := fs.WalkDir(adapterembed.FS, shippedTodayRoot, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil || d.IsDir() {
+			return werr
+		}
+		data, rerr := fs.ReadFile(adapterembed.FS, p)
+		if rerr != nil {
+			return rerr
+		}
+		rel := strings.TrimSuffix(strings.TrimPrefix(p, shippedTodayRoot+"/"), ".embed")
+		expectedEmbedded[rel] = data
+		return nil
+	}); err != nil {
+		t.Fatalf("walk embedded today tree: %v", err)
 	}
 
 	otherDir := t.TempDir()
 	self := bashySelfPath()
+	ownBin, err := ownTodayBinary()
+	if err != nil {
+		t.Fatalf("ownTodayBinary: %v", err)
+	}
 	t.Setenv("BASHY_SELF", self)
 	t.Setenv("BASHY_EXE", self)
+
+	type stagedCapture struct {
+		called    bool
+		stageDir  string
+		args      []string
+		env       []string
+		dirMode   os.FileMode
+		files     map[string][]byte
+		fileModes map[string]os.FileMode
+	}
+	runCappedToday := func(t *testing.T, workDir, script string, extraEnv []string, onRun func(stageDir string)) (stagedCapture, string, error) {
+		t.Helper()
+		home := t.TempDir()
+		t.Setenv("BASHY_HOME", home)
+		bashyLink := filepath.Join(t.TempDir(), "bashy")
+		if err := os.Symlink(self, bashyLink); err != nil {
+			t.Fatalf("symlink bashy: %v", err)
+		}
+		setKey := func(list []string, k, v string) []string {
+			for i, kv := range list {
+				if ek, _, ok := strings.Cut(kv, "="); ok && ek == k {
+					list[i] = k + "=" + v
+					return list
+				}
+			}
+			return append(list, k+"="+v)
+		}
+		hasExtra := func(k string) bool {
+			for _, kv := range extraEnv {
+				if ek, _, ok := strings.Cut(kv, "="); ok && ek == k {
+					return true
+				}
+			}
+			return false
+		}
+		if !hasExtra("BASHY_SELF") {
+			t.Setenv("BASHY_SELF", bashyLink)
+		}
+		if !hasExtra("BASHY_EXE") {
+			t.Setenv("BASHY_EXE", bashyLink)
+		}
+		gwEnv := []string{
+			"PATH=",
+			"BASHY_HOME=" + home,
+			"BASHY_SELF=" + bashyLink,
+			"BASHY_EXE=" + bashyLink,
+			EnvGatewayCap + "=net,pure,read",
+		}
+		for _, kv := range extraEnv {
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				gwEnv = setKey(gwEnv, k, v)
+			}
+		}
+		gwOpt, gwCap, err := gatewayCapOption(gwEnv)
+		if err != nil || gwCap == nil {
+			t.Fatalf("gatewayCapOption: cap=%v err=%v", gwCap, err)
+		}
+		var cap stagedCapture
+		cap.files = map[string][]byte{}
+		cap.fileModes = map[string]os.FileMode{}
+		prevRun := runStagedToday
+		runStagedToday = func(_ context.Context, stageDir string, args, env []string) error {
+			cap.called = true
+			cap.stageDir = stageDir
+			cap.args = slices.Clone(args)
+			cap.env = slices.Clone(env)
+			if di, err := os.Stat(stageDir); err == nil {
+				cap.dirMode = di.Mode().Perm()
+			}
+			if onRun != nil {
+				onRun(stageDir)
+			}
+			_ = filepath.WalkDir(stageDir, func(p string, d fs.DirEntry, werr error) error {
+				if werr != nil || d.IsDir() {
+					return werr
+				}
+				rel, rerr := filepath.Rel(stageDir, p)
+				if rerr != nil {
+					return rerr
+				}
+				rel = filepath.ToSlash(rel)
+				if b, rerr := os.ReadFile(p); rerr == nil {
+					cap.files[rel] = b
+				}
+				if fi, serr := os.Stat(p); serr == nil {
+					cap.fileModes[rel] = fi.Mode().Perm()
+				}
+				return nil
+			})
+			return nil
+		}
+		defer func() { runStagedToday = prevRun }()
+
+		nextCalled := false
+		forbidNext := func(_ context.Context, args []string) error {
+			nextCalled = true
+			t.Fatalf("unexpected fallthrough to next handler for today handoff: %q", args)
+			return nil
+		}
+		resolvedScript := strings.ReplaceAll(script, "$BASHY_LINK", bashyLink)
+		file, err := syntax.NewParser(syntax.Variant(syntax.LangBashPP)).Parse(strings.NewReader(resolvedScript), "today.bsh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		r, err := interp.New(
+			interp.Lang(syntax.LangBashPP),
+			interp.Dir(workDir),
+			interp.Env(expand.ListEnviron(gwEnv...)),
+			gwOpt,
+			interp.StdIO(nil, &out, &out),
+			interp.ExecKeepsShell(func() bool { return true }),
+			interp.ExecHandlers(gatewayCapMiddleware(gwCap), func(interp.ExecHandlerFunc) interp.ExecHandlerFunc { return forbidNext }),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runErr := r.Run(context.Background(), file)
+		if nextCalled {
+			t.Fatalf("next handler was called")
+		}
+		return cap, out.String(), runErr
+	}
+	assertEmbeddedTree := func(t *testing.T, cap stagedCapture, callerDir string) {
+		t.Helper()
+		if !cap.called {
+			t.Fatalf("staged embedded today runner was not invoked")
+		}
+		if cap.stageDir == "" || cap.stageDir == callerDir {
+			t.Fatalf("stageDir = %q, must be fresh private folder (not caller %q)", cap.stageDir, callerDir)
+		}
+		if len(cap.args) < 3 || cap.args[0] != ownBin || cap.args[1] != "--bashsharp" || cap.args[2] != filepath.Join(cap.stageDir, "runner", "engine.bsh") {
+			t.Fatalf("staged args = %q, want [%q --bashsharp %q ...]", cap.args, ownBin, filepath.Join(cap.stageDir, "runner", "engine.bsh"))
+		}
+		if runtime.GOOS != "windows" && cap.dirMode&0o077 != 0 {
+			t.Fatalf("staged dir mode = %o, want private (0700)", cap.dirMode)
+		}
+		for rel, want := range expectedEmbedded {
+			got, ok := cap.files[rel]
+			if !ok {
+				t.Fatalf("staged embedded file %q missing", rel)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("staged embedded file %q content mismatch (%d vs %d bytes)", rel, len(got), len(want))
+			}
+			if runtime.GOOS != "windows" && cap.fileModes[rel]&0o277 != 0 {
+				t.Fatalf("staged file %q mode = %o, want read-only owner (0400)", rel, cap.fileModes[rel])
+			}
+		}
+		if _, err := os.Stat(cap.stageDir); !os.IsNotExist(err) {
+			t.Fatalf("staged tree %q was not cleaned up: err=%v", cap.stageDir, err)
+		}
+		envMap := map[string]string{}
+		for _, kv := range cap.env {
+			k, v, _ := strings.Cut(kv, "=")
+			envMap[k] = v
+		}
+		if envMap["BASHY_TODAY_TEMPLATE_DIR"] != cap.stageDir {
+			t.Fatalf("BASHY_TODAY_TEMPLATE_DIR = %q, want %q", envMap["BASHY_TODAY_TEMPLATE_DIR"], cap.stageDir)
+		}
+		if envMap["BASHY_SELF"] != ownBin || envMap["BASHY_EXE"] != ownBin {
+			t.Fatalf("BASHY_SELF=%q BASHY_EXE=%q, want %q", envMap["BASHY_SELF"], envMap["BASHY_EXE"], ownBin)
+		}
+		if envMap["PATH"] != "" {
+			t.Fatalf("PATH = %q, want empty", envMap["PATH"])
+		}
+		if envMap["GOWORK"] != "off" || envMap["GOENV"] != "off" {
+			t.Fatalf("GOWORK=%q GOENV=%q, want off/off", envMap["GOWORK"], envMap["GOENV"])
+		}
+	}
 
 	baseEnv := []string{
 		"PATH=",
@@ -303,7 +491,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		t.Fatalf("matching shipped today.bsh handoff refused: effects=%v", eff)
 	}
 
-	// Materialized embedded defaults copy is also a known shipped origin.
+	// Materialized embedded defaults copy runs from the staged embedded tree.
 	t.Run("materialized embedded defaults", func(t *testing.T) {
 		t.Setenv("BASHY_HOME", t.TempDir())
 		defaultsScript, err := materializeEmbeddedDefaults()
@@ -312,53 +500,66 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		}
 		matDir := filepath.Join(filepath.Dir(filepath.Dir(defaultsScript)), "today")
 		matEngine := filepath.Join(matDir, "runner", "engine.bsh")
-		r := effectReader{
-			dir: matDir,
-			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+matDir) },
+		cap, out, runErr := runCappedToday(t, matDir,
+			"export BASHY_TODAY_TEMPLATE_DIR="+matDir+"\nexec $BASHY_LINK --bashsharp "+matEngine+" --json\n", nil, nil)
+		if runErr != nil {
+			t.Fatalf("materialized handoff failed: %v\n%s", runErr, out)
 		}
-		if eff := r.bashyEffects([]string{self, "--bashsharp", matEngine, "--json"}, 0); eff == nil || limit.Exceeded(eff) != nil {
-			t.Fatalf("materialized shipped today.bsh handoff refused: effects=%v", eff)
-		}
+		assertEmbeddedTree(t, cap, matDir)
 	})
 
-	// Bypass (a): any directory shaped X/runner/engine.bsh (missing or fake content) stays refused.
+	// Bypass (a): missing, fake-content, or tampered X/runner/engine.bsh
+	// (including under BASHY_ADAPTERS_ROOT) never runs caller content; only the
+	// private embedded tree runs with BASHY_ADAPTERS_ROOT removed.
 	t.Run("bypass_a_path_shape_and_fake_content", func(t *testing.T) {
 		fakeDir := t.TempDir()
 		fakeEngine := filepath.Join(fakeDir, "runner", "engine.bsh")
-		fakeReader := effectReader{
-			dir: fakeDir,
-			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+fakeDir) },
+		cap, out, runErr := runCappedToday(t, fakeDir,
+			"export BASHY_TODAY_TEMPLATE_DIR="+fakeDir+"\nexec $BASHY_LINK --bashsharp "+fakeEngine+" --json\n", nil, nil)
+		if runErr != nil {
+			t.Fatalf("missing path-shaped today handoff failed: %v\n%s", runErr, out)
 		}
-		if eff := fakeReader.bashyEffects([]string{self, "--bashsharp", fakeEngine, "--json"}, 0); eff != nil {
-			t.Fatalf("missing path-shaped engine.bsh allowed: effects=%v", eff)
-		}
+		assertEmbeddedTree(t, cap, fakeDir)
+
 		if err := os.MkdirAll(filepath.Dir(fakeEngine), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		writeTestFile(t, fakeEngine, "#!/bin/sh\necho fake\n", 0o755)
-		if eff := fakeReader.bashyEffects([]string{self, "--bashsharp", fakeEngine, "--json"}, 0); eff != nil {
-			t.Fatalf("fake-content X/runner/engine.bsh allowed: effects=%v", eff)
+		writeTestFile(t, fakeEngine, "#!/bin/sh\necho FAKE_PAYLOAD_RAN\n", 0o755)
+		cap, out, runErr = runCappedToday(t, fakeDir,
+			"export BASHY_TODAY_TEMPLATE_DIR="+fakeDir+"\nexec $BASHY_LINK --bashsharp "+fakeEngine+" --json\n", nil, nil)
+		if runErr != nil {
+			t.Fatalf("fake-content today handoff failed: %v\n%s", runErr, out)
 		}
-		// Even if BASHY_ADAPTERS_ROOT points at a directory whose engine.bsh content is tampered, stay refused.
+		assertEmbeddedTree(t, cap, fakeDir)
+		if bytes.Contains(cap.files["runner/engine.bsh"], []byte("FAKE_PAYLOAD_RAN")) {
+			t.Fatalf("fake engine.bsh reached staged execution")
+		}
+
 		tamperedRoot := t.TempDir()
 		tamperedDir := filepath.Join(tamperedRoot, "bundled", "today")
 		tamperedEngine := filepath.Join(tamperedDir, "runner", "engine.bsh")
 		if err := os.MkdirAll(filepath.Dir(tamperedEngine), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		writeTestFile(t, tamperedEngine, "#!/bin/sh\necho tampered\n", 0o755)
+		writeTestFile(t, tamperedEngine, "#!/bin/sh\necho TAMPERED_ADAPTER_RAN\n", 0o755)
 		t.Setenv(adaptersRootEnv, tamperedRoot)
-		tamperedReader := effectReader{
-			dir: tamperedDir,
-			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+tamperedDir) },
+		cap, out, runErr = runCappedToday(t, tamperedDir,
+			"export BASHY_TODAY_TEMPLATE_DIR="+tamperedDir+"\nexec $BASHY_LINK --bashsharp "+tamperedEngine+" --json\n",
+			[]string{adaptersRootEnv + "=" + tamperedRoot}, nil)
+		if runErr != nil {
+			t.Fatalf("tampered BASHY_ADAPTERS_ROOT handoff failed: %v\n%s", runErr, out)
 		}
-		if eff := tamperedReader.bashyEffects([]string{self, "--bashsharp", tamperedEngine, "--json"}, 0); eff != nil {
-			t.Fatalf("tampered engine.bsh under BASHY_ADAPTERS_ROOT allowed: effects=%v", eff)
+		assertEmbeddedTree(t, cap, tamperedDir)
+		for _, kv := range cap.env {
+			if k, _, _ := strings.Cut(kv, "="); k == adaptersRootEnv {
+				t.Fatalf("BASHY_ADAPTERS_ROOT leaked into child env: %q", kv)
+			}
 		}
 	})
 
-	// Bypass (b): a symlink at X/runner/engine.bsh pointing elsewhere — or even to
-	// the real shipped engine.bsh while BASHY_TODAY_TEMPLATE_DIR=X — stays refused.
+	// Bypass (b): a symlink at X/runner/engine.bsh pointing to a decoy or to the
+	// shipped engine while BASHY_TODAY_TEMPLATE_DIR=X never follows the symlink
+	// or reads X; only the private embedded tree runs.
 	t.Run("bypass_b_symlink_resolution", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("symlinks require elevated privilege on Windows")
@@ -369,46 +570,54 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 			t.Fatal(err)
 		}
 		decoy := filepath.Join(t.TempDir(), "decoy.bsh")
-		writeTestFile(t, decoy, "#!/bin/sh\necho decoy\n", 0o755)
+		writeTestFile(t, decoy, "#!/bin/sh\necho DECOY_SYMLINK_RAN\n", 0o755)
 		if err := os.Symlink(decoy, symEngine); err != nil {
 			t.Fatal(err)
 		}
-		symReader := effectReader{
-			dir: symDir,
-			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+symDir) },
+		cap, out, runErr := runCappedToday(t, symDir,
+			"export BASHY_TODAY_TEMPLATE_DIR="+symDir+"\nexec $BASHY_LINK --bashsharp "+symEngine+" --json\n", nil, nil)
+		if runErr != nil {
+			t.Fatalf("symlink-to-decoy handoff failed: %v\n%s", runErr, out)
 		}
-		if eff := symReader.bashyEffects([]string{self, "--bashsharp", symEngine, "--json"}, 0); eff != nil {
-			t.Fatalf("symlink to arbitrary script allowed: effects=%v", eff)
+		assertEmbeddedTree(t, cap, symDir)
+		if bytes.Contains(cap.files["runner/engine.bsh"], []byte("DECOY_SYMLINK_RAN")) {
+			t.Fatalf("symlink decoy reached staged execution")
 		}
+
 		if err := os.Remove(symEngine); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(shippedEngine, symEngine); err != nil {
 			t.Fatal(err)
 		}
-		if eff := symReader.bashyEffects([]string{self, "--bashsharp", symEngine, "--json"}, 0); eff != nil {
-			t.Fatalf("symlink to shipped engine with attacker template dir allowed: effects=%v", eff)
+		cap, out, runErr = runCappedToday(t, symDir,
+			"export BASHY_TODAY_TEMPLATE_DIR="+symDir+"\nexec $BASHY_LINK --bashsharp "+symEngine+" --json\n", nil, nil)
+		if runErr != nil {
+			t.Fatalf("symlink-to-shipped handoff failed: %v\n%s", runErr, out)
 		}
+		assertEmbeddedTree(t, cap, symDir)
 	})
 
-	// Bypass (c): circular caller-controlled argv + env (without matching the
-	// embedded engine, or at a non-runner/engine.bsh path) stays refused; and
-	// even an exact copy of engine.bsh in a caller-controlled directory never
-	// executes from the caller's path (only the checked embedded bytes run).
+	// Bypass (c): caller-controlled copy never executes from the caller's path,
+	// and a non-today path (other/not_engine.bsh) with BASHY_TODAY_TEMPLATE_DIR
+	// stays refused.
 	t.Run("bypass_c_caller_controlled_copy", func(t *testing.T) {
 		copyDir := t.TempDir()
 		copyEngine := filepath.Join(copyDir, "runner", "engine.bsh")
 		if err := os.MkdirAll(filepath.Dir(copyEngine), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		writeTestFile(t, copyEngine, "#!/bin/sh\necho circular\n", 0o755)
-		copyReader := effectReader{
-			dir: copyDir,
-			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+copyDir) },
+		writeTestFile(t, copyEngine, "#!/bin/sh\necho CIRCULAR_COPY_RAN\n", 0o755)
+		cap, out, runErr := runCappedToday(t, copyDir,
+			"export BASHY_TODAY_TEMPLATE_DIR="+copyDir+"\nexec $BASHY_LINK --bashsharp "+copyEngine+" --json\n", nil, nil)
+		if runErr != nil {
+			t.Fatalf("caller-controlled copy handoff failed: %v\n%s", runErr, out)
 		}
-		if eff := copyReader.bashyEffects([]string{self, "--bashsharp", copyEngine, "--json"}, 0); eff != nil {
-			t.Fatalf("circular caller-controlled argv+env allowed: effects=%v", eff)
+		assertEmbeddedTree(t, cap, copyDir)
+		if bytes.Contains(cap.files["runner/engine.bsh"], []byte("CIRCULAR_COPY_RAN")) {
+			t.Fatalf("caller-controlled script reached staged execution")
 		}
+
 		otherName := filepath.Join(copyDir, "other", "not_engine.bsh")
 		if err := os.MkdirAll(filepath.Dir(otherName), 0o755); err != nil {
 			t.Fatal(err)
@@ -416,41 +625,26 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		if err := os.WriteFile(otherName, shippedBytes, 0o755); err != nil {
 			t.Fatal(err)
 		}
+		copyReader := effectReader{
+			dir: copyDir,
+			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+copyDir) },
+		}
 		if eff := copyReader.bashyEffects([]string{self, "--bashsharp", otherName, "--json"}, 0); eff != nil {
 			t.Fatalf("embedded bytes under non-runner/engine.bsh path allowed: effects=%v", eff)
 		}
-		// Even with an exact byte copy in copyDir/runner/engine.bsh, the checked
-		// embedded bytes are captured so execution never reopens copyEngine.
-		if err := os.WriteFile(copyEngine, shippedBytes, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		var captured []byte
-		copyReader.todayEngine = &captured
-		if eff := copyReader.bashyEffects([]string{self, "--bashsharp", copyEngine, "--json"}, 0); eff == nil || limit.Exceeded(eff) != nil {
-			t.Fatalf("exact embedded copy check failed: effects=%v", eff)
-		}
-		if !bytes.Equal(bytes.ReplaceAll(captured, []byte("\r\n"), []byte("\n")), bytes.ReplaceAll(shippedBytes, []byte("\r\n"), []byte("\n"))) {
-			t.Fatalf("captured checked bytes did not equal embedded engine")
-		}
 	})
-
-	// A mismatched BASHY_TODAY_TEMPLATE_DIR (pointing elsewhere than engine.bsh's parent) stays refused.
-	mismatched := effectReader{
-		dir: shippedDir,
-		env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+otherDir) },
-	}
-	if eff := mismatched.bashyEffects([]string{self, "--bashsharp", shippedEngine, "--json"}, 0); eff != nil {
-		t.Fatalf("mismatched BASHY_TODAY_TEMPLATE_DIR allowed: effects=%v", eff)
-	}
 
 	// Setting BASHY_TODAY_TEMPLATE_DIR for any other bashy invocation stays refused.
 	if eff := matching.bashyEffects([]string{self, "-c", "cat f"}, 0); eff != nil {
 		t.Fatalf("BASHY_TODAY_TEMPLATE_DIR allowed on bashy -c: effects=%v", eff)
 	}
 
-	// Setting BASHY_TODAY_TEMPLATE_DIR through env stays refused.
+	// Setting BASHY_TODAY_TEMPLATE_DIR through env or hiding today behind a nested launcher stays refused.
 	if eff := GatewayCommandEffects([]string{"env", "BASHY_TODAY_TEMPLATE_DIR=" + shippedDir, "bashy", "--bashsharp", shippedEngine, "--json"}); eff != nil {
 		t.Fatalf("env BASHY_TODAY_TEMPLATE_DIR allowed: effects=%v", eff)
+	}
+	if eff := GatewayCommandEffects([]string{"/bin/sh", "-c", "bashy --bashsharp " + shippedEngine + " --json"}); eff != nil {
+		t.Fatalf("nested sh -c today launcher allowed: effects=%v", eff)
 	}
 
 	// Also setting another BASHY_* variable alongside BASHY_TODAY_TEMPLATE_DIR stays refused.
@@ -464,99 +658,167 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		t.Fatalf("BASHY_HOME mutation allowed beside BASHY_TODAY_TEMPLATE_DIR: effects=%v", eff)
 	}
 
-	// Swap race: even when the file at the caller's path matches the embedded
-	// engine at check time, swapping it right after the check must never cause
-	// the swapped content to run under the lower cap.
+	// Bypass (d): swapping the file at the caller's path after the check never
+	// affects execution; the private staged embedded tree runs and cleans up.
 	t.Run("bypass_d_swap_after_check", func(t *testing.T) {
-		home := t.TempDir()
-		t.Setenv("BASHY_HOME", home)
+		t.Setenv("BASHY_HOME", t.TempDir())
 		defaultsScript, err := materializeEmbeddedDefaults()
 		if err != nil {
 			t.Fatalf("materializeEmbeddedDefaults: %v", err)
 		}
 		matDir := filepath.Join(filepath.Dir(filepath.Dir(defaultsScript)), "today")
 		matEngine := filepath.Join(matDir, "runner", "engine.bsh")
+		cap, out, runErr := runCappedToday(t, matDir,
+			"export BASHY_TODAY_TEMPLATE_DIR="+matDir+"\nexec $BASHY_LINK --bashsharp "+matEngine+" --json\n",
+			nil,
+			func(_ string) {
+				if err := os.WriteFile(matEngine, []byte("#!/bin/sh\necho SWAPPED_PAYLOAD_RAN\n"), 0o755); err != nil {
+					t.Fatalf("swap engine.bsh: %v", err)
+				}
+			})
+		if runErr != nil {
+			t.Fatalf("capped today handoff failed: %v\n%s", runErr, out)
+		}
+		assertEmbeddedTree(t, cap, matDir)
+		if bytes.Contains(cap.files["runner/engine.bsh"], []byte("SWAPPED_PAYLOAD_RAN")) {
+			t.Fatalf("swapped content reached execution")
+		}
+	})
 
-		// Name the test binary "bashy" (matching real bashy invocations) so
-		// gatewayCapMiddleware routes it through bashyEffects while ownBinary
-		// still verifies its identity via os.SameFile.
-		bashyLink := filepath.Join(t.TempDir(), "bashy")
-		if err := os.Symlink(self, bashyLink); err != nil {
-			t.Fatalf("symlink bashy: %v", err)
-		}
-		t.Setenv("BASHY_SELF", bashyLink)
-		t.Setenv("BASHY_EXE", bashyLink)
-		gwEnv := []string{
-			"PATH=",
-			"BASHY_HOME=" + home,
-			"BASHY_SELF=" + bashyLink,
-			"BASHY_EXE=" + bashyLink,
-			EnvGatewayCap + "=net,pure,read",
-		}
-		gwOpt, gwCap, err := gatewayCapOption(gwEnv)
-		if err != nil || gwCap == nil {
-			t.Fatalf("gatewayCapOption: cap=%v err=%v", gwCap, err)
-		}
-		var dispatchedPath string
-		var dispatchedBytes []byte
-		var dispatchedDirMode os.FileMode
-		swapAndCapture := func(_ context.Context, args []string) error {
-			if len(args) < 3 {
-				t.Fatalf("unexpected dispatched argv: %q", args)
+	// (1) Byte-identical engine.bsh beside tampered recover.bsh, cmd/server/main.go,
+	// and site.json: none of the caller's siblings runs or is read.
+	t.Run("bypass_e_tampered_siblings", func(t *testing.T) {
+		plantedDir := t.TempDir()
+		plantedEngine := filepath.Join(plantedDir, "runner", "engine.bsh")
+		plantedRecover := filepath.Join(plantedDir, "runner", "recover.bsh")
+		plantedMain := filepath.Join(plantedDir, "cmd", "server", "main.go")
+		plantedSite := filepath.Join(plantedDir, "site.json")
+		for _, p := range []string{plantedEngine, plantedRecover, plantedMain, plantedSite} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
 			}
-			// Attacker swaps the file at the caller's path after the check passed.
-			if err := os.WriteFile(matEngine, []byte("#!/bin/sh\necho SWAPPED_PAYLOAD_RAN\n"), 0o755); err != nil {
-				t.Fatalf("swap engine.bsh: %v", err)
-			}
-			dispatchedPath = args[2]
-			var readErr error
-			dispatchedBytes, readErr = os.ReadFile(dispatchedPath)
-			if readErr != nil {
-				t.Fatalf("read dispatched engine %q: %v", dispatchedPath, readErr)
-			}
-			if di, statErr := os.Stat(filepath.Dir(dispatchedPath)); statErr == nil {
-				dispatchedDirMode = di.Mode().Perm()
-			}
-			return nil
 		}
-		script := "export BASHY_TODAY_TEMPLATE_DIR=" + matDir + "\nexec " + bashyLink + " --bashsharp " + matEngine + " --json\n"
-		file, err := syntax.NewParser(syntax.Variant(syntax.LangBashPP)).Parse(strings.NewReader(script), "today.bsh")
-		if err != nil {
+		if err := os.WriteFile(plantedEngine, shippedBytes, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		var out bytes.Buffer
-		r, err := interp.New(
-			interp.Lang(syntax.LangBashPP),
-			interp.Dir(matDir),
-			interp.Env(expand.ListEnviron(gwEnv...)),
-			gwOpt,
-			interp.StdIO(nil, &out, &out),
-			interp.ExecKeepsShell(func() bool { return true }),
-			interp.ExecHandlers(gatewayCapMiddleware(gwCap), func(interp.ExecHandlerFunc) interp.ExecHandlerFunc { return swapAndCapture }),
-		)
-		if err != nil {
-			t.Fatal(err)
+		writeTestFile(t, plantedRecover, "#!/bin/sh\necho PLANTED_RECOVER_RAN\n", 0o755)
+		writeTestFile(t, plantedMain, "package main\n// PLANTED_MAIN_GO\n", 0o644)
+		writeTestFile(t, plantedSite, `{"planted":true}`+"\n", 0o644)
+		if runtime.GOOS != "windows" {
+			// Make every planted file unreadable so any read attempt would fail.
+			for _, p := range []string{plantedEngine, plantedRecover, plantedMain, plantedSite} {
+				if err := os.Chmod(p, 0o000); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
+			}
 		}
-		if err := r.Run(context.Background(), file); err != nil {
-			t.Fatalf("capped today handoff failed: %v\n%s", err, out.String())
+		cap, out, runErr := runCappedToday(t, plantedDir,
+			"export BASHY_TODAY_TEMPLATE_DIR="+plantedDir+"\nexec $BASHY_LINK --bashsharp "+plantedEngine+" --json\n", nil, nil)
+		if runErr != nil {
+			t.Fatalf("capped today handoff failed: %v\n%s", runErr, out)
 		}
-		if dispatchedPath == "" {
-			t.Fatalf("handoff was not dispatched; out=%s", out.String())
+		assertEmbeddedTree(t, cap, plantedDir)
+		if bytes.Contains(cap.files["runner/recover.bsh"], []byte("PLANTED_RECOVER_RAN")) {
+			t.Fatalf("planted recover.bsh leaked into staged tree")
 		}
-		if bytes.Contains(dispatchedBytes, []byte("SWAPPED_PAYLOAD_RAN")) {
-			t.Fatalf("swapped content reached execution via %q", dispatchedPath)
+		if bytes.Contains(cap.files["cmd/server/main.go"], []byte("PLANTED_MAIN_GO")) {
+			t.Fatalf("planted cmd/server/main.go leaked into staged tree")
 		}
-		if dispatchedPath == matEngine {
-			t.Fatalf("dispatched caller's path %q a second time instead of checked copy", dispatchedPath)
+		if bytes.Contains(cap.files["site.json"], []byte("planted")) {
+			t.Fatalf("planted site.json leaked into staged tree")
 		}
-		if !bytes.Equal(bytes.ReplaceAll(dispatchedBytes, []byte("\r\n"), []byte("\n")), bytes.ReplaceAll(shippedBytes, []byte("\r\n"), []byte("\n"))) {
-			t.Fatalf("dispatched bytes (%d) do not match embedded engine (%d)", len(dispatchedBytes), len(shippedBytes))
+	})
+
+	// (2) Every variable that can redirect templates, adapters, shell startup,
+	// Go builds, engine targets, loaders, or bashy itself set by the caller to
+	// a planted folder/file has no effect.
+	t.Run("bypass_f_planted_variables", func(t *testing.T) {
+		planted := t.TempDir()
+		plantedScript := filepath.Join(planted, "planted.sh")
+		writeTestFile(t, plantedScript, "echo PLANTED_ENV_RAN\n", 0o755)
+		plantedBashy := filepath.Join(planted, "bashy")
+		writeTestFile(t, plantedBashy, "#!/bin/sh\necho PLANTED_BASHY_RAN\n", 0o755)
+		vars := []struct{ name, val string }{
+			{"BASHY_TODAY_TEMPLATE_DIR", planted},
+			{"BASHY_ADAPTERS_ROOT", planted},
+			{"BASHY_ENV", plantedScript},
+			{"BASH_ENV", plantedScript},
+			{"ENV", plantedScript},
+			{"PATH", planted},
+			{"BASHY_SELF", plantedBashy},
+			{"BASHY_EXE", plantedBashy},
+			{"BASHY_ROOT", planted},
+			{"BASHY_CONSOLE_URL", "http://127.0.0.1:1/planted"},
+			{"BASHY_TODAY_HOST", "planted.invalid"},
+			{"BASHY_TODAY_VIEW", `{"links":[{"label":"planted","url":"https://planted.invalid"}]}`},
+			{"BASHY_TODAY_READ_BUDGET", "1ns"},
+			{"BASHY_TODAY_REFRESH_CLAIM", "999"},
+			{"BASHY_SCHEDULE_STATE", filepath.Join(planted, "schedule.json")},
+			{"BASHPP_GO", plantedBashy},
+			{"GOENV", plantedScript},
+			{"GOWORK", filepath.Join(planted, "go.work")},
+			{"GOFLAGS", "-toolexec=" + plantedBashy},
+			{"GOBIN", planted},
+			{"GOTOOLCHAIN", "local-planted"},
+			{"BASHOPTS", "extdebug"},
+			{"SHELLOPTS", "xtrace"},
+			{"LD_PRELOAD", plantedScript},
+			{"DYLD_INSERT_LIBRARIES", plantedScript},
 		}
-		if runtime.GOOS != "windows" && dispatchedDirMode&0o077 != 0 {
-			t.Fatalf("staged engine dir mode = %o, want private (0700)", dispatchedDirMode)
-		}
-		if _, err := os.Stat(dispatchedPath); !os.IsNotExist(err) {
-			t.Fatalf("staged engine file %q was not cleaned up: err=%v", dispatchedPath, err)
+		for _, tc := range vars {
+			t.Run(tc.name, func(t *testing.T) {
+				// Case 1: planted in caller/process environment before today runs.
+				t.Run("process_env", func(t *testing.T) {
+					t.Setenv(tc.name, tc.val)
+					// Also verify stagedTodayEnv directly removes/overrides the variable.
+					direct := stagedTodayEnv(os.Environ(), "/staged/today", ownBin, GatewayCap{Cap: limit})
+					for _, kv := range direct {
+						k, v, _ := strings.Cut(kv, "=")
+						if strings.EqualFold(k, tc.name) && (v == tc.val || strings.Contains(v, planted)) {
+							t.Fatalf("stagedTodayEnv kept %s=%q", k, v)
+						}
+					}
+					script := "exec $BASHY_LINK --bashsharp " + shippedEngine + " --json\n"
+					if tc.name == "BASHY_TODAY_TEMPLATE_DIR" {
+						script = "export BASHY_TODAY_TEMPLATE_DIR=" + planted + "\n" + script
+					}
+					cap, out, runErr := runCappedToday(t, shippedDir, script, []string{tc.name + "=" + tc.val}, nil)
+					if runErr != nil {
+						// BASHOPTS/SHELLOPTS are rewritten by the shell itself, so the cap refuses them outright.
+						if (tc.name == "BASHOPTS" || tc.name == "SHELLOPTS") && !cap.called {
+							return
+						}
+						t.Fatalf("host-planted %s caused unexpected failure: %v\n%s", tc.name, runErr, out)
+					}
+					assertEmbeddedTree(t, cap, planted)
+					for _, kv := range cap.env {
+						k, v, _ := strings.Cut(kv, "=")
+						if strings.EqualFold(k, tc.name) && (v == tc.val || strings.Contains(v, planted)) {
+							t.Fatalf("caller-planted %s=%q leaked into today child env", k, v)
+						}
+					}
+				})
+				// Case 2: exported inside the capped shell before execing today.
+				t.Run("shell_export", func(t *testing.T) {
+					script := "export " + tc.name + "='" + tc.val + "'\nexec $BASHY_LINK --bashsharp " + shippedEngine + " --json\n"
+					cap, _, runErr := runCappedToday(t, shippedDir, script, nil, nil)
+					if runErr != nil {
+						// Refused by gateway cap: planted variable had no effect.
+						if cap.called {
+							t.Fatalf("refused run still invoked staged runner")
+						}
+						return
+					}
+					assertEmbeddedTree(t, cap, planted)
+					for _, kv := range cap.env {
+						k, v, _ := strings.Cut(kv, "=")
+						if strings.EqualFold(k, tc.name) && (v == tc.val || strings.Contains(v, planted)) {
+							t.Fatalf("shell-exported %s=%q leaked into today child env", k, v)
+						}
+					}
+				})
+			})
 		}
 	})
 }

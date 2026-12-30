@@ -246,9 +246,9 @@ func gatewayCapMiddleware(envCap *GatewayCap) func(interp.ExecHandlerFunc) inter
 			if g.Caller != "" {
 				ctx = WithGatewayCaller(ctx, g.Caller)
 			}
-			var pinnedEngine []byte
+			var todayHandoff bool
 			r := readerFor(ctx)
-			r.todayEngine = &pinnedEngine
+			r.todayHandoff = &todayHandoff
 			effects := r.effects(args, 0, false)
 			if over := g.Cap.Exceeded(effects); len(over) > 0 {
 				if stderr := safeHandlerStderr(ctx); stderr != nil {
@@ -256,13 +256,8 @@ func gatewayCapMiddleware(envCap *GatewayCap) func(interp.ExecHandlerFunc) inter
 				}
 				return interp.ExitStatus(capDeniedStatus)
 			}
-			if len(pinnedEngine) > 0 {
-				pinned, cleanup, err := stageTodayEngine(args, pinnedEngine)
-				if err != nil {
-					return err
-				}
-				defer cleanup()
-				args = pinned
+			if todayHandoff {
+				return runEmbeddedToday(ctx, args[3:], g)
 			}
 			return next(ctx, args)
 		}
