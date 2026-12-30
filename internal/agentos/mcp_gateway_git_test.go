@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	ygit "github.com/qiangli/yoke/git"
 )
 
 // The gateway's git-read helpers decide before the engine runs and shape
@@ -187,6 +190,64 @@ func TestGatewayPullGitAdvice(t *testing.T) {
 		}
 		if code != 126 || !strings.Contains(output.String(), want) {
 			t.Errorf("%s: %d %s", verb, code, output.String())
+		}
+	}
+}
+
+func gatewayDateChild() {
+	i := slices.Index(os.Args, "--")
+	if i < 0 || len(os.Args) <= i+2 {
+		os.Exit(2)
+	}
+	dir, _ := os.Getwd()
+	res, err := ygit.Exec(context.Background(), dir, os.Args[i+2:])
+	if err != nil || res == nil {
+		fmt.Fprintln(os.Stderr, "git read failed")
+		os.Exit(1)
+	}
+	fmt.Print(res.Stdout)
+	fmt.Fprint(os.Stderr, res.Stderr)
+	os.Exit(res.ExitCode)
+}
+
+func TestGatewayDateChild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaults := filepath.Join(os.Getenv("BASHY_HOME"), "defaults")
+	if err := os.MkdirAll(defaults, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(defaults, "gateway-groups.yaml"), []byte(fmt.Sprintf("workspaces: [%q]\n", root)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-q", "--allow-empty", "-m", "first"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git: %s %v", out, err)
+		}
+	}
+	self := filepath.Join(t.TempDir(), "child")
+	script := fmt.Sprintf("#!/bin/sh\nexport BASHY_TEST_DATE_CHILD=1\nexec %s -test.run=^TestGatewayDateChildHelper$ -- \"$@\"\n", shellQuote(os.Args[0]))
+	if err := os.WriteFile(self, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_SELF", self)
+	for i, flag := range []string{"--after=yesterday", "--before=2099-01-01", "--after=unreadable", "--before=unreadable"} {
+		key := fmt.Sprintf("date-%d", i)
+		out := mcpVerbDecode(t, mcpSessionCall(t, ctx, connect(mcpGatewayTransport{key, key}), "run_tool", map[string]any{"name": "git", "args": []string{"log", flag}, "dir": root}))
+		if strings.HasSuffix(flag, "unreadable") {
+			if out.ExitCode != 1 || !strings.Contains(out.Stderr, "use --since=2026-12-30 or --since=yesterday") {
+				t.Errorf("%s: %+v", flag, out)
+			}
+		} else if out.ExitCode != 0 || !strings.Contains(out.Stdout, "first") {
+			t.Errorf("%s: %+v", flag, out)
 		}
 	}
 }

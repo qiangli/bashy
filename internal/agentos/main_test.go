@@ -81,6 +81,9 @@ func foreignReExec() bool {
 }
 
 func TestMain(m *testing.M) {
+	if os.Getenv("BASHY_TEST_DATE_CHILD") == "1" {
+		gatewayDateChild()
+	}
 	// Carrier helpers re-exec this binary; intercept them before the generic
 	// foreign-re-exec guard and before package test isolation.
 	cli.MaybeRunJobCarrierHelper()
