@@ -341,6 +341,32 @@ func refuseGatewayTodayArgs(args []string) string {
 	return ""
 }
 
+// todayCallArgs extracts the arguments intended for today when argv invokes
+// today.bsh, runner/engine.bsh, or `bashy today ...`.
+func todayCallArgs(argv []string) ([]string, bool) {
+	if isTodayCall(argv) {
+		return argv[3:], true
+	}
+	if len(argv) >= 2 && argv[1] == "today" {
+		return argv[2:], true
+	}
+	return nil, false
+}
+
+// validRefreshClaim reports whether v is a positive decimal claim number
+// created by today's startRefresh (1..999999999).
+func validRefreshClaim(v string) bool {
+	if len(v) == 0 || len(v) > 9 || v[0] < '1' || v[0] > '9' {
+		return false
+	}
+	for i := 1; i < len(v); i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // runEmbeddedToday stages the entire embedded bundled/today tree into a new
 // private per-call folder, scrubs the child environment, and executes the
 // embedded runner/engine.bsh using this process's own binary.
@@ -373,6 +399,11 @@ func runEmbeddedTodayIO(ctx context.Context, todayArgs []string, g GatewayCap, s
 	}
 	pinned := append([]string{ownBin, "--bashsharp", stagedEngine}, todayArgs...)
 	env := stagedTodayEnv(os.Environ(), stageDir, ownBin, g, serviceEnv)
+	if len(todayArgs) > 0 && todayArgs[0] == "refresh" {
+		if claim := os.Getenv("BASHY_TODAY_REFRESH_CLAIM"); validRefreshClaim(claim) {
+			env = append(env, "BASHY_TODAY_REFRESH_CLAIM="+claim)
+		}
+	}
 	return runStagedToday(ctx, stageDir, pinned, env)
 }
 
@@ -542,7 +573,7 @@ func argumentsDecide(name string) bool {
 // script to the cap, unless this call would leave the cap behind or give it a
 // PATH it would then trust.
 func (r effectReader) bashyEffects(argv []string, depth int) []string {
-	if isTodayCall(argv) {
+	if _, ok := todayCallArgs(argv); ok {
 		if depth > 0 || r.tainted || r.changedExcept(shellNames, true) || mayBeInteractive(argv[1:]) ||
 			r.uncapped || r.appended || slices.ContainsFunc(r.paths(), foreignPath) {
 			return nil

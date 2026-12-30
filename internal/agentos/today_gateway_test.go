@@ -4,6 +4,8 @@
 package agentos
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -195,4 +197,128 @@ func TestGatewayTodayAnswerRefusedDetachedParent(t *testing.T) {
 			t.Fatalf("today seen created %s despite gateway cap refusal", mark)
 		}
 	})
+}
+
+func todayCacheKey(args ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(args, "\x00")))
+	return hex.EncodeToString(sum[:12])
+}
+
+// TestGatewayTodayBackgroundRefreshArrives proves Must 3 (and Must 2's GOCACHE
+// isolation on a real build): under a gateway cap, `bashy today refresh` runs
+// through the same embedded path, adopts the refresh claim, populates the cache
+// without touching a caller-supplied GOCACHE, and delivers a late read to the
+// next capped `today --json` look.
+func TestGatewayTodayBackgroundRefreshArrives(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("detached double-fork parent test runs on Unix")
+	}
+	bin := buildTestBashyBinary(t)
+	home := t.TempDir()
+	bashyHome := filepath.Join(home, ".bashy")
+	tmpDir := t.TempDir()
+	unusedGocache := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("BASHY_HOME", bashyHome)
+
+	baseEnv := []string{
+		"HOME=" + home,
+		"USERPROFILE=" + home,
+		"BASHY_HOME=" + bashyHome,
+		"TMPDIR=" + tmpDir,
+		"USER=owner",
+		"PATH=/usr/bin:/bin",
+	}
+
+	// Raise a team-group approval request so the read cache has a concrete item
+	// served by `approve list --json` under the read gateway cap.
+	raiseCmd := exec.Command(bin, "approve", "request", "--kind", "approval", "--risk", "security", "--ref", "group:team", "--title", "Late read approval check", "--json")
+	raiseCmd.Env = baseEnv
+	if out, err := raiseCmd.CombinedOutput(); err != nil {
+		t.Fatalf("approve request: %v\n%s", err, out)
+	}
+
+	cacheDir := filepath.Join(bashyHome, "apps", "today", "groups", "team", "cache")
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Seed a stale empty cache entry for approve list --json, simulating a first
+	// look whose live read missed the budget and fell back to stale cache.
+	approveCache := filepath.Join(cacheDir, todayCacheKey("approve", "list", "--json")+".json")
+	if err := os.WriteFile(approveCache, []byte(`{"approvals":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Pre-create claim 1 as startRefresh does before spawning `bashy today refresh --group team`.
+	claimFile := filepath.Join(cacheDir, "refresh-1.lock")
+	if err := os.WriteFile(claimFile, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run `bashy today refresh --group team` under the read gateway cap with a
+	// planted GOCACHE and an unknown caller variable, detached from any agent parent.
+	refreshEnv := append(append([]string{}, baseEnv...),
+		EnvGatewayCap+"=net,pure,read",
+		"BASHY_TODAY_REFRESH_CLAIM=1",
+		"GOCACHE="+unusedGocache,
+		"XYZZY_UNEXPECTED_QUILL_999=planted",
+	)
+	stdout, stderr, code := runDetached(t, bin, []string{"today", "refresh", "--group", "team"}, refreshEnv)
+	if code != 0 {
+		t.Fatalf("capped today refresh exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+
+	// Verify claim 1 was adopted and completed ("done").
+	claimData, err := os.ReadFile(claimFile)
+	if err != nil {
+		t.Fatalf("read claim file: %v", err)
+	}
+	if strings.TrimSpace(string(claimData)) != "done" {
+		t.Fatalf("claim file = %q, want \"done\"", string(claimData))
+	}
+
+	// Verify the late read (approve list --json) arrived and replaced the stale cache.
+	cachedBytes, err := os.ReadFile(approveCache)
+	if err != nil {
+		t.Fatalf("expected refreshed cache file %s: %v", approveCache, err)
+	}
+	if !strings.Contains(string(cachedBytes), "Late read approval check") {
+		t.Fatalf("refreshed approve cache missing raised request:\n%s", string(cachedBytes))
+	}
+
+	// Verify caller-supplied GOCACHE was never written to (Must 2 real-binary proof).
+	entries, err := os.ReadDir(unusedGocache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("caller GOCACHE received %d entries; want 0", len(entries))
+	}
+
+	// Verify a subsequent capped `today --group team --json` look returns the arrived item.
+	lookEnv := append(append([]string{}, baseEnv...), EnvGatewayCap+"=net,pure,read")
+	lookOut, lookErr, lookCode := runDetached(t, bin, []string{"today", "--group", "team", "--json"}, lookEnv)
+	if lookCode != 0 {
+		t.Fatalf("capped today --group team --json exit = %d, want 0\nstdout:\n%s\nstderr:\n%s", lookCode, lookOut, lookErr)
+	}
+	if !strings.Contains(lookOut, "Late read approval check") {
+		t.Fatalf("capped today --group team --json did not include arrived approval:\n%s", lookOut)
+	}
+
+	// If `today --group team --json` spawned a follow-up background refresh
+	// (refresh-2.lock), wait for it to finish cleanly so it proves spawnRefresh
+	// also completes under the cap and leaves no writer racing TempDir cleanup.
+	claim2 := filepath.Join(cacheDir, "refresh-2.lock")
+	if _, err := os.Stat(claim2); err == nil {
+		deadline := time.Now().Add(60 * time.Second)
+		for time.Now().Before(deadline) {
+			if data, rerr := os.ReadFile(claim2); rerr == nil && strings.TrimSpace(string(data)) == "done" {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if data, rerr := os.ReadFile(claim2); rerr != nil || strings.TrimSpace(string(data)) != "done" {
+			t.Fatalf("background refresh spawned by today --json did not finish: data=%q err=%v", string(data), rerr)
+		}
+	}
 }

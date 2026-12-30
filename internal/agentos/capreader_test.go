@@ -970,4 +970,96 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 			}
 		}
 	})
+
+	// Must 3: `bashy today refresh` under a gateway cap (including process
+	// start from engine.bsh's spawnRefresh) runs through the same embedded
+	// runner, carrying a validated positive-integer refresh claim only for
+	// refresh, never failing with "today needs unknown".
+	t.Run("background_refresh_embedded", func(t *testing.T) {
+		t.Setenv(EnvGatewayCap, "net,pure,read")
+		t.Setenv("BASHY_TODAY_REFRESH_CLAIM", "7")
+		t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+		t.Setenv("XYZZY_UNEXPECTED_REFRESH_VAR", "never")
+
+		var cap stagedCapture
+		prevRun := runStagedToday
+		runStagedToday = func(_ context.Context, stageDir string, args, env []string) error {
+			cap.called = true
+			cap.stageDir = stageDir
+			cap.args = slices.Clone(args)
+			cap.env = slices.Clone(env)
+			if fi, err := os.Stat(stageDir); err == nil {
+				cap.dirMode = fi.Mode().Perm()
+			}
+			cap.files = map[string][]byte{}
+			cap.fileModes = map[string]fs.FileMode{}
+			_ = filepath.WalkDir(stageDir, func(p string, d fs.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				rel, _ := filepath.Rel(stageDir, p)
+				rel = filepath.ToSlash(rel)
+				if data, rerr := os.ReadFile(p); rerr == nil {
+					cap.files[rel] = data
+				}
+				if fi, serr := os.Stat(p); serr == nil {
+					cap.fileModes[rel] = fi.Mode().Perm()
+				}
+				return nil
+			})
+			return nil
+		}
+		defer func() { runStagedToday = prevRun }()
+
+		var stderr bytes.Buffer
+		code, handled := CheckGatewayProcessStart(ownBin, []string{"today", "refresh", "--group", "team"}, &stderr)
+		if !handled || code != 0 {
+			t.Fatalf("CheckGatewayProcessStart(today refresh) = (%d, %v), want (0, true); stderr=%q", code, handled, stderr.String())
+		}
+		assertEmbeddedTree(t, cap, "")
+		if !slices.Equal(cap.args[3:], []string{"refresh", "--group", "team"}) {
+			t.Fatalf("staged refresh args = %q, want [refresh --group team]", cap.args[3:])
+		}
+		gotEnv := map[string]string{}
+		for _, kv := range cap.env {
+			k, v, _ := strings.Cut(kv, "=")
+			gotEnv[k] = v
+		}
+		if gotEnv["BASHY_TODAY_REFRESH_CLAIM"] != "7" {
+			t.Fatalf("BASHY_TODAY_REFRESH_CLAIM = %q, want \"7\" for refresh", gotEnv["BASHY_TODAY_REFRESH_CLAIM"])
+		}
+		if _, leaked := gotEnv["GOCACHE"]; leaked {
+			t.Fatalf("GOCACHE leaked into refresh child env")
+		}
+		if _, leaked := gotEnv["XYZZY_UNEXPECTED_REFRESH_VAR"]; leaked {
+			t.Fatalf("unknown variable leaked into refresh child env")
+		}
+
+		// Invalid claim values and non-refresh runs must never receive BASHY_TODAY_REFRESH_CLAIM.
+		t.Setenv("BASHY_TODAY_REFRESH_CLAIM", "../bad")
+		cap = stagedCapture{}
+		stderr.Reset()
+		code, handled = CheckGatewayProcessStart(ownBin, []string{"today", "refresh"}, &stderr)
+		if !handled || code != 0 {
+			t.Fatalf("CheckGatewayProcessStart(today refresh, invalid claim) = (%d, %v), stderr=%q", code, handled, stderr.String())
+		}
+		for _, kv := range cap.env {
+			if k, _, _ := strings.Cut(kv, "="); k == "BASHY_TODAY_REFRESH_CLAIM" {
+				t.Fatalf("invalid BASHY_TODAY_REFRESH_CLAIM leaked: %q", kv)
+			}
+		}
+
+		t.Setenv("BASHY_TODAY_REFRESH_CLAIM", "7")
+		cap = stagedCapture{}
+		stderr.Reset()
+		code, handled = CheckGatewayProcessStart(ownBin, []string{"today", "--json"}, &stderr)
+		if !handled || code != 0 {
+			t.Fatalf("CheckGatewayProcessStart(today --json) = (%d, %v), stderr=%q", code, handled, stderr.String())
+		}
+		for _, kv := range cap.env {
+			if k, _, _ := strings.Cut(kv, "="); k == "BASHY_TODAY_REFRESH_CLAIM" {
+				t.Fatalf("BASHY_TODAY_REFRESH_CLAIM leaked into non-refresh --json call: %q", kv)
+			}
+		}
+	})
 }

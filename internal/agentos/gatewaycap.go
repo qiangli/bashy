@@ -33,6 +33,7 @@ package agentos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -42,6 +43,7 @@ import (
 
 	"github.com/qiangli/bash/expand"
 	"github.com/qiangli/bash/interp"
+	"github.com/qiangli/bash/pathconv"
 	"github.com/qiangli/bash/syntax"
 	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/pkg/atlas"
@@ -257,7 +259,8 @@ func gatewayCapMiddleware(envCap *GatewayCap) func(interp.ExecHandlerFunc) inter
 				return interp.ExitStatus(capDeniedStatus)
 			}
 			if todayHandoff {
-				return runEmbeddedToday(ctx, args[3:], g)
+				todayArgs, _ := todayCallArgs(args)
+				return runEmbeddedToday(ctx, todayArgs, g)
 			}
 			return next(ctx, args)
 		}
@@ -973,15 +976,15 @@ func CheckGatewayProcessStart(argv0 string, args []string, stderr io.Writer) (in
 			return checkScriptStart(g, script, stderr)
 		}
 		if args[0] == "today" {
-			if msg := refuseGatewayTodayArgs(args[1:]); msg != "" {
-				fmt.Fprint(stderr, msg)
-				return capDeniedStatus, true
-			}
+			return runGatewayTodayProcessStart(g, args[1:], stderr)
 		}
 		if isTodayCall(append([]string{"bashy"}, args...)) {
 			if msg := refuseGatewayTodayArgs(args[2:]); msg != "" {
 				fmt.Fprint(stderr, msg)
 				return capDeniedStatus, true
+			}
+			if filepath.Base(filepath.Clean(pathconv.ToOS("", args[1]))) == "today.bsh" {
+				return runGatewayTodayProcessStart(g, args[2:], stderr)
 			}
 		}
 		// A verb or tool name classifies directly; anything else with an
@@ -1003,6 +1006,23 @@ func CheckGatewayProcessStart(argv0 string, args []string, stderr io.Writer) (in
 		}
 	}
 	return checkArgvStart(g, argv, stderr)
+}
+
+func runGatewayTodayProcessStart(g GatewayCap, todayArgs []string, stderr io.Writer) (int, bool) {
+	if over := g.Cap.Exceeded([]string{atlas.EffPure}); len(over) > 0 {
+		fmt.Fprint(stderr, gatewayRefusalText([]string{"today"}, []string{atlas.EffPure}, over, g))
+		return capDeniedStatus, true
+	}
+	err := runEmbeddedTodayIO(context.Background(), todayArgs, g, false, stderr)
+	if err == nil {
+		return 0, true
+	}
+	var status interp.ExitStatus
+	if errors.As(err, &status) {
+		return int(status), true
+	}
+	fmt.Fprintf(stderr, "bashy: today: %v\n", err)
+	return capDeniedStatus, true
 }
 
 func checkArgvStart(g GatewayCap, argv []string, stderr io.Writer) (int, bool) {
