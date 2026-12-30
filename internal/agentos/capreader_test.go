@@ -850,7 +850,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		}
 		for _, tc := range allowed {
 			t.Run("allow_"+tc.name, func(t *testing.T) {
-				script := "export BASHY_TODAY_TEMPLATE_DIR=" + shippedDir + "\nexec $BASHY_LINK --bashsharp " + shippedEngine
+				script := "export BASHY_TODAY_TEMPLATE_DIR='" + shippedDir + "'\nexec $BASHY_LINK --bashsharp '" + shippedEngine + "'"
 				if tc.args != "" {
 					script += " " + tc.args
 				}
@@ -884,7 +884,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		}
 		for _, tc := range refused {
 			t.Run("refuse_"+tc.name, func(t *testing.T) {
-				script := "export BASHY_TODAY_TEMPLATE_DIR=" + shippedDir + "\nexec $BASHY_LINK --bashsharp " + shippedEngine + " " + tc.args + "\n"
+				script := "export BASHY_TODAY_TEMPLATE_DIR='" + shippedDir + "'\nexec $BASHY_LINK --bashsharp '" + shippedEngine + "' " + tc.args + "\n"
 				cap, out, runErr := runCappedToday(t, shippedDir, script, nil, nil)
 				var status interp.ExitStatus
 				if !errors.As(runErr, &status) || int(status) != capDeniedStatus {
@@ -929,7 +929,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		t.Setenv("USER", "tester")
 		t.Setenv("XDG_CONFIG_HOME", filepath.Join(planted, "xdg-cfg"))
 
-		script := "export BASHY_TODAY_TEMPLATE_DIR=" + shippedDir + "\nexec $BASHY_LINK --bashsharp " + shippedEngine + " --json\n"
+		script := "export BASHY_TODAY_TEMPLATE_DIR='" + shippedDir + "'\nexec $BASHY_LINK --bashsharp '" + shippedEngine + "' --json\n"
 		cap, out, runErr := runCappedToday(t, shippedDir, script, nil, nil)
 		if runErr != nil {
 			t.Fatalf("keep_list_environment handoff failed: %v\n%s", runErr, out)
