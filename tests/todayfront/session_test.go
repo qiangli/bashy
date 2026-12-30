@@ -25,6 +25,15 @@ import (
 // invocation to the freshly built command, preserving the child's env.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "chat" {
+		// A cold build inside the interactive launch would exhaust readiness.
+		if cache := os.Getenv("SLOW_CHAT_CACHE"); cache != "" {
+			if os.Getenv("FAIL_CHAT_BUILD") == "1" {
+				os.Exit(1)
+			}
+			if _, err := os.Stat(filepath.Join(cache, "yoke", "chat")); os.IsNotExist(err) {
+				time.Sleep(31 * time.Second)
+			}
+		}
 		bin, err := exec.LookPath("bashy")
 		if err != nil {
 			panic(err)
@@ -35,7 +44,19 @@ func TestMain(m *testing.M) {
 }
 
 func TestTodaySessionAdapters(t *testing.T) {
+	todaySession(t, false)
+}
+
+func TestTodayFirstChat(t *testing.T) {
+	todaySession(t, true)
+}
+
+func todaySession(t *testing.T, slow bool) {
+	t.Helper()
 	root, cache := front(t)
+	if slow {
+		t.Setenv("SLOW_CHAT_CACHE", cache)
+	}
 	home := os.Getenv("HOME")
 	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 	t.Setenv("TMPDIR", filepath.Join(home, "tmp"))
@@ -100,7 +121,16 @@ while read -r line; do echo "$line"; done
 	if id == "" {
 		t.Fatal("missing demo")
 	}
-	req("POST", "session", `{"project":"`+id+`","name":"fixture","task":"take supervision"}`, 201)
+	body := `{"project":"` + id + `","name":"fixture","task":"take supervision"}`
+	if slow {
+		t.Setenv("FAIL_CHAT_BUILD", "1")
+		failure := string(req("POST", "session", body, 503))
+		if !strings.Contains(failure, "could not prepare the chat helper") || !strings.Contains(failure, "Try again") {
+			t.Fatal(failure)
+		}
+		t.Setenv("FAIL_CHAT_BUILD", "")
+	}
+	req("POST", "session", body, 201)
 	defer func() { _, err := pool.StopMember(t.Context(), "fixture"); check(err) }()
 	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
 		if _, err := os.Stat("ready"); err == nil {

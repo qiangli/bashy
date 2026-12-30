@@ -1735,6 +1735,17 @@ PASS TestTodayReportedPagesBesideChat
 ```
 exit: 0
 
+
+
+### A-182
+On a first start, Today shows preparation on phone and computer. Building the chat helper takes none of the agent's 30 seconds to become ready. If preparation fails, Today explains what failed and how to retry.
+```console
+$ session gotest ./tests/todayfront TestTodayFirstChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatPreparation
+PASS TestTodayFirstChat
+PASS TestTodayChatPreparation
+```
+exit: 0
+
 ## Install as an app
 
 The computer's own place (house) is installable straight from the browser:
@@ -1811,4 +1822,3 @@ PASS TestTodayOfflinePageServed
 PASS TestTodayRelayedServiceWorkerRegistered
 ```
 exit: 0
-
