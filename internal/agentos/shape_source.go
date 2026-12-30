@@ -78,7 +78,11 @@ func executeShapeSource(ctx context.Context, r shapeCLIRequest, selector string)
 		if actor == "" {
 			actor = strings.TrimSpace(r.User)
 		}
-		return src.UndoLastMergedPR(home, selector, actor)
+		pr, err := src.UndoLastMergedPR(home, selector, actor)
+		if err == nil && isShapeCheckout(home, dir, "yoke") {
+			err = yokeStore.UndoMessageShape(pr.MergedSHA)
+		}
+		return pr, err
 	case "show", "preview", "diff", "verify", "approve":
 		id, err := strconv.Atoi(r.ID)
 		if err != nil || id < 1 || strconv.Itoa(id) != r.ID {
@@ -104,7 +108,7 @@ func executeShapeSource(ctx context.Context, r shapeCLIRequest, selector string)
 			}
 			return proof, err
 		case "approve":
-			return src.MergePRForPrincipal(home, pr.ID, r.User)
+			return approveShapeSource(ctx, home, dir, pr, r.User)
 		default:
 			return pr, nil
 		}
@@ -342,4 +346,80 @@ func shapeSourceGate(base string) (string, error) {
 		test = "export PATH=" + shellQuote(strings.Join(paths, ":")) + ":$PATH\n" + test
 	}
 	return test, nil
+}
+
+func isShapeCheckout(home, dir, repo string) bool {
+	if filepath.Base(dir) != repo {
+		return false
+	}
+	canonical, err := src.ResolveCheckout(home, repo)
+	return err == nil && dir == canonical
+}
+
+func shapeFoundation(repo, path string) bool {
+	if repo == "bashy" || src.PathClass(repo, path) != src.ClassSkill {
+		return true
+	}
+	for _, root := range []string{"pkg/fleet/", "pkg/shape/", "pkg/policy/", "pkg/principal/", "pkg/secrets/", "pkg/room/", "pkg/identity/"} {
+		if strings.HasPrefix(path, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// A source approval still goes through all the normal merge checks. Build
+// from the resulting immutable commit, never the working directory.
+func approveShapeSource(ctx context.Context, home, dir string, pr src.PR, user string) (src.PR, error) {
+	repo := filepath.Base(dir)
+	if (repo != "yoke" && repo != "bashy") || !isShapeCheckout(home, dir, repo) {
+		return src.MergePRForPrincipal(home, pr.ID, user)
+	}
+	paths, err := src.ProposalFiles(dir, pr)
+	if err != nil {
+		return pr, err
+	}
+	message, other := false, false
+	for _, path := range paths {
+		switch {
+		case shapeFoundation(repo, path):
+			return pr, fmt.Errorf("shape: %s needs a new bashy", path)
+		case strings.HasPrefix(path, "pkg/mbcmd/") || strings.HasPrefix(path, "pkg/inboxcmd/"):
+			message = true
+		default:
+			other = true
+		}
+	}
+	if message && other {
+		return pr, errors.New("shape: changes outside the message commands need a new bashy")
+	}
+	merged, err := src.MergePRForPrincipal(home, pr.ID, user)
+	if err != nil || !message {
+		return merged, err
+	}
+	if err := buildMessageShape(ctx, dir, merged.MergedSHA); err != nil {
+		return merged, fmt.Errorf("shape: source merged, pack unchanged: %w; run bashy shape undo src/yoke to revert the source", err)
+	}
+	return merged, nil
+}
+
+func buildMessageShape(ctx context.Context, dir, revision string) error {
+	work, err := verify.IsolatedClone(dir, revision)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	output, err := os.MkdirTemp("", "message-pack-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(output)
+	binary := filepath.Join(output, "yoke")
+	cmd := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-buildvcs=false", "-o", binary, "./cmd/yoke-pack")
+	cmd.Dir = work
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build yoke pack: %w: %s", err, out)
+	}
+	return yokeStore.InstallMessageShape(revision, binary)
 }

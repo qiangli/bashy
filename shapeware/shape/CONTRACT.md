@@ -580,3 +580,22 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppServerGuardWithDo
 PASS TestAppServerGuardWithDownloadedToolchain
 ```
 exit: 0
+
+### S-65
+After a shaping agent changes a message command in src/yoke, approval builds
+only the local pack. The command runs with the change and undo restores the
+previous selection. Source approval and verification still apply.
+```console
+$ session gotest ./internal/agentos TestShapeSourceMessagePack
+PASS TestShapeSourceMessagePack
+```
+exit: 0
+
+### S-66
+A proposal touching the foundation says it needs a new bashy and cannot
+replace the active pack.
+```console
+$ session gotest ./internal/agentos TestShapeSourceFoundation
+PASS TestShapeSourceFoundation
+```
+exit: 0

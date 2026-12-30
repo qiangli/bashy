@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -215,6 +216,9 @@ type shapeSourceFixture struct {
 }
 
 func newShapeSourceFixture(t *testing.T) shapeSourceFixture {
+	return shapeFixture(t, seedShapeYoke)
+}
+func shapeFixture(t *testing.T, seed func(*testing.T, string) (string, string)) shapeSourceFixture {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture uses POSIX shell gates")
@@ -234,7 +238,7 @@ func newShapeSourceFixture(t *testing.T) shapeSourceFixture {
 	oldNotice := shapeSourceNotice
 	shapeSourceNotice = &notice
 	t.Cleanup(func() { shapeSourceNotice = oldNotice })
-	dir, base := seedShapeYoke(t, home)
+	dir, base := seed(t, home)
 
 	runRaw := func(args ...string) ([]byte, error) {
 		var out bytes.Buffer
@@ -722,5 +726,60 @@ func TestShapeSourceRefusesReworkFlagOnApp(t *testing.T) {
 	if _, err := f.run("wish", "today", "A note on an app", "--rework", "1", "--user", "fixture-owner"); err == nil ||
 		!strings.Contains(err.Error(), "bashy shape wish src/REPO --rework ID NOTE") {
 		t.Fatalf("--rework on an app = %v", err)
+	}
+}
+
+func messageShapeFixture(t *testing.T, path string) shapeSourceFixture {
+	f := shapeFixture(t, func(t *testing.T, home string) (string, string) {
+		return seedSrcRepo(t, home, "github.com/qiangli/yoke", map[string]string{
+			"go.mod":          "module fixture\n\ngo 1.24\n",
+			"pkg/mbcmd/text":  "old",
+			"pkg/mbcmd/mb.go": "package mbcmd\nimport _ \"embed\"\n//go:embed text\nvar Message string\n",
+			"cmd/yoke-pack/main.go": `package main
+import ("fmt"; "os"; "fixture/pkg/mbcmd")
+func main(){if os.Args[1]=="mb"{fmt.Print(mbcmd.Message)}}
+`,
+			".bashy/gate":      "test -f pkg/mbcmd/text\n",
+			"contract.bsh":     "@effects(\"read\")\n",
+			"checks/smoke.bsh": "test -f pkg/mbcmd/text\n",
+		})
+	})
+	newShapingDelegate = func(agent string) shape.Delegator { return stubShapingDelegate{agent: agent, view: path} }
+	return f
+}
+
+func TestShapeSourceMessagePack(t *testing.T) {
+	f := messageShapeFixture(t, "pkg/mbcmd/text")
+	pr, err := f.run("wish", "src/yoke", "Change the message")
+	packCheck(t, err)
+	_, err = f.runRaw("verify", "src/yoke", pr.ID)
+	packCheck(t, err)
+	_, err = f.run("approve", "src/yoke", pr.ID)
+	packCheck(t, err)
+	p := yokeStore.Packs("mb")[0]
+	if p.Program == "" || p.Problem != "" {
+		t.Fatalf("active pack: %+v", p)
+	}
+	out, err := exec.Command(p.Program, "mb").CombinedOutput()
+	if err != nil || string(out) != "Hello, Shaping!" {
+		t.Fatal(string(out), err)
+	}
+	_, err = f.run("undo", "src/yoke")
+	packCheck(t, err)
+	if active := yokeStore.Packs("")[0]; active.Version != "" || active.Problem != "" {
+		t.Fatalf("after undo: %+v", active)
+	}
+}
+
+func TestShapeSourceFoundation(t *testing.T) {
+	f := messageShapeFixture(t, "pkg/fleet/foundation.go")
+	pr, err := f.run("wish", "src/yoke", "Change the foundation")
+	packCheck(t, err)
+	_, err = f.run("approve", "src/yoke", pr.ID)
+	if err == nil || !strings.Contains(err.Error(), "needs a new bashy") {
+		t.Fatal(err)
+	}
+	if yokeStore.Packs("")[0].Version != "" {
+		t.Fatal("foundation activated")
 	}
 }

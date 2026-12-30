@@ -121,3 +121,11 @@ the baseline. The fixture uses a live dispatcher record for the agent.
    without writing misdirected mail to the local board.
 3. The release check must fail for a missing write or an incompatible profile
    response. Require all three fixture executables when checking a release.
+
+### Local packs (TestShapeSourceMessagePack)
+
+Approved local message shapes use a revision-specific version. Stage the
+approved artifact under the ordinary catalog lock and record its digest.
+Both yoke update --undo and undo of the matching source proposal return to
+the previous pack. Source undo leaves a later selection alone. Downloaded
+packs still require the checked checksum module.
