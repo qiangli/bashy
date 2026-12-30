@@ -59,7 +59,7 @@ func TestScriptRan(t *testing.T) {
 		{"exit", "exit 7\n", "ended with status 7", 7, 1},
 		{"errexit", "set -e\nfalse\n", "ended with status 1", 1, 1},
 		{"trap", "trap 'exit 8' EXIT\nexit 7\n", "ended with status 8", 8, 1},
-		{"background", "(echo ready > background.ready; cat >/dev/null) < background.fifo >/dev/null 2>&1 &\nwhile [ ! -f background.ready ]; do :; done\n", "a background job still ran", 0, 0},
+		{"background", "(echo ready > background.ready; cat >/dev/null) < background.fifo >/dev/null 2>&1 &\nn=0; while [ ! -f background.ready ] && [ $n -lt 500 ]; do sleep 0.01; n=$((n+1)); done; [ -f background.ready ]\n", "a background job still ran", 0, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.name == "exec" || c.name == "exitTrapAfterFailure" || c.name == "errTrapExec" {
