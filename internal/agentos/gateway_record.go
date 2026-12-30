@@ -17,14 +17,21 @@ var gatewayClientLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`)
 
 func gatewayRunRecordFor(h http.Header) bus.GatewayRecord {
 	c := (&siteMCP{outpost: true, stamp: mcpGatewayApp}).caller(h)
-	if c.Tier != siteTierOwner || c.Principal == "" || c.Principal == "anonymous" || len(c.Principal) > 320 || strings.ContainsAny(c.Principal, "\r\n\x00") {
+	if c.Tier != siteTierOwner {
 		return bus.GatewayRecord{}
 	}
-	label := strings.TrimSpace(h.Get(mcpGatewayClientHeader))
+	return gatewayDisplayRecord(c.Principal, h.Get(mcpGatewayClientHeader))
+}
+
+func gatewayDisplayRecord(owner, client string) bus.GatewayRecord {
+	if owner == "" || owner == "anonymous" || len(owner) > 320 || strings.ContainsAny(owner, "\r\n\x00") {
+		return bus.GatewayRecord{}
+	}
+	label := strings.TrimSpace(client)
 	if !gatewayClientLabel.MatchString(label) {
 		label = ""
 	}
-	return bus.GatewayRecord{Owner: c.Principal, Client: label}
+	return bus.GatewayRecord{Owner: owner, Client: label}
 }
 
 // The server writes one bounded record before starting the verb. The
@@ -60,7 +67,7 @@ func readGatewayRecord() error {
 		return nil
 	}
 	defer f.Close()
-	if !bus.DirectMCPParent() {
+	if !bus.DirectMCPParent() && !bus.DirectGatewayRunParent() {
 		return nil
 	}
 	var record bus.GatewayRecord
