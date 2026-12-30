@@ -2049,3 +2049,27 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHostedReadMenuEndToE
 PASS TestHostedReadMenuEndToEnd
 ```
 exit: 0
+
+### A-212
+Chat, pool and instructed work carry assignment facts from launch. Team reports live members including one-shot runs, their starter, sprint, task, start and latest output. A confirmed owner wait precedes ten minutes of silence. Working, peer waits, stopped and free remain distinct. Unknown facts stay unknown.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestTeamVisible
+PASS TestTeamVisible
+```
+exit: 0
+
+### A-213
+Team switches between Chain of command, Work and Members. Work groups live windows by member and puts owner waits and quiet jobs first. Chain places workers under their sprint manager or starter. Both reuse the Sprint chat link, opening the newest live window with the others selectable. Only an owner may explicitly start an idle member. The agents command and Team share the assignment facts including todo and contact. Owner waits and prolonged silence surface in Needs you. Open the member chat for recent lines and the existing reply path. A one-shot run identifies its starter and refuses direct answers.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamVisible
+PASS TestTeamVisible
+```
+exit: 0
+
+### A-214
+The read-only phone and dhnt.io record includes live bench status, sprint and start time. It excludes raw prompts, captures, session identifiers and unfiltered task text.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTeamVisible
+PASS TestTeamVisible
+```
+exit: 0
