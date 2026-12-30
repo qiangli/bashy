@@ -777,7 +777,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 				t.Run("process_env", func(t *testing.T) {
 					t.Setenv(tc.name, tc.val)
 					// Also verify stagedTodayEnv directly removes/overrides the variable.
-					direct := stagedTodayEnv(os.Environ(), "/staged/today", ownBin, GatewayCap{Cap: limit})
+					direct := stagedTodayEnv(os.Environ(), "/staged/today", ownBin, GatewayCap{Cap: limit}, false)
 					for _, kv := range direct {
 						k, v, _ := strings.Cut(kv, "=")
 						if strings.EqualFold(k, tc.name) && (v == tc.val || strings.Contains(v, planted)) {
@@ -897,6 +897,77 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 					t.Fatalf("refusal for %q missing guidance %q:\n%s", tc.args, tc.wantHint, out)
 				}
 			})
+		}
+	})
+
+	// Must 2: child environment uses a short keep-list and drops everything
+	// else, including GOCACHE, Go/C build overrides, proxy/cert vars on the
+	// shell path, and any made-up variable nobody has thought of.
+	t.Run("keep_list_environment", func(t *testing.T) {
+		planted := t.TempDir()
+		dropped := []struct{ name, val string }{
+			{"GOCACHE", filepath.Join(planted, "gocache")},
+			{"GOMODCACHE", filepath.Join(planted, "gomodcache")},
+			{"GOPATH", filepath.Join(planted, "gopath")},
+			{"GOPROXY", "https://proxy.invalid"},
+			{"GOSUMDB", "off"},
+			{"CC", filepath.Join(planted, "evil-cc")},
+			{"CGO_ENABLED", "1"},
+			{"CGO_CFLAGS", "-I" + planted},
+			{"HTTPS_PROXY", "http://proxy.invalid:8080"},
+			{"HTTP_PROXY", "http://proxy.invalid:8080"},
+			{"SSL_CERT_FILE", filepath.Join(planted, "cert.pem")},
+			{"SSL_CERT_DIR", filepath.Join(planted, "certs")},
+			{"XYZZY_UNEXPECTED_QUILL_999", "never-arrives"},
+		}
+		for _, d := range dropped {
+			t.Setenv(d.name, d.val)
+		}
+		t.Setenv("LANG", "C.UTF-8")
+		t.Setenv("LC_ALL", "C.UTF-8")
+		t.Setenv("TZ", "UTC")
+		t.Setenv("USER", "tester")
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(planted, "xdg-cfg"))
+
+		script := "export BASHY_TODAY_TEMPLATE_DIR=" + shippedDir + "\nexec $BASHY_LINK --bashsharp " + shippedEngine + " --json\n"
+		cap, out, runErr := runCappedToday(t, shippedDir, script, nil, nil)
+		if runErr != nil {
+			t.Fatalf("keep_list_environment handoff failed: %v\n%s", runErr, out)
+		}
+		assertEmbeddedTree(t, cap, shippedDir)
+
+		gotEnv := map[string]string{}
+		for _, kv := range cap.env {
+			k, v, _ := strings.Cut(kv, "=")
+			gotEnv[k] = v
+		}
+		for _, d := range dropped {
+			if v, ok := gotEnv[d.name]; ok {
+				t.Fatalf("variable %s=%q leaked through keep-list into today child env", d.name, v)
+			}
+		}
+		for _, kept := range []string{"HOME", "LANG", "LC_ALL", "TZ", "USER", "XDG_CONFIG_HOME"} {
+			if _, ok := gotEnv[kept]; !ok {
+				t.Fatalf("keep-list variable %s was unexpectedly dropped", kept)
+			}
+		}
+
+		// On the gateway's own service path, proxy and certificate settings pass
+		// through while GOCACHE, compiler overrides, and unknown variables stay dropped.
+		svcEnv := map[string]string{}
+		for _, kv := range stagedTodayEnv(os.Environ(), "/staged/today", ownBin, GatewayCap{Cap: limit}, true) {
+			k, v, _ := strings.Cut(kv, "=")
+			svcEnv[k] = v
+		}
+		for _, keptProxy := range []string{"HTTPS_PROXY", "HTTP_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"} {
+			if svcEnv[keptProxy] == "" {
+				t.Fatalf("service-path proxy/cert var %s was dropped", keptProxy)
+			}
+		}
+		for _, stillDropped := range []string{"GOCACHE", "GOMODCACHE", "GOPATH", "GOPROXY", "GOSUMDB", "CC", "CGO_ENABLED", "CGO_CFLAGS", "XYZZY_UNEXPECTED_QUILL_999"} {
+			if v, ok := svcEnv[stillDropped]; ok {
+				t.Fatalf("service-path leaked %s=%q", stillDropped, v)
+			}
 		}
 	})
 }

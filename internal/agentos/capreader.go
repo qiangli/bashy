@@ -201,53 +201,46 @@ func ownTodayBinary() (string, error) {
 	return filepath.Abs(exe)
 }
 
-// stagedTodayDrop lists variables (exact or prefix*) removed for every
-// gateway-capped today run so neither the caller nor the host environment can
-// redirect templates, adapters, shell startup, loaders, Go builds, or engine
-// targets.
-var stagedTodayDrop = []string{
-	"BASHY_TODAY_*",
-	"BASHY_ADAPTERS_ROOT",
-	"BASHY_ADAPTER_BUILD_NOWAIT",
-	"BASHY_ENV",
-	"BASHY_SELF",
-	"BASHY_EXE",
-	"BASHY_ROOT",
-	"BASHY_CONSOLE_URL",
-	"BASHY_SCHEDULE_STATE",
-	"BASHY_SCRIPT_PATH",
-	"BASHY_SKILLS_DIR",
-	"BASHY_AUDIT",
-	"BASHY_EXECHIST",
-	"BASHY_AGENT",
-	"BASHY_PRINCIPAL",
-	"BASH_*",
-	"BASHPP_*",
-	"ENV",
-	"BASHOPTS",
-	"SHELLOPTS",
-	"POSIXLY_CORRECT",
-	"POSIX_PEDANTIC",
-	"PROMPT_COMMAND",
-	"PS4",
-	"HIST*",
-	"CDPATH",
-	"GLOBIGNORE",
-	"VSC_PROFILE",
-	"OTEL_*",
-	"LD_*",
-	"DYLD_*",
-	"GCONV_PATH",
-	"LOCPATH",
-	"Malloc*",
-	"GOENV",
-	"GOWORK",
-	"GOFLAGS",
-	"GOBIN",
-	"GOTOOLCHAIN",
-	"GOEXPERIMENT",
-	EnvGatewayCap,
-	EnvGatewayCaller,
+// stagedTodayKeep lists the only host environment variables (exact or
+// prefix*) forwarded into a gateway-capped today run; everything else is
+// dropped.
+var stagedTodayKeep = []string{
+	"HOME",
+	"USERPROFILE",
+	"BASHY_HOME",
+	"XDG_*",
+	"TMPDIR",
+	"LANG",
+	"LC_*",
+	"TZ",
+	"USER",
+	"LOGNAME",
+	// Windows runtime variables required for home, temp, and shell lookup.
+	"SystemRoot",
+	"WINDIR",
+	"SYSTEMDRIVE",
+	"COMSPEC",
+	"TEMP",
+	"TMP",
+	"APPDATA",
+	"LOCALAPPDATA",
+	"HOMEDRIVE",
+	"HOMEPATH",
+	"PATHEXT",
+	"USERNAME",
+	"OS",
+}
+
+// stagedTodayServiceProxy lists proxy and certificate variables forwarded only
+// on the gateway's own service path, where the environment belongs to the
+// outpost service rather than a shell caller.
+var stagedTodayServiceProxy = []string{
+	"HTTP_PROXY",
+	"HTTPS_PROXY",
+	"NO_PROXY",
+	"ALL_PROXY",
+	"SSL_CERT_FILE",
+	"SSL_CERT_DIR",
 }
 
 func envKeyMatchesCI(name string, patterns []string) bool {
@@ -260,14 +253,19 @@ func envKeyMatchesCI(name string, patterns []string) bool {
 }
 
 // stagedTodayEnv builds the child environment for a gateway-capped today run
-// from this process's own environment, stripping PATH and every variable in
-// stagedTodayDrop, and pinning the staged template dir, own executable, Go
-// isolation flags, and effective gateway cap.
-func stagedTodayEnv(baseEnv []string, stageDir, ownBin string, g GatewayCap) []string {
-	out := make([]string, 0, len(baseEnv)+8)
+// from this process's own environment using a short keep-list (dropping
+// everything else, including GOCACHE and unknown variables), forwarding proxy
+// and certificate variables only when serviceEnv is true, and pinning PATH=,
+// the staged template dir, own executable, Go isolation flags, and effective
+// gateway cap.
+func stagedTodayEnv(baseEnv []string, stageDir, ownBin string, g GatewayCap, serviceEnv bool) []string {
+	out := make([]string, 0, len(stagedTodayKeep)+10)
 	for _, kv := range baseEnv {
 		k, _, ok := strings.Cut(kv, "=")
-		if !ok || k == "" || strings.EqualFold(k, "PATH") || envKeyMatchesCI(k, stagedTodayDrop) {
+		if !ok || k == "" {
+			continue
+		}
+		if !envKeyMatchesCI(k, stagedTodayKeep) && !(serviceEnv && envKeyMatchesCI(k, stagedTodayServiceProxy)) {
 			continue
 		}
 		out = append(out, kv)
@@ -347,10 +345,17 @@ func refuseGatewayTodayArgs(args []string) string {
 // private per-call folder, scrubs the child environment, and executes the
 // embedded runner/engine.bsh using this process's own binary.
 func runEmbeddedToday(ctx context.Context, todayArgs []string, g GatewayCap) error {
-	return runEmbeddedTodayIO(ctx, todayArgs, g, safeHandlerStderr(ctx))
+	return runEmbeddedTodayIO(ctx, todayArgs, g, false, safeHandlerStderr(ctx))
 }
 
-func runEmbeddedTodayIO(ctx context.Context, todayArgs []string, g GatewayCap, stderr io.Writer) error {
+// runEmbeddedTodayService runs the embedded today tree on the gateway's own
+// service path (where the process environment belongs to the outpost service,
+// so proxy and certificate settings may pass through the keep-list).
+func runEmbeddedTodayService(ctx context.Context, todayArgs []string, g GatewayCap) error {
+	return runEmbeddedTodayIO(ctx, todayArgs, g, true, safeHandlerStderr(ctx))
+}
+
+func runEmbeddedTodayIO(ctx context.Context, todayArgs []string, g GatewayCap, serviceEnv bool, stderr io.Writer) error {
 	if msg := refuseGatewayTodayArgs(todayArgs); msg != "" {
 		if stderr != nil {
 			fmt.Fprint(stderr, msg)
@@ -367,7 +372,7 @@ func runEmbeddedTodayIO(ctx context.Context, todayArgs []string, g GatewayCap, s
 		return err
 	}
 	pinned := append([]string{ownBin, "--bashsharp", stagedEngine}, todayArgs...)
-	env := stagedTodayEnv(os.Environ(), stageDir, ownBin, g)
+	env := stagedTodayEnv(os.Environ(), stageDir, ownBin, g, serviceEnv)
 	return runStagedToday(ctx, stageDir, pinned, env)
 }
 

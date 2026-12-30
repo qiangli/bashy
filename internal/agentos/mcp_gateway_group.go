@@ -378,7 +378,7 @@ func gatewayRunRecord(ctx context.Context, rec fleet.Command, args []string) (st
 		}
 		cap, _ := advice.CapFrom(ctx)
 		caller, _ := GatewayCallerFrom(ctx)
-		if err := runEmbeddedToday(ctx, todayArgs, GatewayCap{Cap: cap, Caller: caller}); err != nil {
+		if err := runEmbeddedTodayService(ctx, todayArgs, GatewayCap{Cap: cap, Caller: caller}); err != nil {
 			var status interp.ExitStatus
 			if errors.As(err, &status) {
 				return "", "", int(status)
