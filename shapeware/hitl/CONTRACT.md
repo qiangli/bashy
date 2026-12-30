@@ -713,3 +713,19 @@ $ session gotest github.com/qiangli/yoke/pkg/ask TestUnnamedAgentRefusalNamesAWo
 PASS TestUnnamedAgentRefusalNamesAWorkingFix
 ```
 exit: 0
+
+### A-81
+A confirmed needs answer verifies the canonical request digest (title, description, options with labels, asker, risks, deadline) and expiry atomically under the approval lock, refuses any mismatch or expiry, and records both the confirming person and the proposing assistant label without letting any agent answer on its own.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestDecideNeedDigestExpiryAndProposedBy
+PASS TestDecideNeedDigestExpiryAndProposedBy
+```
+exit: 0
+
+### A-82
+The closed `today_answer` directive inspects a needs request or confirms one only over the transient owner channel, refuses forged task IDs, extra fields, or non-owner callers, and never lets a general gateway run or approve settle a needs request.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayAnswerClosedChannel
+PASS TestTodayAnswerClosedChannel
+```
+exit: 0

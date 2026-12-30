@@ -2089,3 +2089,11 @@ $ session gotest ./internal/agentos TestGatewayTodayAllowedUnderCap
 PASS TestGatewayTodayAllowedUnderCap
 ```
 exit: 0
+
+### A-217
+The closed `today_answer` channel inspects and confirms a needs request only from a verified transient owner directive with matching canonical digest and expiry, keeping agents unable to answer needs requests themselves.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestTodayAnswerClosedChannel
+PASS TestTodayAnswerClosedChannel
+```
+exit: 0

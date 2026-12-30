@@ -30,6 +30,7 @@
     - A-20 omits needs_you and item command answers from today.read and clears caught_up while an open need exists.
     - A-215 clears caught_up in bashy today --json when needs_you has open questions.
     - A-216 allows today under the gateway read cap without admitting tampered template directories.
+    - A-217 inspects and confirms a needs request only over the closed transient owner channel with matching digest and expiry.
 - id: chat-access
   effort: 5
   status: verified
