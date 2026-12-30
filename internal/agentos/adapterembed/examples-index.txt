@@ -27,6 +27,7 @@ paid-work|examples/paid-work/register.sh
 payment-options|examples/payment-options/register.sh
 paypal|examples/paypal/register.sh
 release-mirror|examples/release-mirror/register.sh
+selling-guide|examples/selling-guide/register.sh
 session|examples/session/register.sh
 site|examples/site/register.sh
 site-check|examples/site-check/register.sh
