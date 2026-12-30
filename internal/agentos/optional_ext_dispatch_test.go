@@ -176,6 +176,12 @@ func TestOptionalExtAdaptersRootOverrides(t *testing.T) {
 	t.Setenv("BASHY_SELF", buildPart2Bashy(t))
 	emptyRoot := t.TempDir()
 	t.Setenv(adaptersRootEnv, emptyRoot)
+	// The linked gh adapter rejects an unpinned version before any network
+	// request. This proves dispatch reached it without using a managed binary.
+	t.Setenv("GH_VERSION", "v0.0.0-s997-unpinned")
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9")
+	t.Setenv("NO_PROXY", "")
 	origSelect := shapeSlotSelect
 	shapeSlotSelect = func(string) (slot.Version, bool, error) { return slot.Version{}, false, nil }
 	t.Cleanup(func() { shapeSlotSelect = origSelect })
@@ -191,7 +197,8 @@ func TestOptionalExtAdaptersRootOverrides(t *testing.T) {
 	os.Stderr = oldStderr
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(r)
-	if code != 0 {
-		t.Fatalf("optional/gh absent under %s should fall back to linked copy; code=%d stderr=%q", adaptersRootEnv, code, buf.String())
+	if code == 0 || !strings.Contains(buf.String(), "gh: v0.0.0-s997-unpinned has no committed sha256 pin") {
+		t.Fatalf("optional/gh absent under %s should reach the linked unpinned-version refusal; code=%d stderr=%q", adaptersRootEnv, code, buf.String())
 	}
+	t.Logf("linked gh refused the unpinned version: %s", strings.TrimSpace(buf.String()))
 }
