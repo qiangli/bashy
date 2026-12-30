@@ -150,6 +150,10 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintf(stderr, "gateway policy: %v; check the host gateway defaults\n", err)
 		return 126
 	}
+	if gatewayGitMerge(argv) {
+		fmt.Fprintln(stderr, gatewayGitMergeAdvice)
+		return 126
+	}
 	group, effects := p.classify(argv)
 	if msg := gatewayTypedHint(group, argv); msg != "" {
 		fmt.Fprint(stderr, msg)
@@ -157,13 +161,8 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	if group != "approve" && group != "allow" && group != "audit" {
 		out := gatewayDenied(argv[0], group, effects).StructuredContent.(yokemcp.RunToolOutput)
-		if argv[0] == "git" && len(argv) > 1 {
-			switch {
-			case argv[1] == "merge":
-				out.Stderr = gatewayGitMergeAdvice + "\n"
-			case atlas.GitReadRefusal(argv) == "":
-				out.Stderr = "Git reads need a live connection, so bring the paired computer online, run `outpost restart` there if disconnected and retry with the workspace directory.\n"
-			}
+		if argv[0] == "git" && atlas.GitReadRefusal(argv) == "" {
+			out.Stderr = "Git reads need a live connection, so bring the paired computer online, run `outpost restart` there if disconnected and retry with the workspace directory.\n"
 		}
 		fmt.Fprint(stderr, out.Stderr)
 		return out.ExitCode

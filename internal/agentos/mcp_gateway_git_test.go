@@ -159,7 +159,14 @@ printf '%s\007\n' '` + gitTestToken + `' >&2
 	if out := mcpVerbDecode(t, res); out.ExitCode == 126 {
 		t.Errorf("name rule was overridden: %+v", out)
 	}
-
+	res = mcpSessionCall(t, ctx, connect(mcpGatewayTransport{"merge-override", "merge-override"}), "run_tool", map[string]any{"name": "git", "args": []string{"merge", "color"}, "dir": root})
+	if out := mcpVerbDecode(t, res); out.ExitCode != 126 || strings.TrimSpace(out.Stderr) != gatewayGitMergeAdvice {
+		t.Errorf("remote merge: %+v", out)
+	}
+	var output strings.Builder
+	if code := dispatchGateway(ctx, []string{"plan", "--", "git", "merge", "color"}, &output, &output); code != 126 || strings.TrimSpace(output.String()) != gatewayGitMergeAdvice {
+		t.Errorf("pull merge: %d %s", code, output.String())
+	}
 }
 
 func TestConfinedGitCaptureBounded(t *testing.T) {

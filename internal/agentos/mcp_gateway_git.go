@@ -66,10 +66,11 @@ func gatewayGitEnvRefusal(env map[string]string) string {
 
 const gatewayGitMergeAdvice = `bashy sprint comment N "OK, merge run REPO#ID"`
 
+func gatewayGitMerge(argv []string) bool {
+	return len(argv) > 1 && argv[0] == "git" && argv[1] == "merge"
+}
+
 func (p *gatewayPlan) gitReadContext(ctx context.Context, argv []string, dir string) (context.Context, string) {
-	if len(argv) > 1 && argv[1] == "merge" {
-		return ctx, gatewayGitMergeAdvice + "\n"
-	}
 	entry, _ := atlas.Lookup("git")
 	effects, reason := atlas.GatewayGitReadEffects(argv, entry.Effects)
 	if reason != "" {

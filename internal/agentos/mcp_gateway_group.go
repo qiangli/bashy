@@ -139,7 +139,9 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 			}
 			argv := gatewayArgv(in)
 			var gitMsg string
-			if argv[0] == "git" && p.table.Override("git") == "" {
+			if gatewayGitMerge(argv) {
+				gitMsg = gatewayGitMergeAdvice + "\n"
+			} else if argv[0] == "git" && p.table.Override("git") == "" {
 				gitMsg = gatewayGitEnvRefusal(in.Env)
 				if gitMsg == "" && p.registered("git") == nil && gatewayVerb("git") {
 					ctx, gitMsg = p.gitReadContext(ctx, argv, in.Dir)

@@ -1,5 +1,6 @@
 # Shape on the host in $BASHY_HOME/defaults/gateway-groups.yaml.
 # Names override atlas effects, including the confined git read gate.
+# Remote git merge always directs the caller to the sprint manager.
 # Without a git name rule, admitted reads use the confined gate.
 # The strongest matching effect wins.
 effects:
