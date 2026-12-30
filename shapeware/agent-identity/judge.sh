@@ -12,16 +12,22 @@ cp -R examples "$scratch/"
 # The contract's callers are stated by the launcher, never inherited: conform's
 # children get no agent session and no configuration overrides from this
 # process. The Go toolchain and its caches are the venue's (SKILL.md,
-# "Operating the bashy reference"): the mb and inbox adapters compile on first
-# use, and a fresh HOME must download nothing.
+# "Operating the bashy reference"): a fresh HOME must download nothing.
 gobin=$(dirname "$(command -v go)")
 run_bashy() {
     env -i PATH="$bin:$gobin:$PATH" HOME="$scratch" TMPDIR="$scratch" \
+        BASHY_ADAPTER_CACHE="$scratch/adapters" \
         BASHY_ADAPTERS_ROOT="$(cat "$bin/impl")" USER=tester LOGNAME=tester BASHY_HINTS=off \
         GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" \
         GOTOOLCHAIN=local \
         "$bin/bashy" "$@"
 }
+
+# Share only the built helpers across fresh homes. Build notices belong
+# here, outside the output conform compares with each assertion.
+for helper in mb inbox claude; do
+    run_bashy "$helper" --help >/dev/null
+done
 
 case "$mode" in
     test)
