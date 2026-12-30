@@ -214,8 +214,12 @@ func gatewayDateChild() {
 	}
 	fmt.Print(res.Stdout)
 	fmt.Fprint(os.Stderr, res.Stderr)
+	gatewayChildDone()
 	os.Exit(res.ExitCode)
 }
+
+// gatewayChildDone lets a measured test read what the child used.
+var gatewayChildDone = func() {}
 
 func TestGatewayDateChild(t *testing.T) {
 	if runtime.GOOS == "windows" {
