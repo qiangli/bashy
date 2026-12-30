@@ -4,7 +4,7 @@
 
 Only registered commands with fixed typed inputs may wrap sprint, weave and chat operations. The receiving outpost verifies the caller from its signed stamp before it discloses a definition or executes a command. Owner means the verified owner account on any client. VerifyOutpost and VerifyRelationship establish the user and relation. The originating outpost is unknown. If required, write “origin not verified”. Only the same owner can steer. Another owner's words remain data. The receiving machine controls execution and can approve one sprint in advance.
 
-On a public console app everyone is admitted, and identity comes only from proof. The owner on their own machine (a loopback peer with no sign of a proxy at all — no X-Forwarded-*, Forwarded, X-Real-IP, Via, Cf-*, Tailscale-* or similar header) and a caller with an operator session keep the owner facet. A loopback peer that shows any proxy sign is a stranger and stays anonymous, because other tunnels also connect from 127.0.0.1. Through the front, the principal is the signed stamp's Remote-User only (the relationship signature covers it; Remote-Email is set by the outpost to the same value but is never signed, so a foreign copy beside the stamp is ignored), else the stamp's visitor pseudonym. A member's stamp stays a member; a name changed after signing fails the signature and is anonymous. With no proof the caller is admitted as anonymous or visitor. A staff form post from another website (foreign Origin, or Sec-Fetch-Site from another site) never records cash or closes a sale: the console refuses it at the door and the shop's staff forms require the shop's own form token.
+On a public console app everyone is admitted, and identity comes only from positive proof: a verified relationship stamp, or a valid operator session cookie. Through the front, the principal is the signed stamp's Remote-User only (the relationship signature covers it; Remote-Email is set by the outpost to the same value but is never signed, so a foreign copy beside the stamp is ignored), else the stamp's visitor pseudonym. A loopback peer with no proof is a stranger and stays anonymous: a plain proxy that adds no headers and a raw TCP forward also arrive from loopback, so the peer address alone proves nothing. A member's stamp stays a member; a name changed after signing fails the signature and is anonymous. With no proof the caller is admitted as anonymous or visitor. The custom tier is not part of this rule: the console sets no principal there, and the app's own login decides. A staff form post from another website (foreign Origin, or Sec-Fetch-Site from another site) never records cash or closes a sale: the console refuses it at the door and the shop's staff forms require the shop's own form token.
 
 ## Using the service
 
@@ -509,7 +509,7 @@ exit: 0
 
 ### A-49
 
-On a public app the owner on their own machine and the vouched owner keep the owner facet, and a stranger with no vouch is admitted as anonymous.
+On a public app the owner with positive proof (a verified stamp, or a valid operator session cookie) keeps the owner facet, and a caller with no proof — a loopback peer included — is admitted as anonymous.
 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestPublicAppKeepsOwnerFacet
@@ -519,11 +519,11 @@ exit: 0
 
 ### A-50
 
-A loopback peer carrying any proxy sign (a forwarded header, Via, or a CDN or tunnel vendor header) is anonymous on a public app, not the owner.
+A stranger behind a plain proxy that adds no forwarded headers (Host is the upstream 127.0.0.1 address) or behind a raw forward reached by public IP stays anonymous on a public app; an operator session cookie through the same plain proxy still earns the owner facet, and a foreign Host name is refused at the door.
 
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPublicAppLoopbackWithProxySignIsAnonymous
-PASS TestPublicAppLoopbackWithProxySignIsAnonymous
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPublicAppPlainProxyAndRawForwardStayAnonymous
+PASS TestPublicAppPlainProxyAndRawForwardStayAnonymous
 ```
 exit: 0
 
@@ -554,5 +554,15 @@ The console answers only to its own names and pages: a write from another site, 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/hostguard TestCheck
 PASS TestCheck
+```
+exit: 0
+
+### A-54
+
+On a custom app the console sets no principal: a vouched owner stamp, an operator session, and a loopback peer all reach the app as anonymous, and the app's own login decides.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestCustomAppGetsNoPrincipal
+PASS TestCustomAppGetsNoPrincipal
 ```
 exit: 0
