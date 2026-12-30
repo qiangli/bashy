@@ -257,6 +257,24 @@ func TestTodayCaughtUpOmitsOpenQuestions(t *testing.T) {
 		t.Fatal("caught_up is empty when no needs_you questions are open")
 	}
 
+	// Pending reads cannot establish that the owner has nothing to do.
+	oldSpawn := spawnRefresh
+	defer func() { spawnRefresh = oldSpawn }()
+	spawnRefresh = func(string, string) (int, error) { return 0, errUpdating }
+	out.Reset()
+	if err := run([]string{"--json"}, &out, func(args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "sprint agenda --json" {
+			return nil, errUpdating
+		}
+		return withoutOpen(args...)
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	doc = document{}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil || len(doc.Updating) == 0 || doc.CaughtUp != "" {
+		t.Fatalf("pending agenda: updating=%v caught_up=%q err=%v", doc.Updating, doc.CaughtUp, err)
+	}
+
 	// Must 4: no "caught up" beside limited or refused reads (fresh home, no cache).
 	refusedHome := t.TempDir()
 	t.Setenv("HOME", refusedHome)

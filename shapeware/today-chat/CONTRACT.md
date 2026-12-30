@@ -2075,7 +2075,7 @@ PASS TestTeamVisible
 exit: 0
 
 ### A-215
-`bashy today --json` never emits a `caught_up` line beside open `needs_you` questions or when reads are `limited` (refused or failed).
+`bashy today --json` never emits a `caught_up` line beside open `needs_you` questions or when reads are `limited` (refused or failed) or still updating.
 ```console
 $ session gotest ./bundled/today TestTodayCaughtUpOmitsOpenQuestions
 PASS TestTodayCaughtUpOmitsOpenQuestions
@@ -2083,7 +2083,7 @@ PASS TestTodayCaughtUpOmitsOpenQuestions
 exit: 0
 
 ### A-216
-Under a gateway cap, `today` accepts only the reading forms of the first page (none, `--json`, `--html`, `--group`, `--topic`, `--host`, `refresh`) and refuses `answer`, `install`, `push`, `seen`, and any unknown word or flag with a sentence naming the right way — keeping a risky pending request unanswered even with a detached parent and wide cap. It runs only from the program's own embedded `bundled/today` tree staged into a new private per-call folder (including background `today refresh` so late reads arrive in the cache), ignoring the caller's path content and passing only a short environment keep-list (`HOME`, `USERPROFILE`, `BASHY_HOME`, `XDG_*`, `TMPDIR`, `LANG`, `LC_*`, `TZ`, `USER`, Windows runtime variables; proxy and certificate variables only on the gateway's own service path) while dropping everything else (including `GOCACHE`, Go/C toolchain overrides, and any unknown caller variable); fake files, symlinks, caller-controlled copies, swapped files, tampered siblings (`recover.bsh`, `cmd/server/main.go`, `site.json`), and caller-planted environment variables never run or take effect.
+Under a gateway cap, `today` accepts only the reading forms of the first page (none, `--json`, `--html`, `--group`, `--topic`, `--host`, `refresh`) and refuses `answer`, `install`, `push`, `seen`, and any unknown word or flag with a sentence naming the right way — keeping a risky pending request unanswered even with a detached parent and wide cap. It selects built-in adapters for its reads regardless of caller settings. It runs only from the program's own embedded `bundled/today` tree staged into a new private per-call folder (including background `today refresh` so late reads arrive in the cache), ignoring the caller's path content and passing only a short environment keep-list (`HOME`, `USERPROFILE`, `BASHY_HOME`, `XDG_*`, `TMPDIR`, `LANG`, `LC_*`, `TZ`, `USER`, Windows runtime variables; proxy and certificate variables only on the gateway's own service path) while dropping everything else (including `GOCACHE`, Go/C toolchain overrides, and any unknown caller variable); fake files, symlinks, caller-controlled copies, swapped files, tampered siblings (`recover.bsh`, `cmd/server/main.go`, `site.json`), and caller-planted environment variables never run or take effect.
 ```console
 $ session gotest ./internal/agentos TestGatewayTodayAllowedUnderCap
 PASS TestGatewayTodayAllowedUnderCap

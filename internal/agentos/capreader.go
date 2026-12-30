@@ -273,6 +273,7 @@ func stagedTodayEnv(baseEnv []string, stageDir, ownBin string, g GatewayCap, ser
 	out = append(out,
 		"PATH=",
 		"BASHY_TODAY_TEMPLATE_DIR="+stageDir,
+		adapterInprocEnv+"=1", // The cap permits reads, not adapter builds.
 		"BASHY_SELF="+ownBin,
 		"BASHY_EXE="+ownBin,
 		"GOWORK=off",

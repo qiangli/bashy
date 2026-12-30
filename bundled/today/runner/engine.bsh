@@ -2722,6 +2722,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	}
 	if late := reads.late(); len(late) > 0 {
 		doc.Updating = late
+		doc.CaughtUp = ""
 		startRefresh(cacheDir, *group)
 	}
 	if *asJSON {

@@ -923,6 +923,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		for _, d := range dropped {
 			t.Setenv(d.name, d.val)
 		}
+		t.Setenv(adapterInprocEnv, "0")
 		t.Setenv("LANG", "C.UTF-8")
 		t.Setenv("LC_ALL", "C.UTF-8")
 		t.Setenv("TZ", "UTC")
@@ -958,6 +959,9 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		for _, kv := range stagedTodayEnv(os.Environ(), "/staged/today", ownBin, GatewayCap{Cap: limit}, true) {
 			k, v, _ := strings.Cut(kv, "=")
 			svcEnv[k] = v
+		}
+		if gotEnv[adapterInprocEnv] != "1" || svcEnv[adapterInprocEnv] != "1" {
+			t.Fatal("Today reads must use built-in adapters on both paths")
 		}
 		for _, keptProxy := range []string{"HTTPS_PROXY", "HTTP_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"} {
 			if svcEnv[keptProxy] == "" {
