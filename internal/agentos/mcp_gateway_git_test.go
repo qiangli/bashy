@@ -173,9 +173,16 @@ printf '%s\007\n' '` + gitTestToken + `' >&2
 }
 
 func TestConfinedGitCaptureBounded(t *testing.T) {
+	if os.Getenv("BASHY_TEST_CAPTURE_CHILD") == "1" {
+		payload := strings.Repeat("x", gitReadOutputLimit+8192)
+		fmt.Fprint(os.Stdout, payload)
+		fmt.Fprint(os.Stderr, payload)
+		return
+	}
+	t.Setenv("BASHY_TEST_CAPTURE_CHILD", "1")
 	ctx := context.WithValue(t.Context(), gatewayGitConfineKey{}, gatewayGitRead{root: t.TempDir()})
-	out, errout, code := mcpVerbExec(ctx, []string{"/bin/sh", "-c", "head -c 400000 /dev/zero; head -c 400000 /dev/zero >&2"}, "", "")
-	if code != 0 || len(out) > gitReadOutputLimit+4096 || len(errout) > gitReadOutputLimit+4096 {
+	out, errout, code := mcpVerbExec(ctx, []string{os.Args[0], "-test.run=^TestConfinedGitCaptureBounded$"}, "", "")
+	if code != 0 || len(out) != gitReadOutputLimit+4096 || len(errout) != gitReadOutputLimit+4096 {
 		t.Fatalf("capture: exit %d, lengths %d %d", code, len(out), len(errout))
 	}
 }
