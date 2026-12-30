@@ -1671,7 +1671,7 @@ PASS TestDOMSprintLinksToItsMeetRoomAndManagerChat
 exit: 0
 
 ### A-175
-Browser. On Today, a click on Sprint or Team in the header opens that page beside the chat, without its own header, and the conversation goes on: unsent words stay. Either side can be closed so that the other is full. The choice survives a reload, and Today brings the feed back. Opening an app does not scroll the page around it, so in a low window Show chat stays in sight. A link to a chat inside the app opens in the chat. Its sign-in link opens the sign-in page itself, never in the frame, and Today then has the app beside the chat again. A narrow screen does the same, one part above the other, and moves to the part that was just opened. The Today page may hold only this console's own Sprint and Team pages in a frame, and none behind a relay; a feed that loads one of them does so without the person's session, and still cannot send itself anywhere else.
+Browser. On Today, a click on Sprint or Team in the header opens that page beside the chat, without its own header, and the conversation goes on: unsent words stay. Either side can be closed so that the other is full. The choice survives a reload, and Today brings the feed back. Opening an app does not scroll the page around it, so in a low window Show chat stays in sight. A link to a chat inside the app opens in the chat. Its sign-in link opens the sign-in page itself, never in the frame, and Today then has the app beside the chat again. A narrow screen does the same, one part above the other, and moves to the part that was just opened. The Today page may hold only this console's own pages that report this view (A-181) in a frame, and none behind a relay; a feed that loads one of them does so without the person's session, and still cannot send itself anywhere else.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAppBesideChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFrameHTTP && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFeedGainsNothingFromFrames && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodaySignInFromPageBesideChat
 PASS TestTodayAppBesideChat
@@ -1723,5 +1723,14 @@ Browser. The minimum a person needs away from the computer: the chat, Team and S
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestMinimumPagesFromAwayEndToEnd
 PASS TestMinimumPagesFromAwayEndToEnd
+```
+exit: 0
+
+### A-181
+Browser. A page says how it can be shown: beside the chat, or only full. Saying nothing means only full. The app links on Today and the pages Today may hold follow this one report, there is no second list. Accounts, Inbox, Messages, Sprint and Team report "beside the chat" and fit there without their own header; another app opens as a full page as before. A registered app cannot ask for the place beside the chat, and a paired device is offered only pages it was given. A reload of Inbox or Messages stays on that page.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPagesReportTheirViews && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayReportedPagesBesideChat
+PASS TestPagesReportTheirViews
+PASS TestTodayReportedPagesBesideChat
 ```
 exit: 0
