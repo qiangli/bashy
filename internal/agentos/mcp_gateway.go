@@ -82,6 +82,11 @@ func mcpGatewayExecute(ctx context.Context, call *mcpsdk.CallToolRequest, next f
 			return res, nil
 		}
 	}
+	if call.Params.Name == "run_tool" {
+		if record := gatewayRunRecordFor(header); record.Owner != "" {
+			ctx = context.WithValue(ctx, gatewayRecordKey{}, record)
+		}
+	}
 	_, chatTool := gatewayChatEffects[call.Params.Name]
 	_, roomTool := gatewayRoomEffects[call.Params.Name]
 	// Shape polling and handoff use the admitted Meet member and their

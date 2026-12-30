@@ -87,6 +87,7 @@ func gatewayTypedServer(t *testing.T) (context.Context, func(gatewayShapeCaller)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
+	registerGatewayCommandTools(srv, opts.Policy)
 	registerGatewayShapeTools(ctx, srv)
 	registerGatewayContactTools(srv)
 	registerGatewayChatTools(srv)

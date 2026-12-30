@@ -18,6 +18,7 @@ import (
 	"github.com/qiangli/coreutils/tool"
 	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/atlas"
+	"github.com/qiangli/yoke/pkg/bus"
 )
 
 // Tests replace this seam so front-door dispatch never re-runs the test binary.
@@ -26,6 +27,15 @@ var mcpVerbExec = func(ctx context.Context, argv []string, stdin, dir string) (s
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, os.Environ(), strings.NewReader(stdin)
 	if _, gateway := ctx.Value(gatewayPlanKey{}).(*gatewayPlan); gateway {
 		cmd.Env = append(append(gatewayChildEnv(nil), gatewayCapEnv(ctx)...), "PATH=", adapterInprocEnv+"=1")
+	}
+	if record, ok := ctx.Value(gatewayRecordKey{}).(bus.GatewayRecord); ok && len(argv) > 1 && (argv[1] == "todo" || argv[1] == "sprint") {
+		r, err := gatewayRecordPipe(record)
+		if err != nil {
+			return "", err.Error(), 126
+		}
+		defer r.Close()
+		cmd.ExtraFiles = []*os.File{r}
+		cmd.Env = append(cmd.Env, gatewayRecordMarker+"=3")
 	}
 	if seat, _ := ctx.Value(gatewaySeatKey{}).(string); seat != "" {
 		cmd.Env = append(cmd.Env, "BASHY_PRINCIPAL=dhnt:agent/"+seat, "BASHY_INSTANCE=", "BASHY_INSTANCE_UUID=", "BASHY_AGENT="+seat)

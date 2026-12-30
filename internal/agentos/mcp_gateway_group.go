@@ -394,7 +394,7 @@ func gatewayCapEnv(ctx context.Context) []string {
 func gatewayChildEnv(extra []string) []string {
 	env := slices.DeleteFunc(append(os.Environ(), extra...), func(s string) bool {
 		k, _, _ := strings.Cut(s, "=")
-		return strings.EqualFold(k, "PATH") || k == "BASHY_SELF" || k == "BASHY_EXE" || k == EnvGatewayCap || k == EnvGatewayCaller
+		return strings.EqualFold(k, "PATH") || k == "BASHY_SELF" || k == "BASHY_EXE" || k == EnvGatewayCap || k == EnvGatewayCaller || k == gatewayRecordMarker
 	})
 	self := bashySelfPath()
 	return append(env, "BASHY_SELF="+self, "BASHY_EXE="+self)

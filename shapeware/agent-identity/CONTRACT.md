@@ -418,3 +418,67 @@ $ session gotest github.com/qiangli/yoke/pkg/policy/coord TestSiblingAgentsInOne
 PASS TestSiblingAgentsInOneHarness
 ```
 exit: 0
+
+### A-53
+A signed-in owner prepares a story through an assistant. The record names both.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/todo TestPrepareThroughGatewayIsTheOwners
+PASS TestPrepareThroughGatewayIsTheOwners
+```
+exit: 0
+
+### A-54
+A named agent keeps its launch identity.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestResolveAuthoredActorUsesCanonicalDottedAgentClaim
+PASS TestResolveAuthoredActorUsesCanonicalDottedAgentClaim
+```
+exit: 0
+
+### A-55
+A circle member keeps the member relationship and cannot run owner commands.
+```console
+$ session gotest ./internal/agentos TestGatewayRecordCaller
+PASS TestGatewayRecordCaller
+```
+exit: 0
+
+### A-56
+A local command still records the local preparer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/todo TestLocalPrepareKeepsCaller
+PASS TestLocalPrepareKeepsCaller
+```
+exit: 0
+
+### A-58
+A sprint comment names the signed-in owner and assistant. A missing lease token remains visible.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintThreadNamesTheGatewaySpeaker
+PASS TestSprintThreadNamesTheGatewaySpeaker
+```
+exit: 0
+
+### A-59
+An assistant cannot answer or delegate a decision for the person.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestGatewayCallerFailsPersonOnlyChecks
+PASS TestGatewayCallerFailsPersonOnlyChecks
+```
+exit: 0
+
+### A-60
+A launched manager and its worker each have their own identity.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentlaunch TestLaunchedAgentAndChildKeepOwnName
+PASS TestLaunchedAgentAndChildKeepOwnName
+```
+exit: 0
+
+### A-62
+The command receives attribution only on a verified owner call.
+```console
+$ session gotest ./internal/agentos TestGatewayRecordOnlyOnSignedRunTool
+PASS TestGatewayRecordOnlyOnSignedRunTool
+```
+exit: 0
