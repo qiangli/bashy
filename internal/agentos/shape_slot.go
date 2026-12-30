@@ -73,7 +73,7 @@ func shapeReleasedControl(args []string) bool {
 		return true
 	}
 	switch args[1] {
-	case "mcp", "src", "app", "apps", "service", "supervisord", "self", "bootstrap", "upgrade":
+	case "yoke", "mcp", "src", "app", "apps", "service", "supervisord", "self", "bootstrap", "upgrade":
 		return true
 	case "shape":
 	default:

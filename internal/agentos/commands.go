@@ -576,6 +576,7 @@ func containsString(items []string, want string) bool {
 // verbSynopsis describes the front-door verb shims (the coreutils tools carry
 // their own Synopsis; builtins are standard). Brand-neutral, one line each.
 var verbSynopsis = map[string]string{
+	"yoke":          "inspect, update or undo the yoke pack",
 	"fix":           "delegate diagnosis and repair of a failed session or recorded incident",
 	"transcribe":    "transcribe one media file or URL through a registered Bash# pipeline unit",
 	"providers":     "list or select service providers for a role (oss, vendor, browser, api)",
