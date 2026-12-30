@@ -110,3 +110,14 @@ alone in BASHY_ADAPTERS_ROOT so source discovery cannot rebuild the baseline.
 The candidate also contains yoke from cmd/yoke-pack and changed, a test build
 that prints changed-mb on stderr for mb. Omit MESSAGE_BUILD only for recording
 the baseline. The fixture uses a live dispatcher record for the agent.
+
+### Release compatibility (TestPackRelease)
+
+1. The first pack host running the candidate and the last released host using
+   its built-ins write concurrently on one home. Each reads both messages.
+   Undo restores the empty pack and both messages remain readable.
+2. The released outpost launches the first host through its public shell.
+   The pack queries the hosted profile over HTTP and honors an account seat
+   without writing misdirected mail to the local board.
+3. The release check must fail for a missing write or an incompatible profile
+   response. Require all three fixture executables when checking a release.
