@@ -428,10 +428,10 @@ PASS TestPrepareThroughGatewayIsTheOwners
 exit: 0
 
 ### A-54
-A named agent keeps its launch identity.
+A named agent keeps its launch identity even when a gateway record is present.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/bus TestResolveAuthoredActorUsesCanonicalDottedAgentClaim
-PASS TestResolveAuthoredActorUsesCanonicalDottedAgentClaim
+$ session gotest github.com/qiangli/yoke/pkg/bus TestGatewayRecordKeepsNamedAgent
+PASS TestGatewayRecordKeepsNamedAgent
 ```
 exit: 0
 
