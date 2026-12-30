@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
-	"github.com/qiangli/bashy/yoke/internal/commswire"
 	"github.com/qiangli/bashy/yoke/pkg/chatmark"
 	"github.com/qiangli/yoke/pkg/agentlaunch"
 	"github.com/qiangli/yoke/pkg/chat"
+	"github.com/qiangli/yoke/pkg/commswire"
 	"github.com/qiangli/yoke/pkg/weave"
 	"github.com/spf13/cobra"
 )

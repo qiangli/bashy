@@ -8,7 +8,7 @@ ext=; [[ ${OS:-} == Windows_NT || ${OSTYPE:-} == msys* || ${OSTYPE:-} == cygwin*
 bin="${BASHY_ADAPTER_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/bashy/adapters}/yoke/kb$ext"
 stale=
 if [[ ! -x "$bin" || "$gomod" -nt "$bin" ]]; then stale=1; fi
-for src in "$here"/*.go "$here/../pkg/kbcmd"/*.go "$here/../internal/commandcobra"/*.go; do
+for src in "$here"/*.go "$here/../pkg/kbcmd"/*.go; do
   if [[ "$src" -nt "$bin" ]]; then stale=1; fi
 done
 if [[ -n "$stale" ]]; then

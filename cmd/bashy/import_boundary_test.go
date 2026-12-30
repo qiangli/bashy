@@ -12,15 +12,11 @@ import (
 // normally runs them across the process boundary.
 var commandFolders = []string{"optional", "toolchain", "yoke", "custom", "examples"}
 
-// Sprint 808's cold-install starter sentences intentionally link these three
-// yoke command entries and their two internal dependencies. Keep this list
+// Sprint 808's cold-install starter sentences intentionally link the kb
+// adapter. The message packages now live in yoke. Keep this list
 // exact so every other command entry still fails the import boundary.
 var starterCommandPackages = map[string]bool{
-	"github.com/qiangli/bashy/yoke/pkg/inboxcmd":          true,
-	"github.com/qiangli/bashy/yoke/pkg/kbcmd":             true,
-	"github.com/qiangli/bashy/yoke/pkg/mbcmd":             true,
-	"github.com/qiangli/bashy/yoke/internal/commandcobra": true,
-	"github.com/qiangli/bashy/yoke/internal/commswire":    true,
+	"github.com/qiangli/bashy/yoke/pkg/kbcmd": true,
 	// Sprint 816 T3: the --on-behalf-of flag helper (stdlib and cobra only),
 	// shared by core's chat and meet schemas and the yoke chat/meet commands.
 	"github.com/qiangli/bashy/yoke/pkg/chatmark": true,

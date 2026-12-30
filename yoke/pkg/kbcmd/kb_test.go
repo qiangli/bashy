@@ -45,7 +45,7 @@ func TestStandaloneHelpAndDeps(t *testing.T) {
 	}
 	// No allowed extra command packages: kb owns its code-ring reader.
 	t.Chdir("../../kb")
-	adapter.AssertStandaloneDeps(t, "kb", "github.com/qiangli/bashy/yoke/pkg/kbcmd", "github.com/qiangli/bashy/yoke/internal/commandcobra")
+	adapter.AssertStandaloneDeps(t, "kb", "github.com/qiangli/bashy/yoke/pkg/kbcmd", "github.com/qiangli/yoke/pkg/commandcobra")
 }
 
 func TestKBContextRefusesSingleStoreFlags(t *testing.T) {

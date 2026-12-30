@@ -6,10 +6,10 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/qiangli/bashy/yoke/pkg/inboxcmd"
 	"github.com/qiangli/bashy/yoke/pkg/kbcmd"
-	"github.com/qiangli/bashy/yoke/pkg/mbcmd"
 	"github.com/qiangli/yoke/pkg/bus"
+	"github.com/qiangli/yoke/pkg/inboxcmd"
+	"github.com/qiangli/yoke/pkg/mbcmd"
 	"github.com/qiangli/yoke/pkg/src"
 )
 

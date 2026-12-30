@@ -6,7 +6,7 @@ package adapter
 import (
 	"os/exec"
 
-	"github.com/qiangli/bashy/yoke/internal/commandcobra"
+	"github.com/qiangli/yoke/pkg/commandcobra"
 )
 
 var (

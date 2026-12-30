@@ -3,52 +3,16 @@ package adapter
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
 
 	"github.com/qiangli/coreutils/tool"
-	"golang.org/x/net/http/httpproxy"
+	"github.com/qiangli/yoke/pkg/commandcobra"
 )
 
-// Start applies standalone process settings only in the adapter child.
-func Start() {
-	StripAdapterEnv()
-	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
-		transport.Proxy = proxyFromEnvironment
-	}
-}
-
-func proxyFromEnvironment(req *http.Request) (*url.URL, error) {
-	all := firstEnv("ALL_PROXY", "all_proxy")
-	httpP := firstEnv("HTTP_PROXY", "http_proxy")
-	if httpP == "" {
-		httpP = all
-	}
-	httpsP := firstEnv("HTTPS_PROXY", "https_proxy")
-	if httpsP == "" {
-		httpsP = all
-	}
-	cfg := &httpproxy.Config{
-		HTTPProxy:  httpP,
-		HTTPSProxy: httpsP,
-		NoProxy:    firstEnv("NO_PROXY", "no_proxy"),
-		CGI:        os.Getenv("REQUEST_METHOD") != "",
-	}
-	return cfg.ProxyFunc()(req.URL)
-}
-
-func firstEnv(names ...string) string {
-	for _, n := range names {
-		if v := os.Getenv(n); v != "" {
-			return v
-		}
-	}
-	return ""
-}
+var Start = commandcobra.Start
 
 func RunToolMain(def string) {
 	os.Exit(RunTool(InvokedAs(def), os.Args[1:], tool.Stdio{
@@ -83,9 +47,9 @@ func RunTool(name string, args []string, stdio tool.Stdio) int {
 func AssertStandaloneDeps(t *testing.T, selfEntry string, allowedCmdPkgs ...string) {
 	t.Helper()
 	allow := map[string]bool{
-		"github.com/qiangli/bashy/yoke/" + selfEntry:          true,
-		"github.com/qiangli/bashy/yoke/internal/adapter":      true,
-		"github.com/qiangli/bashy/yoke/internal/commandcobra": true,
+		"github.com/qiangli/bashy/yoke/" + selfEntry:     true,
+		"github.com/qiangli/bashy/yoke/internal/adapter": true,
+		"github.com/qiangli/yoke/pkg/commandcobra":       true,
 	}
 	for _, p := range allowedCmdPkgs {
 		allow[p] = true

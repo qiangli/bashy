@@ -4,7 +4,7 @@ import (
 	"os"
 
 	_ "github.com/qiangli/bashy/yoke/internal/adapter" // Apply standalone startup policy.
-	"github.com/qiangli/bashy/yoke/pkg/mbcmd"
+	"github.com/qiangli/yoke/pkg/mbcmd"
 )
 
 func main() {

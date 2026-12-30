@@ -7,9 +7,9 @@ import (
 	"os"
 
 	"github.com/qiangli/bashy/yoke/internal/adapter"
-	"github.com/qiangli/bashy/yoke/internal/commswire"
 	"github.com/qiangli/bashy/yoke/pkg/chatmark"
 	"github.com/qiangli/yoke/pkg/agentlaunch"
+	"github.com/qiangli/yoke/pkg/commswire"
 	"github.com/qiangli/yoke/pkg/meet"
 	// Registers the app-pair store used by external-sender meet dm.
 	_ "github.com/qiangli/yoke/pkg/webconsole"

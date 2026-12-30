@@ -92,3 +92,21 @@ embedded empty manifest against that pin. Preserve existing choices and undo.
 An unpinned build silently keeps the built-ins. With a pin, a missing or
 refused pack leaves them available with one warning naming the cause and update command
 (TestSelfInstallFirstPackWarning).
+
+### Messages (TestMessagePack)
+
+For each caller compare stdout, stderr, exit status and persisted message records
+against the pre-move executable, allowing only generated identifiers and times.
+
+1. A person can send with mb and inspect the inbox.
+2. A dispatched agent retains its identity and claim checks for both commands.
+3. A script sees the same results and failures through the shell.
+4. Updating the pack changes mb behavior while the installed bashy digest stays fixed.
+
+Run TestMessagePack in a disposable test home with MESSAGE_BASE pointing to
+the pre-move installation and MESSAGE_BUILD to the candidate. Each directory
+contains bashy and its prebuilt cache/yoke/{mb,inbox}. Use the shipped wrappers
+alone in BASHY_ADAPTERS_ROOT so source discovery cannot rebuild the baseline.
+The candidate also contains yoke from cmd/yoke-pack and changed, a test build
+that prints changed-mb on stderr for mb. Omit MESSAGE_BUILD only for recording
+the baseline. The fixture uses a live dispatcher record for the agent.

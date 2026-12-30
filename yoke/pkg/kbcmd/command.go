@@ -3,7 +3,7 @@ package kbcmd
 import (
 	"io"
 
-	"github.com/qiangli/bashy/yoke/internal/commandcobra"
+	"github.com/qiangli/yoke/pkg/commandcobra"
 )
 
 // Run executes the knowledge command with standalone wiring.

@@ -36,9 +36,9 @@ one side changes, change the other.
 
 ## Shared internal wiring (2026-12-04)
 
-`yoke/internal/commswire` holds the cross-host relay seams (board mail,
+`yoke/pkg/commswire` holds the cross-host relay seams (board mail,
 shared meet rooms) and the fleet audience and name resolvers. `yoke/mb` and
-`yoke/meet` use it. It is internal, so no command depends on another. Cause:
+`yoke/meet` use it. It is a library, so no command depends on another. Cause:
 the copies made for `mb` and `meet` on 2026-11-21 left these seams out, so
 `bashy mb send name@host` never asked the roster, audience selectors were
 refused, `meet open --shared` was refused and a post to a shared room stayed
