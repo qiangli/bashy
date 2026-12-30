@@ -15,7 +15,13 @@ A remote assistant speaks for the signed-in account identified by the
 gateway's stamped author; where the host OS cannot carry that owner record
 safely to a verb child (Windows), the record omits the owner's name and says
 plainly that it came through an assistant (`assistant via gateway`).
-Everything else is unattributed.
+On pull, the conductor checks the gateway event and current owner admission.
+The command gate passes the owner's name and client label to one todo or
+sprint command when it recognizes the conductor. A launched agent keeps
+its own identity.
+An agent started through the gateway inherits the gateway effect ceiling
+(`BASHY_GATEWAY_CAP`), so it can never answer or confirm a decision, even as a
+delegate. Everything else is unattributed.
 
 Environment names and session IDs are display hints. They cannot establish
 or replace the speaker. Attribution gives no authority to confirm a
@@ -531,6 +537,14 @@ A real outpost MCP server process records the signed-in owner and assistant on t
 ```console
 $ session gotest ./internal/agentos TestGatewayRecordRealOutpostServer
 PASS TestGatewayRecordRealOutpostServer
+```
+exit: 0
+
+### A-67
+A server started through a symlink and a verb child started by the resolved executable path still match as the direct MCP parent.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestDirectMCPParentSymlink
+PASS TestDirectMCPParentSymlink
 ```
 exit: 0
 
