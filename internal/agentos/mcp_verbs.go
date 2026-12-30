@@ -55,6 +55,9 @@ func mcpVerbExecForOS(goos string, ctx context.Context, argv []string, stdin, di
 	}
 	var out, errout bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errout
+	if gatewayGitConfineRoot(ctx) != "" {
+		cmd.Stdout, cmd.Stderr = capWriter{&out}, capWriter{&errout}
+	}
 	if err := cmd.Run(); err != nil {
 		if cmd.ProcessState == nil {
 			return out.String(), errout.String() + err.Error(), 126
@@ -62,6 +65,16 @@ func mcpVerbExecForOS(goos string, ctx context.Context, argv []string, stdin, di
 		return out.String(), errout.String(), cmd.ProcessState.ExitCode()
 	}
 	return out.String(), errout.String(), 0
+}
+
+// capWriter keeps a little more than the git read limit and drains the rest.
+type capWriter struct{ b *bytes.Buffer }
+
+func (c capWriter) Write(p []byte) (int, error) {
+	if room := gitReadOutputLimit + 4096 - c.b.Len(); room > 0 {
+		c.b.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
 }
 
 var mcpMissingVerbAtlas sync.Map

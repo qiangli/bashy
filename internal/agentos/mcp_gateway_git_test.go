@@ -126,6 +126,13 @@ printf '%s\007\n' '` + gitTestToken + `' >&2
 	if !slices.Contains(gatewayChildEnv(nil), "GIT_DIR=ambient") {
 		t.Error("other children lost host Git environment")
 	}
+	plan, err := loadGatewayPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if group, _ := plan.classify([]string{"git", "status"}); group != "never" {
+		t.Fatalf("unconfined classification: %s", group)
+	}
 	for i, tc := range []struct{ args, dir, refusal string }{
 		{"status", root, ""}, {"diff", root, ""}, {"log", root, ""}, {"show", root, ""},
 		{"status -z", root, "Omit -z"}, {"diff HEAD --ext-diff", root, "--ext-diff"}, {"-C . log", root, "-C"}, {"push", root, "push"}, {"merge color", root, `bashy sprint comment N "OK, merge run REPO#ID"`}, {"status", t.TempDir(), "outside an allowed workspace"},
@@ -140,6 +147,26 @@ printf '%s\007\n' '` + gitTestToken + `' >&2
 		} else if out.ExitCode != 0 || out.Stdout != "git "+tc.args+"\nsecond\n" || out.Stderr == "" || strings.ContainsAny(out.Stderr, "\a") || strings.Contains(out.Stderr, gitTestToken) {
 			t.Errorf("%s: %+v", tc.args, out)
 		}
+	}
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{"git-env", "git-env"}), "run_tool", map[string]any{"name": "git", "args": []string{"status"}, "dir": root, "env": map[string]string{"GIT_DIR": "x"}})
+	if out := mcpVerbDecode(t, res); out.ExitCode != 126 || !strings.Contains(out.Stderr, "GIT_DIR") {
+		t.Errorf("caller environment: %+v", out)
+	}
+	if err := os.WriteFile(filepath.Join(defaults, "gateway-groups.yaml"), []byte(fmt.Sprintf("workspaces: [%q]\nnames:\n  allow: [git]\n", root)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	res = mcpSessionCall(t, ctx, connect(mcpGatewayTransport{"git-override", "git-override"}), "run_tool", map[string]any{"name": "git", "args": []string{"branch"}, "dir": root})
+	if out := mcpVerbDecode(t, res); out.ExitCode == 126 {
+		t.Errorf("name rule was overridden: %+v", out)
+	}
+
+}
+
+func TestConfinedGitCaptureBounded(t *testing.T) {
+	ctx := context.WithValue(t.Context(), gatewayGitConfineKey{}, gatewayGitRead{root: t.TempDir()})
+	out, errout, code := mcpVerbExec(ctx, []string{"/bin/sh", "-c", "head -c 400000 /dev/zero; head -c 400000 /dev/zero >&2"}, "", "")
+	if code != 0 || len(out) > gitReadOutputLimit+4096 || len(errout) > gitReadOutputLimit+4096 {
+		t.Fatalf("capture: exit %d, lengths %d %d", code, len(out), len(errout))
 	}
 }
 
