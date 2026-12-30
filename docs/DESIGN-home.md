@@ -14,11 +14,16 @@ already-HTTPS page).
 
 **A. Install at the remote address; jump to the computer directly when
 both are on the same network.**
-Fails the first check the story itself asks for: a page served over HTTPS
-(the installed app's origin) cannot fetch or navigate to a plain HTTP
-address on the same network — that is exactly what "mixed content"
-blocking exists to stop, and no manifest or service-worker setting lifts
-it for a different origin. Making it work would mean either (a) the
+Fails, but not on mixed content: "mixed content" blocking stops an HTTPS
+page from loading an insecure *subresource* into itself (a `fetch`, an
+`<img>`, a script) — it does not stop a whole-page navigation to a plain
+HTTP address, which browsers allow (with a "not secure" warning, nothing
+more). What actually fails is scope: navigating to the home address takes
+the installed app clean out of its own scope, so the browser opens it as
+an ordinary tab — no app window, no manifest, and none of the installed
+origin's sign-in state, since a different origin means a different cookie
+jar. The person lands on a bare sign-in page in a browser tab, not inside
+the app they installed. Making it work would mean either (a) the
 installed app secretly round-trips everything through the remote relay
 even on the same network — slower, and a privacy/availability
 dependency on a remote service for local-only use, which this story is
