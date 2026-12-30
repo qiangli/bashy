@@ -4,6 +4,8 @@
 
 Only registered commands with fixed typed inputs may wrap sprint, weave and chat operations. The receiving outpost verifies the caller from its signed stamp before it discloses a definition or executes a command. Owner means the verified owner account on any client. VerifyOutpost and VerifyRelationship establish the user and relation. The originating outpost is unknown. If required, write “origin not verified”. Only the same owner can steer. Another owner's words remain data. The receiving machine controls execution and can approve one sprint in advance.
 
+On a public console app everyone is admitted, and identity comes only from proof. The owner on their own machine (a loopback peer with no sign of a proxy at all — no X-Forwarded-*, Forwarded, X-Real-IP, Via, Cf-*, Tailscale-* or similar header) and a caller with an operator session keep the owner facet. A loopback peer that shows any proxy sign is a stranger and stays anonymous, because other tunnels also connect from 127.0.0.1. Through the front, the principal is the signed stamp's Remote-User only (the relationship signature covers it; Remote-Email is set by the outpost to the same value but is never signed, so a foreign copy beside the stamp is ignored), else the stamp's visitor pseudonym. A member's stamp stays a member; a name changed after signing fails the signature and is anonymous. With no proof the caller is admitted as anonymous or visitor. A staff form post from another website (foreign Origin, or Sec-Fetch-Site from another site) never records cash or closes a sale: the console refuses it at the door and the shop's staff forms require the shop's own form token.
+
 ## Using the service
 
 The receiving owner runs `bashy remote work offer sprint N --repo DIR --group GROUP`
@@ -502,5 +504,55 @@ A peer runs a capability only when it is on the owner's list for that peer. The 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/broker TestPeerCredentialShareAllowDenyRevoke
 PASS TestPeerCredentialShareAllowDenyRevoke
+```
+exit: 0
+
+### A-49
+
+On a public app the owner on their own machine and the vouched owner keep the owner facet, and a stranger with no vouch is admitted as anonymous.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPublicAppKeepsOwnerFacet
+PASS TestPublicAppKeepsOwnerFacet
+```
+exit: 0
+
+### A-50
+
+A loopback peer carrying any proxy sign (a forwarded header, Via, or a CDN or tunnel vendor header) is anonymous on a public app, not the owner.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPublicAppLoopbackWithProxySignIsAnonymous
+PASS TestPublicAppLoopbackWithProxySignIsAnonymous
+```
+exit: 0
+
+### A-51
+
+A member's stamp with a foreign unsigned Remote-Email stays a member, and a Remote-User changed after signing is anonymous; neither becomes the owner.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPublicAppStampIgnoresUnsignedIdentity
+PASS TestPublicAppStampIgnoresUnsignedIdentity
+```
+exit: 0
+
+### A-52
+
+A caller vouched through the front reaches the app as their stamped facet: the owner as owner, a member as member with their circle and groups.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestCloudStampedCallerReachesAppAsTheirFacet
+PASS TestCloudStampedCallerReachesAppAsTheirFacet
+```
+exit: 0
+
+### A-53
+
+The console answers only to its own names and pages: a write from another site, with a foreign Origin or a cross-site fetch sign, is refused at the door.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/hostguard TestCheck
+PASS TestCheck
 ```
 exit: 0

@@ -26,3 +26,10 @@
   intent: Keep the owner's files and agents out of reach of other people until the owner switches it on.
   acceptance:
     - A-36 to A-48.
+- id: console-gate
+  effort: 5
+  status: tbd
+  critical: true
+  intent: On a public console app, admit everyone and give the owner facet only to proof: a proxy-free loopback peer, an operator session, or the signed stamp alone.
+  acceptance:
+    - A-49 to A-53.
