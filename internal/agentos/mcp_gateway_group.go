@@ -144,6 +144,28 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 				res = mcpGatewayRefusal(msg)
 				res.StructuredContent = yokemcp.RunToolOutput{ExitCode: 127, Stderr: msg}
 			}
+			// A git call carries no caller environment, and a lowered read
+			// only looks inside an allowed workspace with a safe form.
+			if argv[0] == "git" {
+				if msg := gatewayGitEnvRefusal(in.Env); msg != "" {
+					res = mcpGatewayRefusal(msg)
+					res.StructuredContent = yokemcp.RunToolOutput{ExitCode: 126, Stderr: msg}
+				} else if group == "allow" && len(argv) > 1 && gitReadSubcommand(argv[1]) {
+					root, _, err := p.table.WorkspaceRoot(in.Dir)
+					if err != nil {
+						msg := "run_tool: " + err.Error() + "\n"
+						res = mcpGatewayRefusal(msg)
+						res.StructuredContent = yokemcp.RunToolOutput{ExitCode: 126, Stderr: msg}
+					} else {
+						ctx = context.WithValue(ctx, gatewayGitConfineKey{}, root)
+					}
+				} else if group == "never" {
+					if msg := gatewayGitReadRefusal(argv); msg != "" {
+						res = mcpGatewayRefusal(msg)
+						res.StructuredContent = yokemcp.RunToolOutput{ExitCode: 126, Stderr: msg}
+					}
+				}
+			}
 			if p.external(argv[0]) && group != "never" {
 				if _, err := p.table.Workspace(in.Dir); err != nil {
 					msg := err.Error()
@@ -316,7 +338,13 @@ func (p *gatewayPlan) dispatch(in yokemcp.RunToolInput) func(interp.ExecHandlerF
 					}
 					ctx = advice.WithCap(ctx, approved)
 				}
-				stdout, stderr, exit = gatewayVerbRun(ctx, leaf)
+				if leaf.Name == "git" && group == "allow" && len(leaf.Args) > 0 && gitReadSubcommand(leaf.Args[0]) {
+					stdout, stderr, exit = serveGitRead(ctx, func(c context.Context) (string, string, int) {
+						return gatewayVerbRun(c, leaf)
+					})
+				} else {
+					stdout, stderr, exit = gatewayVerbRun(ctx, leaf)
+				}
 			} else {
 				rc := &tool.RunContext{Ctx: ctx, Dir: hc.Dir, Env: append(slices.Clone(env), gatewayCapEnv(ctx)...), FS: tool.NewLocalFS(), Stdio: tool.Stdio{In: hc.Stdin, Out: hc.Stdout, Err: hc.Stderr}}
 				exit = multicall.Dispatch(rc, leaf.Name, leaf.Args)
@@ -401,11 +429,17 @@ func gatewayCapEnv(ctx context.Context) []string {
 
 // gatewayChildEnv drops PATH and names bashy's own executable, so a child
 // that calls bashy by name (a registered Bash# command such as today) still
-// reaches it with no PATH.
+// reaches it with no PATH. It also drops every GIT_* variable ambient in the
+// service's own environment: the child must start without them, whatever the
+// host set (a GIT_DIR or GIT_CONFIG_* would otherwise redirect the child's
+// repository outside the vetted workspace).
 func gatewayChildEnv(extra []string) []string {
 	env := slices.DeleteFunc(append(os.Environ(), extra...), func(s string) bool {
 		k, _, _ := strings.Cut(s, "=")
-		return strings.EqualFold(k, "PATH") || k == "BASHY_SELF" || k == "BASHY_EXE" || k == EnvGatewayCap || k == EnvGatewayCaller || k == gatewayRecordMarker
+		if strings.EqualFold(k, "PATH") || k == "BASHY_SELF" || k == "BASHY_EXE" || k == EnvGatewayCap || k == EnvGatewayCaller || k == gatewayRecordMarker {
+			return true
+		}
+		return len(k) > 4 && strings.EqualFold(k[:4], "GIT_")
 	})
 	self := bashySelfPath()
 	return append(env, "BASHY_SELF="+self, "BASHY_EXE="+self)

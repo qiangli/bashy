@@ -141,21 +141,34 @@ func (t *Table) include(group string, effects []string) string {
 
 // Workspace resolves the actual directory before checking owner grants.
 func (t *Table) Workspace(path string) (string, error) {
+	_, dir, err := t.allowedRoot(path)
+	return dir, err
+}
+
+// WorkspaceRoot resolves the actual directory and returns the allowed
+// workspace root it sits in, so a caller can hand the root to what it runs
+// (a git read confines every repository pointer to it). The resolved
+// directory itself comes back too, since every check ran on it.
+func (t *Table) WorkspaceRoot(path string) (string, string, error) {
+	return t.allowedRoot(path)
+}
+
+func (t *Table) allowedRoot(path string) (string, string, error) {
 	denied := fmt.Errorf("gateway directory %q is outside an allowed workspace; add the workspace to workspaces in defaults/gateway-groups.yaml and pass its absolute dir", path)
 	if !filepath.IsAbs(path) {
-		return "", denied
+		return "", "", denied
 	}
 	dir, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return "", denied
+		return "", "", denied
 	}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
-		return "", denied
+		return "", "", denied
 	}
 	account, err := user.Current()
 	if err != nil {
-		return "", fmt.Errorf("gateway cannot identify account home; check the host account")
+		return "", "", fmt.Errorf("gateway cannot identify account home; check the host account")
 	}
 	for _, home := range []string{account.HomeDir, os.Getenv("HOME")} {
 		if home == "" {
@@ -163,16 +176,16 @@ func (t *Table) Workspace(path string) (string, error) {
 		}
 		real, err := resolveExistingHomeAncestor(home)
 		if err != nil {
-			return "", fmt.Errorf("gateway cannot resolve home directory %q: %w; check that this folder can be read, or set HOME to the right folder", home, err)
+			return "", "", fmt.Errorf("gateway cannot resolve home directory %q: %w; check that this folder can be read, or set HOME to the right folder", home, err)
 		}
 		// Compare identities too: the host filesystem may fold case.
 		for ancestor := real; ; ancestor = filepath.Dir(ancestor) {
 			fi, err := os.Stat(ancestor)
 			if err != nil {
-				return "", fmt.Errorf("gateway cannot inspect home directory %q: %w; check that this folder can be read, or set HOME to the right folder", home, err)
+				return "", "", fmt.Errorf("gateway cannot inspect home directory %q: %w; check that this folder can be read, or set HOME to the right folder", home, err)
 			}
 			if os.SameFile(info, fi) {
-				return "", fmt.Errorf("gateway dir contains the home directory; choose an allowed workspace below it")
+				return "", "", fmt.Errorf("gateway dir contains the home directory; choose an allowed workspace below it")
 			}
 			if ancestor == filepath.Dir(ancestor) {
 				break
@@ -198,9 +211,9 @@ func (t *Table) Workspace(path string) (string, error) {
 				continue
 			}
 		}
-		return dir, nil
+		return real, dir, nil
 	}
-	return "", denied
+	return "", "", denied
 }
 
 // resolveExistingHomeAncestor resolves home if it exists; when home does not

@@ -40,6 +40,11 @@ var mcpVerbExec = func(ctx context.Context, argv []string, stdin, dir string) (s
 	if seat, _ := ctx.Value(gatewaySeatKey{}).(string); seat != "" {
 		cmd.Env = append(cmd.Env, "BASHY_PRINCIPAL=dhnt:agent/"+seat, "BASHY_INSTANCE=", "BASHY_INSTANCE_UUID=", "BASHY_AGENT="+seat)
 	}
+	// A lowered git read carries the vetted workspace root; the engine
+	// confines every repository pointer to it (yoke/git read_confine.go).
+	if root := gatewayGitConfineRoot(ctx); root != "" {
+		cmd.Env = append(cmd.Env, "BASHY_GIT_CONFINED="+root)
+	}
 	var out, errout bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errout
 	if err := cmd.Run(); err != nil {
