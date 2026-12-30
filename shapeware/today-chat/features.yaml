@@ -77,3 +77,14 @@
     - A-193 shows a long quiet with no recognised prompt as quiet minutes with one Open terminal button that types nothing.
     - A-194 filters both reads by terminal write access and hides sign-in and secret prompt text.
     - A-195 shows the Claude Code Bash permission question to the terminal writer and opens that session without typing.
+- id: chat-replies
+  effort: 3
+  status: draft
+  intent: Deliver addressed replies and keep complete answers visible during background work.
+  acceptance:
+    - A-196 delivers an explicit reply to the update's sender once.
+    - A-197 lists open updates and the forwarding command for the assistant.
+    - A-198 keeps the early answer through cancellation.
+    - A-199 reports the reason and start time of a wait.
+    - A-200 preserves the complete answer from a large turn.
+    - A-201 checks the page's reply address and recipient on desktop and phone.

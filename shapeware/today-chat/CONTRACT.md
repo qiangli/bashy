@@ -64,7 +64,14 @@ as safe markdown: no HTML, no remote image or other load, and a link opens only
 on a click and shows its address.
 
 The history belongs to the seat, so it survives a change of tool or model.
-Each message runs the assistant once; nothing keeps running after the answer.
+Reply uses the update ID as the destination, just like `bashy meet dm assistant steer UPDATE_ID --json -- MESSAGE`. Deliver once to its verified seat as ordinary
+owner mail and show the recipient. A phone still needs a live seat. For an
+unaddressed message tell the assistant which updates remain open and how
+to forward the words to one member. Never broadcast.
+
+Publish a complete final answer as soon as the tool signals it. Keep it
+through timeout, let background work continue and show when a later turn
+started waiting. Extract the answer before any output reduction.
 
 While the chat is open, a question that newly starts waiting on the person
 shows as one line above the chat input, drawn by the same Needs you part
@@ -345,7 +352,7 @@ PASS TestRecordCarriesNoChat
 exit: 0
 
 ### A-11
-Each message gets one answer from one run of the assistant. Two messages that arrive together are answered one after the other, and the second run knows the first. Follow transcript order even when the clock repeats or moves backward. Exclude later questions from each turn. After the last answer no process is left.
+Each message gets one answer from one run of the assistant. Two messages that arrive together are answered one after the other, and the second run knows the first. Follow transcript order even when the clock repeats or moves backward. Exclude later questions from each turn. The assistant exits when the turn and its background work finish.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatStartsAndStops
 PASS TestAssistantChatStartsAndStops
@@ -1911,5 +1918,54 @@ that session at phone and desktop widths. No answer is sent from chat.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitClaudePermission
 PASS TestTodayWaitClaudePermission
+```
+exit: 0
+
+### A-196
+Reply names the update and reaches only its sender. Reject unknown updates.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayUpdateReply
+PASS TestTodayUpdateReply
+```
+exit: 0
+
+### A-197
+Unaddressed turns list open member updates and the forwarding command.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayOpenUpdates
+PASS TestTodayOpenUpdates
+```
+exit: 0
+
+### A-198
+A final answer survives timeout while the agent continues in the background. A turn that ends in a failure is shown as failed, never as the answer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestDMFailedFinalIsNotAnswer
+$ session gotest github.com/qiangli/yoke/pkg/meet TestDMFinalBeforeExit
+PASS TestDMFinalBeforeExit
+```
+exit: 0
+
+### A-199
+A queued message reports the previous turn and the time waiting began.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestDMWaitingSince
+PASS TestDMWaitingSince
+```
+exit: 0
+
+### A-200
+A large structured turn preserves the complete answer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestDMCompleteAnswer
+PASS TestDMCompleteAnswer
+```
+exit: 0
+
+### A-201
+On desktop and paired phone, Reply sends the chosen update ID even if the same agent holds another seat. Display the recipient.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayReplyAction
+PASS TestTodayReplyAction
 ```
 exit: 0
