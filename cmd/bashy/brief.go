@@ -58,10 +58,7 @@ func personalBrief() bool {
 	}
 	agent := os.Getenv("BASHY_AGENT")
 	principal := strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL"))
-	if agent != "" && agent != "owner" {
-		return strings.HasPrefix(principal, "dhnt:agent/")
-	}
-	return principal == "" || principal == localViewUser()
+	return principal == "" || principal == localViewUser() || agent != "" && agent != "owner" && strings.HasPrefix(principal, "dhnt:agent/")
 }
 
 func localViewUser() string {

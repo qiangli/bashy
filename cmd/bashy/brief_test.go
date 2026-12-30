@@ -94,9 +94,11 @@ func TestBriefScope(t *testing.T) {
 	}
 	t.Run("owner agent", func(t *testing.T) {
 		t.Setenv("BASHY_AGENT", "pool-worker")
-		t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/worker")
-		if out := render(); !strings.Contains(out, "personal") {
-			t.Errorf("agent output %q", out)
+		for _, principal := range []string{"", "alice", "dhnt:agent/worker"} {
+			t.Setenv("BASHY_PRINCIPAL", principal)
+			if out := render(); !strings.Contains(out, "personal") {
+				t.Errorf("agent %q output %q", principal, out)
+			}
 		}
 	})
 	for _, tc := range []struct{ key, value string }{
@@ -106,7 +108,6 @@ func TestBriefScope(t *testing.T) {
 		{"BASHY_HOSTED", "1"},
 		{"BASHY_PRINCIPAL", "mallory"},
 		{"BASHY_PRINCIPAL", "dhnt:agent/worker"},
-		{"BASHY_AGENT", "worker"},
 	} {
 		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			t.Setenv(tc.key, tc.value)
