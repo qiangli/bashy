@@ -2688,3 +2688,17 @@ func TestRecoveryHelperWaitDelay(t *testing.T) {
 		t.Fatal("helper waited for descendant holding stdout")
 	}
 }
+
+func TestTodayBadFlagNamesToday(t *testing.T) {
+	if os.Getenv("TEST_TODAY_BAD_FLAG") == "1" {
+		os.Args = []string{"today", "--bogus"}
+		main()
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestTodayBadFlagNamesToday$")
+	cmd.Env = append(os.Environ(), "TEST_TODAY_BAD_FLAG=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "today: flag provided but not defined: -bogus") {
+		t.Fatalf("bad flag: %v %q", err, out)
+	}
+}
