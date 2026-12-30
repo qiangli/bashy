@@ -1436,7 +1436,7 @@ PASS TestTurnBriefFallsBackToPoolHolder
 exit: 0
 
 ### A-152
-Browser. On `/team/`, a member whose plan limit is used up shows plain words with the local reset time (or without a time when unknown), and one button still ends the work. Its question says that the member can start something new when the limit is reset.
+Browser. On `/team/`, a member whose plan limit is used up shows plain words with the local reset time (or without a time when unknown), and one button still ends work that the team started. Its question says that the member can start something new when the limit is reset.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageShowsLimitStop
 PASS TestTeamPageShowsLimitStop
