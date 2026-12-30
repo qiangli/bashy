@@ -700,7 +700,24 @@ func appendAdapterEnv(base []string, invokedAs string, markAdapterExec bool) []s
 		out = append(stripEnvKey(out, adapterCacheEnvKey), export)
 	}
 	out = append(out, invokedAsEnv+"="+invokedAs)
-	return out
+	return withTodayStewardDir(out, invokedAs)
+}
+
+// The standard-library Today runner cannot resolve the machine/account
+// scope itself. Give it the same directory as the board, without opening
+// a store or running a steward command.
+func withTodayStewardDir(env []string, name string) []string {
+	if name == "today" {
+		for _, kv := range env {
+			if strings.HasPrefix(kv, "BASHY_STEWARD_DIR=") {
+				return env
+			}
+		}
+		if dir, err := stewardStateDir(); err == nil {
+			return append(env, "BASHY_STEWARD_DIR="+dir)
+		}
+	}
+	return env
 }
 
 func stripEnvKey(env []string, key string) []string {

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -1342,9 +1343,54 @@ func workCounts(call func(...string) ([]byte, error)) []string {
 	return parts
 }
 
+// Read only the last board snapshot. The board already selected the quota
+// window and counted decisions. Only a recent page reading opts in.
+// Allow two one-minute refresh cycles for jitter.
+func gaugeStats(now time.Time) []string {
+	dir := os.Getenv("BASHY_STEWARD_DIR")
+	if dir == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "gauges.json"))
+	var snap struct {
+		Schema      string
+		GeneratedAt time.Time `json:"generated_at"`
+		PageAt      time.Time `json:"page_at"`
+		Gauges      []struct {
+			ID    string
+			Value *float64
+		}
+	}
+	if err != nil || json.Unmarshal(data, &snap) != nil || snap.Schema != "bashy-gauges-v1" {
+		return nil
+	}
+	fresh := func(at time.Time) bool { return !at.After(now) && now.Sub(at) <= 2*time.Minute }
+	if !fresh(snap.GeneratedAt) || !fresh(snap.PageAt) {
+		return nil
+	}
+	var parts []string
+	for _, g := range snap.Gauges {
+		if g.Value == nil {
+			continue
+		}
+		v := *g.Value
+		switch g.ID {
+		case "fuel":
+			if v >= 0 && v <= 100 {
+				parts = append(parts, fmt.Sprintf("quota left %g%%", math.Round(v*10)/10))
+			}
+		case "decisions":
+			if v >= 0 && v == float64(int(v)) {
+				parts = append(parts, plural(int(v), "decision"))
+			}
+		}
+	}
+	return parts
+}
+
 // Only personal views include machine information. Each optional read can
 // contribute independently, including when its sibling has no cached answer.
-func machineStats(reads *fastReads) string {
+func machineStats(reads *fastReads, now time.Time) string {
 	parts := workCounts(reads.call)
 	// Reuse the section decoder for both the peer graph stream and older
 	// arrays. An unavailable optional source must not mark sections limited.
@@ -1406,6 +1452,7 @@ func machineStats(reads *fastReads) string {
 			add("disk", disk.Used)
 		}
 	}
+	parts = append(parts, gaugeStats(now)...)
 	return strings.Join(parts, " · ")
 }
 
@@ -2572,6 +2619,7 @@ func stageApp(dir, home, userHome, group, host string) (staged string, err error
 }
 
 func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now time.Time) error {
+	started := time.Now()
 	mode := "show"
 	var id, decision string
 	if len(args) > 0 && (args[0] == "install" || args[0] == "seen" || args[0] == "refresh" || args[0] == "push") {
@@ -2779,7 +2827,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		doc.Sections = append([]section{{ID: "today-recovery", Title: "Needs you", Items: items}}, doc.Sections...)
 	}
 	if *group == "" {
-		doc.Stats = machineStats(reads)
+		doc.Stats = machineStats(reads, now.Add(time.Since(started)))
 	}
 	if c.self != "" {
 		doc.Owner = c.self

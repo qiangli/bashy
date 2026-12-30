@@ -2702,3 +2702,33 @@ func TestTodayBadFlagNamesToday(t *testing.T) {
 		t.Fatalf("bad flag: %v %q", err, out)
 	}
 }
+
+func TestTodayGaugeSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("BASHY_HOME", "")
+	t.Setenv("BASHY_STEWARD_DIR", dir)
+	now := time.Date(2026, 12, 8, 16, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ stamp, page, fuel, decisions, want string }{
+		{"2026-12-08T15:59:40Z", "2026-12-08T15:59:40Z", "37.25", "2", " · quota left 37.3% · 2 decisions"},
+		{"2026-12-08T15:59:40Z", "2026-12-08T15:59:40Z", "null", "0", " · 0 decisions"},
+		{"2026-12-08T15:59:40Z", "2026-12-08T15:59:40Z", "0", "null", " · quota left 0%"},
+		{"2026-12-08T14:59:40Z", "2026-12-08T15:59:40Z", "94", "8", ""},
+		{"2026-12-08T15:59:40Z", "2026-12-08T14:59:40Z", "94", "8", ""},
+		{"2026-12-08T15:59:40Z", "0001-01-01T00:00:00Z", "94", "8", ""},
+	} {
+		raw := fmt.Sprintf(`{"schema":"bashy-gauges-v1","generated_at":%q,"page_at":%q,"gauges":[{"id":"fuel","value":%s},{"id":"decisions","value":%s}]}`, tc.stamp, tc.page, tc.fuel, tc.decisions)
+		if err := os.WriteFile(filepath.Join(dir, "gauges.json"), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := run(nil, &out, fake, now); err != nil {
+			t.Fatal(err)
+		}
+		line, _, _ := strings.Cut(out.String(), "\n")
+		if !strings.HasSuffix(line, "disk 70%"+tc.want) {
+			t.Errorf("stats %q, want suffix %q", line, tc.want)
+		}
+	}
+}

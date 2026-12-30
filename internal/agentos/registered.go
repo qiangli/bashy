@@ -278,7 +278,7 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	// A host without go still runs a Go-backed shipped tool (shipped.go).
-	cmd.Env = delegate.env(withManagedGo(append(os.Environ(), rec.Env...)))
+	cmd.Env = delegate.env(withManagedGo(withTodayStewardDir(append(os.Environ(), rec.Env...), rec.Name)))
 	carrier := propagation.MapCarrier{}
 	otel.GetTextMapPropagator().Inject(ctx, carrier)
 	if parent := carrier.Get("traceparent"); parent != "" {
