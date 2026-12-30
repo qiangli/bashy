@@ -187,3 +187,32 @@ func TestMCPRunToolPolicyAppliesToRegisteredCommand(t *testing.T) {
 		t.Fatalf("priv command ran without --allow: %+v", res)
 	}
 }
+
+func TestGitReadCatalog(t *testing.T) {
+	srv := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "catalog", Version: "test"}, nil)
+	registerMCPCatalog(srv, yokemcp.Options{}, func() []yokemcp.RegisteredCommand {
+		return []yokemcp.RegisteredCommand{{Name: "git", Effects: []string{"read", "cred"}, Run: func(context.Context, []string, string, string) (string, string, int) { return "ran", "", 0 }}}
+	})
+	st, ct := mcpsdk.NewInMemoryTransports()
+	ctx := t.Context()
+	ss, err := srv.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	res := mcpSessionCall(t, ctx, cs, "run_tool", map[string]any{"name": "git", "args": []string{"diff"}})
+	if out := mcpVerbDecode(t, res); !res.IsError || out.ExitCode != 126 || out.Stderr != "gated\n" || out.Stdout != "" {
+		t.Fatalf("registered git: %+v", res)
+	}
+}
+
+func TestGitReadChildEffects(t *testing.T) {
+	if got := GatewayCommandEffects([]string{"git", "show"}); !slices.Contains(got, "cred") {
+		t.Fatalf("child effects %v", got)
+	}
+}

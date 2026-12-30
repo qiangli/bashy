@@ -43,6 +43,10 @@ var mcpVerbExec = func(ctx context.Context, argv []string, stdin, dir string) (s
 	// A lowered git read carries the vetted workspace root; the engine
 	// confines every repository pointer to it (yoke/git read_confine.go).
 	if root := gatewayGitConfineRoot(ctx); root != "" {
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(kv string) bool {
+			key, _, _ := strings.Cut(kv, "=")
+			return len(key) >= 4 && strings.EqualFold(key[:4], "GIT_")
+		})
 		cmd.Env = append(cmd.Env, "BASHY_GIT_CONFINED="+root)
 	}
 	var out, errout bytes.Buffer

@@ -2,6 +2,11 @@ package agentos
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,76 +30,115 @@ func TestGatewayGitEnvRefusal(t *testing.T) {
 }
 
 func TestGatewayGitReadRefusal(t *testing.T) {
-	if got := gatewayGitReadRefusal([]string{"git", "status", "--porcelain"}); got != "" {
-		t.Errorf("plain status refused: %q", got)
-	}
-	cases := map[string][]string{
-		"ext-diff":    {"git", "diff", "--ext-diff"},
-		"output":      {"git", "diff", "--output=/tmp/x"},
-		"no-index":    {"git", "diff", "--no-index", "/etc/passwd"},
-		"config-flag": {"git", "diff", "--config-env=K"},
-		"at-file":     {"git", "show", "@file"},
-	}
-	for name, argv := range cases {
-		got := gatewayGitReadRefusal(argv)
+	p := &gatewayPlan{}
+	for _, flag := range []string{"--ext-diff", "--output=file", "--no-index", "--config-env=K", "@file", "-z", "-bz", "-zb"} {
+		argv := []string{"git", "diff", "HEAD", flag}
+		_, got := p.gitReadContext(t.Context(), argv, "")
 		if got == "" || !strings.Contains(got, "at the machine") {
-			t.Errorf("%s %v: want refusal with next step, got %q", name, argv, got)
+			t.Errorf("%s %v: want refusal with next step, got %q", flag, argv, got)
 		}
 	}
-	// A global flag before the subcommand, or a non-reading subcommand,
-	// is never lowered; the gate's generic never-group message names the
-	// next step (gatewayGitReadRefusal stays silent by design).
-	for _, argv := range [][]string{
-		{"git", "-c", "core.fsmonitor=touch /tmp/x", "status"},
-		{"git", "push"},
-	} {
-		if got := gatewayGitReadRefusal(argv); got != "" {
-			t.Errorf("%v: unexpected gate message %q", argv, got)
+	for _, arg := range []string{"-C", "push"} {
+		_, got := p.gitReadContext(t.Context(), []string{"git", arg}, "")
+		for _, want := range []string{arg, "status", "diff", "log", "show", "at the machine"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s missing %s: %q", arg, want, got)
+			}
 		}
 	}
 }
 
+const gitTestToken = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+
 func TestGatewayGitReadOutputBounds(t *testing.T) {
-	in := strings.Repeat("a", gitReadOutputLimit+100) + "\n\x1b[31mred\n"
-	out, _ := gatewayGitReadOutput(in, "")
-	if len(out) > gitReadOutputLimit+140 {
-		t.Errorf("output not bounded: %d bytes", len(out))
-	}
-	if !strings.Contains(out, "[cut:") || !strings.Contains(out, "Run git at the machine") {
-		t.Errorf("cut not said aloud: %q", out[len(out)-140:])
-	}
-	if strings.Contains(out, "\x1b") {
-		t.Error("control character kept")
+	in := "one\x1b\r\n\ttwo\x07\n" + gitTestToken + "\n" + strings.Repeat("a", gitReadOutputLimit+100)
+	stdout, stderr := gatewayGitReadOutput(in, in)
+	for _, out := range []string{stdout, stderr} {
+		if !strings.HasPrefix(out, "one\n\ttwo\n") || strings.Contains(out, gitTestToken) {
+			t.Errorf("unexpected prefix %.70q", out)
+		}
+		if len(out) < gitReadOutputLimit || len(out) > gitReadOutputLimit+140 || !strings.Contains(out, "remaining output omitted") || !strings.Contains(out, "Run git at the machine") {
+			t.Errorf("cut at %d: %.140q", len(out), out[max(0, len(out)-140):])
+		}
 	}
 }
 
 func TestServeGitReadTimeout(t *testing.T) {
 	root := t.TempDir()
-	ctx := context.WithValue(context.Background(), gatewayGitConfineKey{}, root)
-	runCtx, cancel := gatewayGitReadContext(ctx, gatewayGitConfineRoot(ctx))
+	ctx := context.WithValue(context.Background(), gatewayGitConfineKey{}, gatewayGitRead{root: root})
+	var child context.Context
+	serveGitRead(ctx, func(c context.Context) (string, string, int) {
+		child = c
+		deadline, ok := c.Deadline()
+		if !ok || time.Until(deadline) <= 0 || time.Until(deadline) > gitReadTimeLimit || gatewayGitConfineRoot(c) != root {
+			t.Fatalf("read context %v", c)
+		}
+		return "", "", 0
+	})
+	if child.Err() != context.Canceled {
+		t.Fatal("child still live after return")
+	}
+	short, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
 	defer cancel()
-	if got := gatewayGitConfineRoot(runCtx); got != root {
-		t.Errorf("confine root lost: %q", got)
-	}
-	deadline, ok := runCtx.Deadline()
-	if !ok {
-		t.Fatal("no deadline on git read context")
-	}
-	if until := time.Until(deadline); until <= 0 || until > gitReadTimeLimit+time.Second {
-		t.Errorf("deadline in %v, want within %v", until, gitReadTimeLimit)
+	_, _, code := serveGitRead(short, func(c context.Context) (string, string, int) {
+		select {
+		case <-c.Done():
+			if c.Err() != context.DeadlineExceeded {
+				t.Error(c.Err())
+			}
+		case <-time.After(time.Second):
+			t.Error("deadline ignored")
+		}
+		return "", "", 124
+	})
+	if code != 124 {
+		t.Errorf("exit %d", code)
 	}
 }
 
-// A GIT_* variable ambient in the service's own environment must not reach
-// the git child; gatewayChildEnv drops every GIT_* from os.Environ().
-func TestGatewayGitChildHostEnvStripped(t *testing.T) {
-	t.Setenv("GIT_DIR", "/tmp/outside")
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_EXTERNAL_DIFF", "/tmp/marker")
-	for _, kv := range gatewayChildEnv(nil) {
-		k, _, _ := strings.Cut(kv, "=")
-		if len(k) > 4 && strings.EqualFold(k[:4], "GIT_") {
-			t.Errorf("host GIT_* leaked to child: %q", kv)
+func TestGatewayGitChild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaults := filepath.Join(os.Getenv("BASHY_HOME"), "defaults")
+	if err := os.MkdirAll(defaults, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(defaults, "gateway-groups.yaml"), []byte(fmt.Sprintf("workspaces: [%q]\n", root)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	self := filepath.Join(t.TempDir(), "child")
+	script := `#!/bin/sh
+[ "$BASHY_GIT_CONFINED" = "$PWD" ] && [ -z "$GIT_DIR" ] || exit 42
+printf '%s\033\nsecond\n' "$*"
+printf '%s\007\n' '` + gitTestToken + `' >&2
+`
+	if err := os.WriteFile(self, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_SELF", self)
+	t.Setenv("GIT_DIR", "ambient")
+	if !slices.Contains(gatewayChildEnv(nil), "GIT_DIR=ambient") {
+		t.Error("other children lost host Git environment")
+	}
+	for i, tc := range []struct{ args, dir, refusal string }{
+		{"status", root, ""}, {"diff", root, ""}, {"log", root, ""}, {"show", root, ""},
+		{"status -z", root, "Omit -z"}, {"diff HEAD --ext-diff", root, "--ext-diff"}, {"-C . log", root, "-C"}, {"push", root, "push"}, {"status", t.TempDir(), "outside an allowed workspace"},
+	} {
+		key := fmt.Sprintf("git-%d", i)
+		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{key, key}), "run_tool", map[string]any{"name": "git", "args": strings.Fields(tc.args), "dir": tc.dir})
+		out := mcpVerbDecode(t, res)
+		if tc.refusal != "" {
+			if out.ExitCode != 126 || out.Stdout != "" || !strings.Contains(out.Stderr, tc.refusal) {
+				t.Errorf("%s: %+v", tc.args, out)
+			}
+		} else if out.ExitCode != 0 || out.Stdout != "git "+tc.args+"\nsecond\n" || out.Stderr == "" || strings.ContainsAny(out.Stderr, "\a") || strings.Contains(out.Stderr, gitTestToken) {
+			t.Errorf("%s: %+v", tc.args, out)
 		}
 	}
 }

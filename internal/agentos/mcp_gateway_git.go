@@ -32,15 +32,18 @@ const gitReadOutputLimit = 256 * 1024
 // the git child reads the repository with every pointer confined to it.
 type gatewayGitConfineKey struct{}
 
-// gitReadSubcommand is the four reading subcommands, spelled locally so a
-// change to the atlas list cannot silently change gateway handling. The
-// atlas decides the effects; the gateway decides the handling around them.
-func gitReadSubcommand(name string) bool {
-	switch name {
-	case "status", "diff", "log", "show":
-		return true
+// Only the sync gate creates this request-local decision. Pull plans and
+// other commands in the same runner keep their ordinary classification.
+type gatewayGitRead struct {
+	root          string
+	argv, effects []string
+}
+
+func (p *gatewayPlan) classifyCall(ctx context.Context, argv []string) (string, []string) {
+	if read, ok := ctx.Value(gatewayGitConfineKey{}).(gatewayGitRead); ok && read.root != "" && slices.Equal(read.argv, argv) {
+		return p.table.Group("git", read.effects), read.effects
 	}
-	return false
+	return p.classify(argv)
 }
 
 // gatewayGitEnvRefusal refuses every GIT_* variable a caller sends. One of
@@ -54,35 +57,31 @@ func gatewayGitEnvRefusal(env map[string]string) string {
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
-		if len(key) > 4 && strings.EqualFold(key[:4], "GIT_") {
+		if len(key) >= 4 && strings.EqualFold(key[:4], "GIT_") {
 			return fmt.Sprintf("run_tool: the environment variable %s is not allowed with a git call. Set what you need at the machine.\n", key)
 		}
 	}
 	return ""
 }
 
-// gatewayGitReadRefusal names the form that keeps git's worst case, with
-// the next step. The atlas decided the same thing; this only says it.
-func gatewayGitReadRefusal(argv []string) string {
-	if len(argv) < 2 || argv[0] != "git" || !gitReadSubcommand(argv[1]) {
-		return ""
+func (p *gatewayPlan) gitReadContext(ctx context.Context, argv []string, dir string) (context.Context, string) {
+	entry, _ := atlas.Lookup("git")
+	effects, reason := atlas.GatewayGitReadEffects(argv, entry.Effects)
+	if reason != "" {
+		return ctx, fmt.Sprintf("run_tool: git: %s. Remote reads support git status, diff, log and show. Run this command at the machine.\n", reason)
 	}
-	if reason := atlas.GitReadRefusal(argv); reason != "" {
-		return fmt.Sprintf("run_tool: git %s: %s. Run it at the machine.\n", argv[1], reason)
+	root, _, err := p.table.WorkspaceRoot(dir)
+	if err != nil {
+		return ctx, "run_tool: " + err.Error() + "\n"
 	}
-	return ""
-}
-
-// gatewayGitReadContext bounds the time of a lowered read and carries the
-// workspace root the child confines its repository to.
-func gatewayGitReadContext(ctx context.Context, root string) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithValue(ctx, gatewayGitConfineKey{}, root), gitReadTimeLimit)
+	read := gatewayGitRead{root: root, argv: slices.Clone(argv), effects: effects}
+	return context.WithValue(ctx, gatewayGitConfineKey{}, read), ""
 }
 
 // serveGitRead wraps one lowered git read: bounded time, confined
 // repository (through the root in the context), shaped output.
 func serveGitRead(ctx context.Context, run func(context.Context) (string, string, int)) (string, string, int) {
-	runCtx, cancel := gatewayGitReadContext(ctx, gatewayGitConfineRoot(ctx))
+	runCtx, cancel := context.WithTimeout(ctx, gitReadTimeLimit)
 	defer cancel()
 	stdout, stderr, exit := run(runCtx)
 	stdout, stderr = gatewayGitReadOutput(stdout, stderr)
@@ -92,8 +91,8 @@ func serveGitRead(ctx context.Context, run func(context.Context) (string, string
 // gatewayGitConfineRoot returns the workspace root a gate vetted for this
 // call, or "" when none did.
 func gatewayGitConfineRoot(ctx context.Context) string {
-	root, _ := ctx.Value(gatewayGitConfineKey{}).(string)
-	return root
+	read, _ := ctx.Value(gatewayGitConfineKey{}).(gatewayGitRead)
+	return read.root
 }
 
 // gatewayGitReadOutput makes a lowered read safe to hand to a vendor
@@ -116,7 +115,7 @@ func gatewayGitReadOutput(stdout, stderr string) (string, string) {
 		body = dropControl(body)
 		if len(body) > gitReadOutputLimit {
 			cut := trimPartialRune(body[:gitReadOutputLimit])
-			body = fmt.Sprintf("%s\n[cut: git read output is bounded at %d bytes; the rest stayed unread. Run git at the machine.]\n", strings.TrimRight(cut, "\r\n"), gitReadOutputLimit)
+			body = fmt.Sprintf("%s\n[cut: git output limited to %d bytes, remaining output omitted. Run git at the machine.]\n", strings.TrimRight(cut, "\r\n"), gitReadOutputLimit)
 		}
 		return body
 	}
