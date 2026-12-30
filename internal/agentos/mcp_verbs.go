@@ -24,7 +24,7 @@ import (
 // Tests replace this seam so front-door dispatch never re-runs the test binary.
 var mcpVerbExec = func(ctx context.Context, argv []string, stdin, dir string) (stdout, stderr string, exit int) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir, cmd.Env, cmd.Stdin = dir, os.Environ(), strings.NewReader(stdin)
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, stripEnvKey(os.Environ(), gatewayRecordMarker), strings.NewReader(stdin)
 	if _, gateway := ctx.Value(gatewayPlanKey{}).(*gatewayPlan); gateway {
 		cmd.Env = append(append(gatewayChildEnv(nil), gatewayCapEnv(ctx)...), "PATH=", adapterInprocEnv+"=1")
 	}

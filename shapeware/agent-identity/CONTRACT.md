@@ -498,3 +498,11 @@ $ session gotest ./internal/agentos TestGatewayRecordOnlyOnSignedRunTool
 PASS TestGatewayRecordOnlyOnSignedRunTool
 ```
 exit: 0
+
+### A-63
+A local MCP server discards inherited attribution and runs local verbs without an owner record.
+```console
+$ session gotest ./internal/agentos TestLocalMCPRecordIsolation
+PASS TestLocalMCPRecordIsolation
+```
+exit: 0

@@ -110,6 +110,11 @@ type mcpToolsEnvelope struct {
 // over stdio or loopback HTTP, lists profile tools, or bridges a local MCP
 // client to a remote site MCP. A clean shutdown returns 0.
 func dispatchMCP(args []string) int {
+	if len(args) > 0 && args[0] == "serve" {
+		if f := takeGatewayRecordPipe(); f != nil {
+			f.Close()
+		}
+	}
 	if len(args) > 0 && args[0] == "profile" {
 		if err := manageProfile(args[1:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "bashy mcp profile:", err)

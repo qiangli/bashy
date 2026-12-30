@@ -102,3 +102,46 @@ func TestGatewayRecordOnlyOnSignedRunTool(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalMCPRecordIsolation(t *testing.T) {
+	const role = "TEST_LOCAL_MCP_RECORD_ROLE"
+	switch os.Getenv(role) {
+	case "server":
+		os.Unsetenv(EnvGatewayCap)
+		if code := dispatchMCP([]string{"serve"}); code != 0 {
+			t.Fatalf("local stdio server exited %d", code)
+		}
+		if bus.CurrentGatewayRecord().Owner != "" {
+			t.Fatal("server recorded an owner")
+		}
+		if _, ok := os.LookupEnv(gatewayRecordMarker); ok {
+			t.Error("server retained the marker")
+		}
+		// Exercise local dispatch independently of startup cleanup.
+		t.Setenv(gatewayRecordMarker, "3")
+		t.Setenv(role, "verb")
+		out, stderr, code := mcpVerbExec(context.Background(), []string{os.Args[0], "-test.run=^TestLocalMCPRecordIsolation$"}, "", "")
+		if code != 0 {
+			t.Fatalf("local verb: %s%s", out, stderr)
+		}
+	case "verb":
+		if _, denied := CheckGatewayProcessStart("bashy", []string{"todo", "list"}, os.Stderr); denied || bus.CurrentGatewayRecord().Owner != "" {
+			t.Fatal("local verb did not run as a local caller")
+		}
+		if _, ok := os.LookupEnv(gatewayRecordMarker); ok {
+			t.Fatal("local verb inherited the marker")
+		}
+	default:
+		r, err := gatewayRecordPipe(bus.GatewayRecord{Owner: "fixture@example.test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestLocalMCPRecordIsolation$")
+		cmd.Env = append(os.Environ(), role+"=server", gatewayRecordMarker+"=3", "BASHY_HOME="+t.TempDir())
+		cmd.ExtraFiles = []*os.File{r}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+}
