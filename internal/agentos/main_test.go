@@ -278,12 +278,8 @@ func runAgentOSTests(m *testing.M) int {
 	// The self path is this test binary: a real ensure would re-run the whole
 	// suite as `<test> podman info`, and an unstubbed sprint-owner launch would
 	// register a detached `<test> foreman start --detach` session.
-	// Also pin BASHY_SELF to this test binary so any bashySelfPath caller
-	// (even a `go test -c` build renamed without `.test`) re-enters this
-	// binary and hits the foreignReExec guard instead of the installed bashy.
-	if exe, err := os.Executable(); err == nil && exe != "" {
-		_ = os.Setenv("BASHY_SELF", exe)
-	}
+	// bashySelfPath itself never returns the installed bashy in a test, so
+	// BASHY_SELF stays unset: programs a test starts would follow it too.
 	ensurePodmanMachineHook = func(string) error { return nil }
 	runSprintOwnerCommand = func(_ context.Context, path string, args []string, _ string, _ []string) ([]byte, error) {
 		return nil, fmt.Errorf("refusing unstubbed sprint-owner launch in test: %s %s", path, strings.Join(args, " "))
