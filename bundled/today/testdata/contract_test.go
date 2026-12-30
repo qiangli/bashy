@@ -90,6 +90,7 @@ func fake(args ...string) ([]byte, error) {
 func TestPushUsesPairedHubDigestAndRetryAfter(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 	var requests int
 	var sleeps []time.Duration
@@ -174,6 +175,7 @@ func TestPushUsesPairedHubDigestAndRetryAfter(t *testing.T) {
 func TestPushSkipsTimestampOnlyChange(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 	var requests int
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -237,6 +239,7 @@ func TestPushSkipsTimestampOnlyChange(t *testing.T) {
 func TestSprintStatusRowHasNoCheckTime(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 	var out bytes.Buffer
 	if err := run([]string{"--json"}, &out, fake, time.Now()); err != nil {
@@ -268,6 +271,7 @@ func TestSprintStatusRowHasNoCheckTime(t *testing.T) {
 func TestPushInsufficientScopeNamesRefresh(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -296,6 +300,7 @@ func TestPushInsufficientScopeNamesRefresh(t *testing.T) {
 func TestPushHTMLAndMissingPairingNameFix(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 	render := func(args ...string) ([]byte, error) { return []byte("<main>Today</main>"), nil }
 	var out bytes.Buffer
@@ -333,6 +338,7 @@ func sameShape(t *testing.T, actual, fixture any) {
 func TestContract(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", "")
 	t.Setenv("BASHY_AGENT", "owner")
 	now, _ := time.Parse(time.RFC3339, "2026-12-08T16:00:00Z")
@@ -426,7 +432,9 @@ func TestMissingFeedJSON(t *testing.T) {
 }
 
 func TestGroupUsesOnlyGroupSources(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", "")
 	t.Setenv("BASHY_AGENT", "owner")
 	t.Setenv("BASHY_TODAY_HOST", "host")
@@ -500,7 +508,9 @@ func TestGroupUsesOnlyGroupSources(t *testing.T) {
 }
 
 func TestTodayAnswer(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_AGENT", "owner")
 	now, _ := time.Parse(time.RFC3339, at)
@@ -539,7 +549,9 @@ func TestTodayAnswer(t *testing.T) {
 // starts one background refresh, and shows the cached answer once there is one.
 func TestSlowReadAnswersWithinBudget(t *testing.T) {
 	t.Setenv("BASHY_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_TODAY_READ_BUDGET", "")
 	refreshes := 0
 	spawn := spawnRefresh
@@ -932,6 +944,7 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 			look := func(home, profile string) document {
 				t.Helper()
 				t.Setenv("HOME", home)
+				t.Setenv("USERPROFILE", home)
 				t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 				t.Setenv("BASHY_AGENT", "owner")
 				var out bytes.Buffer
@@ -957,6 +970,7 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 			answer := func(home, profile, id, dec string) error {
 				t.Helper()
 				t.Setenv("HOME", home)
+				t.Setenv("USERPROFILE", home)
 				t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 				t.Setenv("BASHY_AGENT", "owner")
 				var out bytes.Buffer
@@ -1206,6 +1220,7 @@ func setupScheduledPush(t *testing.T, aliveAge, lastAge *time.Duration) (home st
 	t.Helper()
 	home = t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 	t.Setenv("XDG_CONFIG_HOME", "")
 	var reqs int

@@ -16,6 +16,7 @@ import (
 func TestRecordCarriesNoChat(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("BASHY_HOME", filepath.Join(home, ".bashy"))
 	t.Setenv("BASHY_AGENT", "owner")
 
