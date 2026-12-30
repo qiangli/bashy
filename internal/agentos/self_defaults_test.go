@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -613,12 +614,14 @@ func TestSelfDefaultsStepWithoutProcessTree(t *testing.T) {
 	seedSrcRepo(t, home, "github.com/qiangli/bashy", map[string]string{selfDefaultsScript: ""})
 	setDefaultsRegistered(t, func() bool { return false })
 	old := selfProcessTree
-	selfProcessTree = func(context.Context, int) (resources.TreeUsage, error) {
+	var childPIDs []int
+	selfProcessTree = func(_ context.Context, pid int) (resources.TreeUsage, error) {
+		childPIDs = append(childPIDs, pid)
 		return resources.TreeUsage{}, errors.New("no process list")
 	}
 	t.Cleanup(func() { selfProcessTree = old })
-	bin, pid := filepath.Join(t.TempDir(), "bashy"), filepath.Join(t.TempDir(), "pid")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = --bashsharp ] || exit 0\necho $$ >'"+pid+"'\nexec sleep 60\n"), 0o755); err != nil {
+	bin := filepath.Join(t.TempDir(), "bashy")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = --bashsharp ] || exit 0\nexec sleep 60\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
@@ -626,12 +629,16 @@ func TestSelfDefaultsStepWithoutProcessTree(t *testing.T) {
 	if !strings.Contains(out.String(), "stopped after the time limit of 1s; parts of the setup may still run") {
 		t.Errorf("out = %q", out.String())
 	}
-	b, err := os.ReadFile(pid)
-	if err != nil {
-		t.Fatal(err)
+	if len(childPIDs) == 0 {
+		t.Fatal("process-tree stub was not called")
 	}
-	if exec.Command("kill", "-0", strings.TrimSpace(string(b))).Run() == nil {
-		t.Error("the direct child still runs")
+	for _, pid := range childPIDs {
+		if pid <= 0 {
+			t.Fatalf("process-tree stub received invalid PID %d", pid)
+		}
+		if exec.Command("kill", "-0", strconv.Itoa(pid)).Run() == nil {
+			t.Errorf("direct child %d still runs", pid)
+		}
 	}
 }
 
