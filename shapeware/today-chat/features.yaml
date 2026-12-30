@@ -59,3 +59,10 @@
     - A-12 preserves seat history across a tool or model change and routes the next message to the new session.
     - A-13 provides send, read, follow, start and stop on the command line with --json and names the next command on error.
     - A-14 keeps the Steward window sending, following and showing history as before.
+- id: chat-alert
+  effort: 2
+  status: draft
+  intent: While the chat is open, show a newly waiting question as one line above the chat input with the Needs you buttons, with an in-page sound and vibration, without widening who may answer or notifying while closed.
+  acceptance:
+    - A-183 shows the new question above the chat input at phone width, once per question, and removes it when answered over the existing endpoint.
+    - A-184 makes the sound in the page only after a first touch, only for newly waiting questions, with vibration where available and a remembered on/off choice.

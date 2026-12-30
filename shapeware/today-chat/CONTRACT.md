@@ -66,6 +66,17 @@ on a click and shows its address.
 The history belongs to the seat, so it survives a change of tool or model.
 Each message runs the assistant once; nothing keeps running after the answer.
 
+While the chat is open, a question that newly starts waiting on the person
+shows as one line above the chat input, drawn by the same Needs you part
+with the same answer buttons and the same answering rules; without that
+part it is one button that opens the question. It shows once per question
+and leaves when the question is answered. A short sound made in the page
+and, where the browser has it, a vibration mark its arrival, only after
+the person has touched the page once, with an on/off choice that is
+remembered. Questions already waiting when the page loads and questions
+still waiting at an agent make no sound. Nothing here answers, widens who
+may answer, or notifies while the page is closed.
+
 ## The agent's terminal
 
 The signed-in owner and an authorized LAN phone may open Terminal beside a running
@@ -1743,6 +1754,22 @@ On a first start, Today shows preparation on phone and computer. Building the ch
 $ session gotest ./tests/todayfront TestTodayFirstChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatPreparation
 PASS TestTodayFirstChat
 PASS TestTodayChatPreparation
+```
+exit: 0
+
+### A-183
+Browser. At phone width with only the chat open, a question that newly starts waiting on the person appears as one line above the chat input with the Needs you answer buttons, once for that question, and leaves when it is answered there. Answering keeps the existing owner-checked endpoint and rules.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatAlertShowsAndAnswers
+PASS TestTodayChatAlertShowsAndAnswers
+```
+exit: 0
+
+### A-184
+Browser. The arrival sound is made in the page with no outside file, plays only after the person has touched the page once and only for a newly waiting question — never for one already waiting at load or still waiting at an agent — vibrates where the browser has it, and the remembered on/off choice silences later arrivals.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatAlertSound
+PASS TestTodayChatAlertSound
 ```
 exit: 0
 
