@@ -18,19 +18,65 @@ The first floor is v0.1.0. Under the bashy home, put files in
 
     {"version":"v0.1.0","interface":1,"commands":[]}
 
-The version is canonical Go semver. Interface is the minimum supported integer.
-The commands array holds objects such as `{"name":"mb"}`. Ignore unknown fields in both the manifest and command objects. Each name is unique and matches `[a-z][a-z0-9-]*`.
-A nonempty pack includes one executable named yoke (yoke.exe on Windows).
+All three fields are required. Reject missing, null or wrongly typed values.
+
+- `version` must be canonical Go semver, at least the shipped floor and exactly
+  the version requested by `bashy yoke update VERSION`.
+- `interface` is the lowest bashy interface the pack needs. It must be an
+  integer from 1 through the host's interface. Reject zero, negative values
+  and higher requirements before switching.
+- `commands` is an array of objects such as `{"name":"mb"}`. Only an empty
+  array means no commands. Each name must be unique, match
+  `^[a-z][a-z0-9-]*$` and pass the foundation and reserved-name checks.
+  Ignore unknown fields in both the manifest and each command object.
+
+A nonempty pack includes one executable named `yoke` (`yoke.exe` on Windows).
 The host starts it with the command as its first argument followed by the
 original arguments, inheriting streams and returning the child's status.
-Use BASHY_EXE for shell requests. Native programs are trusted code. A new name has unknown effects even
-when the manifest claims a read. Apply the strict unknown-command policy.
-Verify both hashes before activation and on undo. At launch check the
-manifest digest and the program type, size, time and execute permission.
-Status rechecks both digests.
+Use `BASHY_EXE` for shell requests. Native programs are trusted code.
 
-The separate checked module `github.com/dhnt/yoke-hashes@VERSION` contains
-`GOOS-GOARCH/NAME.sha256` for each file, lowercase hex only. This local
-implementation requires the module in the Go cache. It never consults hashes
-in the incoming folder. Use `bashy yoke update VERSION`, `bashy yoke status`
-and `bashy yoke update --undo`.
+### Hashes and start checks (TestYokePackStart)
+
+The single constant `PackHashes` names the checked module
+`github.com/dhnt/yoke-hashes`. At the exact requested version it supplies
+`GOOS-GOARCH/manifest.json.sha256` and, for a nonempty pack,
+`GOOS-GOARCH/yoke.sha256` (on Windows, `GOOS-GOARCH/yoke.exe.sha256`).
+Each contains the file's SHA-256 as 64 lowercase hex digits. Surrounding
+whitespace is ignored. This local implementation requires the module in the
+Go cache. Hash files beside the incoming files have no authority.
+
+Installation hashes the manifest itself and any required program while
+staging them. Both must match the module before the switch or first execution.
+After installation the reference is the local receipt in `yoke/active.json`.
+`bashy yoke status` checks both digests for active and previous packs.
+`bashy yoke update --undo` checks both for the pack it would restore before
+switching. Empty packs have only the manifest to check.
+
+At command launch bashy verifies the full manifest digest and command list.
+It does **not** hash the program on each start, to avoid reading up to 128 MB
+each time. It checks for a regular file of the recorded size and modification
+time, with owner execute permission except on Windows. A same-size change
+with the old time restored escapes this check until the next status or undo
+that checks that version. Someone who can already write to the user's own
+folder can replace both files and the receipt. These checks cannot protect
+against that person.
+
+### New names (TestYokePackShell and TestYokePackMCP)
+
+A new name works as `bashy NAME`, bare in `bashy -c`, scripts and interactive
+sessions, and with `command NAME`. Existing shims keep their order. Normal
+alias expansion, functions, builtins, registered commands and programs on
+the current PATH take precedence over a new bare name. `command` skips
+functions and ordinary alias expansion for its operand. Use `bashy NAME`
+to select the pack explicitly. Shell lookup consults the local record on
+demand and reenters the guarded bashy front door with literal arguments.
+
+MCP `list_tools` discovers new names and `run_tool` uses that same front door.
+Effects are unknown regardless of manifest claims. Local MCP requires all
+privileged permissions. The gateway defaults to the never group for unknown
+effects. Caps and the other guards still apply.
+
+A failed active implementation may fall back to the previous one. Undo or
+an active pack omitting a pack-only name withdraws it from discovery. A call
+to a withdrawn name fails with `bashy yoke update VERSION` using the highest
+retained version known to provide it. A never-installed name has no receipt.

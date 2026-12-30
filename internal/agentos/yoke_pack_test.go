@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/gomod"
 	"github.com/qiangli/yoke/pkg/policy/coord"
@@ -306,5 +307,129 @@ func TestYokePackGuards(t *testing.T) {
 	packCheck(t, err)
 	if !bytes.Contains(b, []byte("pack-probe")) {
 		t.Fatal("missing audit record")
+	}
+}
+
+func TestYokePackStart(t *testing.T) {
+	f := newPackFixture(t)
+	f.install(firstPack, packProbe, []byte("fixture"))
+	path := yokeStore.Packs("")[0].Program
+	st, err := os.Stat(path)
+	packCheck(t, err)
+	f.file(path, []byte("changed"))
+	packCheck(t, os.Chtimes(path, st.ModTime(), st.ModTime()))
+	if p := yokeStore.Packs("pack-probe")[0]; p.Problem != "" || p.Program != path {
+		t.Fatalf("launch unexpectedly detected equal size and time: %+v", p)
+	}
+	if p := yokeStore.Packs("")[0]; p.Problem != "damaged pack program" {
+		t.Fatalf("status missed content change: %+v", p)
+	}
+	f.install(secondPack, "[]", nil)
+	if err := yokeStore.Undo(); err == nil || !strings.Contains(err.Error(), "damaged pack program") {
+		t.Fatalf("undo: %v", err)
+	}
+}
+
+func TestYokePackShell(t *testing.T) {
+	f := newPackFixture(t)
+	f.install(firstPack, packProbe, f.probe())
+	script := filepath.Join(f.root, "script")
+	f.file(script, []byte("pack-probe 'two words' end\n"))
+	for _, args := range [][]string{{"-c", "pack-probe 'two words' end"}, {"-c", "command pack-probe 'two words' end"}, {script}} {
+		out, _ := f.run(0, args...)
+		if !strings.Contains(out, "[pack-probe two words end]") {
+			t.Fatal(out)
+		}
+	}
+	session := exec.Command(os.Getenv("PACK_TEST_BIN"), "-i")
+	session.Dir = os.Getenv("HOME")
+	session.Stdin = strings.NewReader("pack-probe session\nexit\n")
+	transcript, err := session.CombinedOutput()
+	if err != nil || !bytes.Contains(transcript, []byte("[pack-probe session]")) {
+		t.Fatalf("interactive: %v %s", err, transcript)
+	}
+	out, _ := f.run(0, "-c", "shopt -s expand_aliases\nalias pack-probe='echo alias'\npack-probe wins")
+	if strings.TrimSpace(out) != "alias wins" {
+		t.Fatal(out)
+	}
+	out, _ = f.run(0, "-c", "pack-probe() { echo function; }; pack-probe")
+	if strings.TrimSpace(out) != "function" {
+		t.Fatal(out)
+	}
+	if runtime.GOOS != "windows" {
+		path := filepath.Join(f.root, "pack-probe")
+		f.file(path, []byte("#!/bin/sh\necho path\n"))
+		packCheck(t, os.Chmod(path, 0700))
+		out, _ = f.run(0, "-c", "PATH="+shellQuote(f.root)+"; command pack-probe")
+		if strings.TrimSpace(out) != "path" {
+			t.Fatal(out)
+		}
+	}
+	t.Run("cap", func(t *testing.T) {
+		t.Setenv(EnvGatewayCap, "read")
+		child := *f
+		child.t = t
+		child.run(capDeniedStatus, "-c", "command pack-probe")
+	})
+	f.install(secondPack, "[]", nil)
+	checkMissing := func() {
+		_, msg := f.run(127, "-c", "pack-probe")
+		if !strings.Contains(msg, "bashy yoke update "+firstPack) {
+			t.Fatal(msg)
+		}
+	}
+	checkMissing()
+	packCheck(t, yokeStore.Undo())
+	packCheck(t, yokeStore.Undo())
+	checkMissing()
+}
+
+func TestYokePackMCP(t *testing.T) {
+	for _, mode := range []string{"local", "restricted", "gateway"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newPackFixture(t)
+			t.Setenv("BASHY_SELF", os.Getenv("PACK_TEST_BIN"))
+			allow := ""
+			if mode == "local" {
+				allow = "destroy,spend,cred,priv"
+			}
+			opts := mcpVerbOptions(t, allow, "lean")
+			ctx, cs, _ := mcpFrontClient(t, opts, func(_ context.Context, srv *mcpsdk.Server) {
+				registerMCPCatalog(srv, opts, nil)
+				if mode == "gateway" {
+					registerGatewayCommandTools(srv, opts.Policy)
+				}
+			})
+			f.install(firstPack, packProbe, f.probe())
+			call := func(tool string, args map[string]any) string {
+				res := mcpSessionCall(t, ctx, cs, tool, args)
+				raw, err := json.Marshal(res)
+				packCheck(t, err)
+				return string(raw)
+			}
+			if !strings.Contains(call("list_tools", map[string]any{}), `"name":"pack-probe"`) {
+				t.Fatal("missing from list_tools")
+			}
+			args := map[string]any{"name": "pack-probe", "args": []string{"hello"}}
+			got := call("run_tool", args)
+			switch mode {
+			case "local":
+				if !strings.Contains(got, "[pack-probe hello]") {
+					t.Fatal(got)
+				}
+			case "gateway":
+				if !strings.Contains(got, "never group") {
+					t.Fatal(got)
+				}
+			default:
+				if !strings.Contains(got, "gated") || strings.Contains(got, "[pack-probe hello]") {
+					t.Fatal(got)
+				}
+			}
+			packCheck(t, yokeStore.Undo())
+			if got := call("run_tool", args); !strings.Contains(got, "bashy yoke update "+firstPack) {
+				t.Fatal(got)
+			}
+		})
 	}
 }
