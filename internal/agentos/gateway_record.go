@@ -2,7 +2,6 @@ package agentos
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -46,16 +45,24 @@ func gatewayRecordPipe(record bus.GatewayRecord) (*os.File, error) {
 
 const gatewayRecordMarker = "BASHY_GATEWAY_RECORD_FD"
 
-func readGatewayRecord() error {
-	if os.Getenv(gatewayRecordMarker) != "3" || !bus.DirectMCPParent() {
+func takeGatewayRecordPipe() *os.File {
+	marker := os.Getenv(gatewayRecordMarker)
+	os.Unsetenv(gatewayRecordMarker)
+	if marker != "3" {
 		return nil
 	}
-	os.Unsetenv(gatewayRecordMarker)
-	f := os.NewFile(3, "gateway record")
+	return os.NewFile(3, "gateway record")
+}
+
+func readGatewayRecord() error {
+	f := takeGatewayRecordPipe()
 	if f == nil {
-		return errors.New("missing gateway record")
+		return nil
 	}
 	defer f.Close()
+	if !bus.DirectMCPParent() {
+		return nil
+	}
 	var record bus.GatewayRecord
 	if err := json.NewDecoder(io.LimitReader(f, 4096)).Decode(&record); err != nil {
 		return err

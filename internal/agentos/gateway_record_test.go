@@ -3,6 +3,8 @@ package agentos
 import (
 	"context"
 	"net/http"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -48,9 +50,28 @@ func TestGatewayRecordLabel(t *testing.T) {
 func TestGatewayRecordCannotComeFromCallerFlag(t *testing.T) {
 	t.Setenv(EnvGatewayCaller, "owner@example.test")
 	t.Setenv("BASHY_GATEWAY_CLIENT", "Duet")
-	t.Setenv(gatewayRecordMarker, "3")
+	if os.Getenv("TEST_RECORD_READER") == "" {
+		r, err := gatewayRecordPipe(bus.GatewayRecord{Owner: "fixture@example.test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGatewayRecordCannotComeFromCallerFlag$")
+		cmd.Env = append(os.Environ(), "TEST_RECORD_READER=1", gatewayRecordMarker+"=3")
+		cmd.ExtraFiles = []*os.File{r}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
 	if err := readGatewayRecord(); err != nil {
 		t.Fatal(err)
+	}
+	if _, ok := os.LookupEnv(gatewayRecordMarker); ok {
+		t.Error("record marker retained")
+	}
+	if err := os.NewFile(3, "record").Close(); err == nil {
+		t.Error("record descriptor retained")
 	}
 	ctx := WithGatewayCaller(context.Background(), "owner@example.test")
 	if _, ok := ctx.Value(gatewayRecordKey{}).(bus.GatewayRecord); ok {
