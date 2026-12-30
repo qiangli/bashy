@@ -1784,7 +1784,7 @@ PASS TestTodayChatAlertShowsAndAnswers
 exit: 0
 
 ### A-184
-Browser. The arrival sound is made in the page with no outside file, plays only after the person has touched the page once and only for a newly waiting question — never for one already waiting at load or still waiting at an agent — vibrates where the browser has it, and the remembered on/off choice silences later arrivals.
+Browser. The arrival sound is made in the page with no outside file, plays only after the person has touched the page once and only for a newly waiting question — never for one already waiting at load or still waiting at an agent — vibrates where the browser has it, and the remembered on/off choice silences later arrivals and vibration. The first consistent board seeds a silent set of IDs for the life of the page. Each unseen waiting ID alerts once even when others close. Retry a board missing the newest ID on the next poll. Stop polling on either read returning 401 or 403.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatAlertSound
 PASS TestTodayChatAlertSound
