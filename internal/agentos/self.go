@@ -134,11 +134,21 @@ func bashyReleaseBaseURL(version string) string {
 	return "https://github.com/" + bashyReleaseRepo + "/releases/download/" + v
 }
 
+// Pinned from the checked checksum module with the release source pins.
+// Empty until the first pack has been published.
+var firstPackSHA256 string
+
+func installFirstPack(stderr io.Writer) {
+	if err := yokeStore.InstallFirst(firstPackSHA256); err != nil {
+		fmt.Fprintln(stderr, "bashy: first yoke pack missing or refused, continuing with built-in commands")
+	}
+}
+
 func selfInstallCmd() *cobra.Command {
 	var version, dir, seed string
 	var source, service, userMode, systemMode, noDefaults, allowDowngrade bool
 	cmd := &cobra.Command{Use: "install [path]", Short: "Install bashy, bash, sh, and a dormant outpost", Long: `Install bashy, outpost, bash and sh together. By default, use the four files
-beside this executable (works offline). --version fetches a verified release.
+beside this executable and the embedded first yoke pack (works offline). --version fetches a verified release.
 --dir selects the install directory (default $DHNT_BIN_DIR, else
 %LOCALAPPDATA%\outpost on Windows and ~/.local/bin elsewhere); [path] selects
 the bashy executable path.
@@ -261,6 +271,9 @@ the install still succeeds and prints the command to run later.
 			if err := installProduct(cmd.Context(), members, target, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 				return err
 			}
+		}
+		if fresh && !source {
+			installFirstPack(cmd.ErrOrStderr())
 		}
 		if serviceArgs := selfInstallServiceArgs(service, userMode, systemMode); serviceArgs != nil {
 			outpost := filepath.Join(filepath.Dir(target), binmgr.BinaryName("outpost"))

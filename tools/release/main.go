@@ -22,6 +22,8 @@ import (
 const usage = `usage: release COMMAND [ARGS...]
 
 commands:
+  yoke-pack         build and sign the empty pack from yoke HEAD
+  yoke-check        verify it against the published checksum module
   closure           preload or verify release tools and database
   dist              build/package the local release candidate (was scripts/dist.py)
   evidence          collect or verify the local security receipt (was scripts/local-release-evidence.py)
@@ -45,6 +47,11 @@ func run(args []string) int {
 		return 2
 	}
 	switch args[0] {
+	case "yoke-pack", "yoke-check":
+		if err := yokeRelease(args); err != nil {
+			return fail(args[0], err)
+		}
+		return 0
 	case "evidence-note", "push-atomic":
 		if err := releaseRefs(args); err != nil {
 			return fail(args[0], err)

@@ -81,3 +81,12 @@ A failed active implementation may fall back to the previous one. Undo or
 an active pack omitting a pack-only name withdraws it from discovery. A call
 to a withdrawn name fails with `bashy yoke update VERSION` using the highest
 retained version known to provide it. A never-installed name has no receipt.
+
+### Empty release (TestYokeRelease)
+
+Sign the source commit and all five platform digests together. Each manifest
+is at most 1024 bytes. Check the signature against a separately supplied key
+and the payloads against the exact checksum module before pinning the common
+digest in bashy. On a fresh paired install, including offline, check the
+embedded empty manifest against that pin. Preserve existing choices and undo.
+A missing or incorrect pin leaves the built-ins available with one warning.
