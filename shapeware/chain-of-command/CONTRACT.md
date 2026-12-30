@@ -1578,3 +1578,11 @@ $ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBoardJSONListsSprin
 PASS TestSprintBoardJSONListsSprintTodos
 ```
 exit: 0
+
+### A-169
+Remote take and start keep the manager credential on the computer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestGatewaySprintLeaseStaysLocal
+PASS TestGatewaySprintLeaseStaysLocal
+```
+exit: 0
