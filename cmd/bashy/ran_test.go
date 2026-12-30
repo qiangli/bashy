@@ -59,13 +59,23 @@ func TestScriptRan(t *testing.T) {
 		{"exit", "exit 7\n", "ended with status 7", 7, 1},
 		{"errexit", "set -e\nfalse\n", "ended with status 1", 1, 1},
 		{"trap", "trap 'exit 8' EXIT\nexit 7\n", "ended with status 8", 8, 1},
-		{"background", "sleep 0.5 >/dev/null 2>&1 &\n", "a background job still ran", 0, 0},
+		{"background", "(echo ready > background.ready; cat >/dev/null) < background.fifo >/dev/null 2>&1 &\nwhile [ ! -f background.ready ]; do :; done\n", "a background job still ran", 0, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.name == "exec" || c.name == "exitTrapAfterFailure" || c.name == "errTrapExec" {
 				t.Setenv("BASHY_OUTPUT_REDUCE", "raw")
 			}
 			file := c.name + ".bsh"
+			if c.name == "background" {
+				if err := syscall.Mkfifo("background.fifo", 0600); err != nil {
+					t.Fatal(err)
+				}
+				fd, err := syscall.Open("background.fifo", syscall.O_RDWR|syscall.O_NONBLOCK, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = syscall.Close(fd) })
+			}
 			put(file, c.body)
 			if out, code := run(file); code != c.status && !(c.name == "killed" && code == -1) {
 				t.Fatalf("exit %d: %s", code, out)
