@@ -16,6 +16,6 @@ For a team, the owner installs an explicitly scoped board on the owner's
 host with `bashy tasks --group GROUP install` and shares the
 `tasks-GROUP` app with that group using
 `bashy share add HOST/tasks-GROUP --circle CIRCLE --group GROUP`.
-The team's CLI and Today summary both use `bashy todo --app tasks-GROUP`
+The team's CLI and Brief summary both use `bashy todo --app tasks-GROUP`
 on that host. Run `bashy shape wish tasks-GROUP "WISH"` to shape the team's
 board. The board reads on request from the local todo store.

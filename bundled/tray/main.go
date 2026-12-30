@@ -158,11 +158,11 @@ func loadConfig(path string) ([]extraItem, error) {
 		if strings.TrimSuffix(it.URL, "/") == strings.TrimSuffix(todayURL, "/") {
 			continue
 		}
-		if strings.EqualFold(strings.TrimSpace(it.Label), "Today") {
+		if label := strings.TrimSpace(it.Label); strings.EqualFold(label, "Today") || strings.EqualFold(label, "Brief") {
 			u, _ := url.Parse(it.URL) // checked by validURL
 			switch path := strings.TrimSuffix(u.Path, "/"); {
 			case path == "":
-				it.Label = "Today · cloud"
+				it.Label = "Brief · cloud"
 			case strings.HasSuffix(path, "/today"):
 				it.Label = todayMenuTitle
 			}
@@ -193,7 +193,7 @@ func adminURL() (string, error) {
 // The Today item opens the person's daily page. The apps console serves it, so
 // it is offered exactly when Apps is.
 const (
-	todayMenuTitle   = "Today · this computer"
+	todayMenuTitle   = "Brief · this computer"
 	todayMenuTooltip = "What needs you and what is new"
 	todayURL         = appURL + "today/"
 )

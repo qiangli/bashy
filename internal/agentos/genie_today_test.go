@@ -84,7 +84,7 @@ func testGenieToday(t *testing.T, retire bool) {
 		t.Fatal(err)
 	}
 	got, err := store.Read()
-	if err != nil || got.Genie == nil || len(got.Notices) != 1 || !strings.Contains(got.Notices[0].Message, "opened Today 3 times") {
+	if err != nil || got.Genie == nil || len(got.Notices) != 1 || !strings.Contains(got.Notices[0].Message, "opened Brief 3 times") {
 		log, _ := state.ReadAutoLog(home)
 		t.Fatalf("state %+v error %v log %+v", got, err, log)
 	}

@@ -12,6 +12,6 @@ evidence: '2026-12-08: rewritten with bashy e64a7c09 (today served through its r
 
 # Show an app to your person on any surface
 
-Call the app’s registered command tool, such as `today`. Hosts that render
+Call the app’s registered command tool, such as `today` for the Brief page in Bashy. Hosts that render
 MCP Apps show the command’s declared view. Elsewhere, present the text the
 CLI printed, in its original order.

@@ -2100,3 +2100,11 @@ $ session gotest ./cmd/bashy TestBareBrief
 PASS TestBareBrief
 ```
 exit: 0
+
+### A-221
+Bashy's first page is Brief. The commands bashy brief and bashy today reach the same page with the same options and output format.
+```console
+$ session gotest ./cmd/bashy TestBriefCommands
+PASS TestBriefCommands
+```
+exit: 0

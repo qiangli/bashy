@@ -68,7 +68,7 @@ func TestGenieIdeaTick(t *testing.T) {
 	}
 	tick(1)
 	w := wishes[0]
-	if w.Source.Kind != "genie" || w.Source.Ref != "today-compact" || !strings.Contains(w.Request, "opened Today 3 times") || !strings.Contains(w.Request, w.Evidence) {
+	if w.Source.Kind != "genie" || w.Source.Ref != "today-compact" || !strings.Contains(w.Request, "opened Brief 3 times") || !strings.Contains(w.Request, w.Evidence) {
 		t.Fatal(w)
 	}
 	store, _ := state.OpenAt(home, "today", owner)

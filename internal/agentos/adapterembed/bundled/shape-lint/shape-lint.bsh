@@ -2,7 +2,7 @@
 ~~~skill as guide
 ---
 name: shape-lint
-description: Quick static conformance check of a shapeable app folder against the starter bar (spec, facets, perspective, a verb per record kind, agent document and Today routes, go.mod pins, Bash# fences). No server, no build; seconds.
+description: Quick static conformance check of a shapeable app folder against the starter bar (spec, facets, perspective, a verb per record kind, agent document and Brief routes, go.mod pins, Bash# fences). No server, no build; seconds.
 metadata:
   requires: "has=bashy"
 ---
@@ -14,7 +14,7 @@ the kb runbook `create-a-shapeable-app-from-a-brief`, without starting
 anything. Run it before `bashy conform run`, and after every approved wish.
 
 For a read-only view of existing data, `--data-view` checks the smaller
-contract shared by Today and static reading views. The same data must be
+contract shared by Brief and static reading views. The same data must be
 available via the CLI with JSON output and hence the generic MCP command.
 A full starter with a spec always goes through the normal checks.
 
@@ -69,7 +69,7 @@ if [ -n "$data_view" ] && [ ! -d "$dir/spec" ]; then
             grep -qE '"show_summaries"[[:space:]]*:[[:space:]]*(true|false)' "$dir/cmd/server/view.json" &&
             grep -qF '"GET /data.json"' "$main" && grep -qF '"today", "--json"' "$main" &&
             grep -qF 'show_summaries' "$dir/cmd/server/index.html" ||
-            add error verbs cmd/server "missing checked view or Today data command" "Serve the data from bashy today --json and provide the view preference."
+            add error verbs cmd/server "missing checked view or Brief data command" "Serve the data from bashy brief --json and provide the view preference."
     else
         cli=
         for file in "$dir"/*.bsh; do
@@ -151,7 +151,7 @@ fi
 # routes
 src=$(cat "$dir"/cmd/server/*.go 2>/dev/null)
 printf '%s' "$src" | grep -q '"GET /today.json"' ||
-    add error routes cmd/server "no GET /today.json" "Serve the Today rows (dhnt.today.app/v1) at GET /today.json, as the club starter's todayAPI does."
+    add error routes cmd/server "no GET /today.json" "Serve the Brief rows (dhnt.today.app/v1) at GET /today.json, as the club starter's todayAPI does."
 printf '%s' "$src" | grep -E '"GET /[a-z0-9-]+\.json"' | grep -vqE '/(today|decisions)\.json' ||
     add error routes cmd/server "no agent document GET /<name>.json" "Serve the app as data at GET /<name>.json with schema dhnt.<name>/v1 and the caller's you block, as club's agent.go does."
 

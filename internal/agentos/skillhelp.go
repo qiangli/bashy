@@ -308,7 +308,7 @@ func skillHelp(name, classic string, entry atlas.Entry, longDoc string) (string,
 	// JSON strings are YAML-compatible scalars, including colons and newlines.
 	description, _ := json.Marshal(synopsisOf(name))
 	var b strings.Builder
-	fmt.Fprintf(&b, "---\nname: bashy-%s\ndescription: %s\n---\n# bashy %s\n\n", name, description, name)
+	fmt.Fprintf(&b, "---\nname: bashy-%s\ndescription: %s\n---\n# bashy %s\n\n", helpCommandName(name), description, helpCommandName(name))
 	if longDoc != "" {
 		b.WriteString(strings.TrimSpace(longDoc))
 		b.WriteString("\n\n")

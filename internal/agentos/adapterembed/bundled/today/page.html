@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Today</title>
+<title>Brief</title>
 <style>
 :root {
   color-scheme: light dark;
@@ -59,7 +59,7 @@
 </head>
 <body>
 <main>
-<h1>Today</h1>
+<h1>Brief</h1>
 {{if .Stats}}<p class="stats">{{.Stats}}</p>{{end}}
 {{if .Limited}}<p class="note">{{.LimitedReason}}</p>{{end}}
 <div class="grid">
@@ -75,7 +75,7 @@
 </section>{{end}}
 </div>
 {{if .Updating}}<p class="note">Still updating, shown from your last look: {{range $i, $r := .Updating}}{{if $i}}, {{end}}{{$r}}{{end}}. Reload in a few seconds.</p>{{end}}
-<p class="note">{{.CaughtUp}} This page is your today app's page.html: change it with <code>bashy shape wish today "..."</code>.</p>
+<p class="note">{{.CaughtUp}} This page is the page.html file for Brief: change it with <code>bashy shape wish today "..."</code>.</p>
 {{if .Links}}<footer>{{range $i, $link := .Links}}{{if $i}} · {{end}}<a href="{{$link.URL}}" target="_blank" rel="noopener noreferrer">{{$link.Label}}</a>{{end}}</footer>{{end}}
 </main>
 </body>

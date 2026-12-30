@@ -34,7 +34,7 @@ func TestBareBrief(t *testing.T) {
 		}
 		return string(out)
 	}
-	if out := run(nil); !strings.Contains(out, "bashy today") || !strings.Contains(out, "bashy -i") || !strings.Contains(out, "bashy skill show bashy") {
+	if out := run(nil); !strings.Contains(out, "bashy brief") || !strings.Contains(out, "bashy -i") || !strings.Contains(out, "bashy skill show bashy") {
 		t.Errorf("first look %q", out)
 	}
 	dir := filepath.Join(home, "apps", "today", "cache")
@@ -109,5 +109,32 @@ func TestBriefRoutes(t *testing.T) {
 	}
 	if wantsBrief([]string{"bashy"}, f) {
 		t.Error("redirected file intercepted")
+	}
+}
+
+// Use a recording stand-in for the existing registration. A person or
+// assistant using the former page name must reach the same runner.
+func TestBriefCommands(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BASHY_HOME", home)
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
+		cmd.Env = append(fixtureEnv(), asBashyMainEnv+"=1", "BASHY_OFFLINE=1", "BASHY_COMMANDS_DIR="+filepath.Join(home, "commands"))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Errorf("%q: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("commands", "add", "today", "--set", "exec.0=/bin/echo", "--set", "exec.1=page")
+	if got := run("help", "brief"); !strings.HasPrefix(got, "bashy brief ") {
+		t.Errorf("help for Brief: %q", got)
+	}
+	for _, name := range []string{"today", "brief", "Today"} {
+		if got := run(name, "--topic", "fruit", "--json"); got != "page --topic fruit --json" {
+			t.Errorf("%s reached %q", name, got)
+		}
 	}
 }

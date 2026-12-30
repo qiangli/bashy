@@ -530,7 +530,7 @@ func TestTodayAnswer(t *testing.T) {
 
 	var out bytes.Buffer
 	err := run([]string{"answer", "missing", "deny", "--json"}, &out, calls, now)
-	if err == nil || !strings.Contains(err.Error(), "not on the current page") || !strings.Contains(err.Error(), "bashy today") || len(applied) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "not on the current page") || !strings.Contains(err.Error(), "bashy brief") || len(applied) != 0 {
 		t.Fatalf("missing approval: err=%v, applied=%v", err, applied)
 	}
 	if err := run([]string{"answer", "req-1", "allow", "--json"}, &out, calls, now); err != nil {
@@ -992,7 +992,7 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 			}
 			// Only the addressee may answer: A's own attempt is refused.
 			if err := answer(homeA, "p-owner-a", "req-x", decision); err == nil ||
-				!strings.Contains(err.Error(), "addressed to p-owner-b") || !strings.Contains(err.Error(), "bashy today") || len(applied) != 0 {
+				!strings.Contains(err.Error(), "addressed to p-owner-b") || !strings.Contains(err.Error(), "bashy brief") || len(applied) != 0 {
 				t.Fatalf("requester answering for the addressee: err=%v applied=%v", err, applied)
 			}
 			bDoc := look(homeB, "p-owner-b")
@@ -1007,7 +1007,7 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 			}
 			// Once only: a second answer is refused and names the fix.
 			if err := answer(homeB, "p-owner-b", "req-x", decision); err == nil ||
-				!strings.Contains(err.Error(), "bashy today") {
+				!strings.Contains(err.Error(), "bashy brief") {
 				t.Fatalf("second answer was not refused: %v", err)
 			}
 			if bAfter := look(homeB, "p-owner-b"); has(bAfter, "needs_you:summary") {
@@ -1171,7 +1171,7 @@ func TestAppRowsOnToday(t *testing.T) {
 func TestPushHealthNamesAStaleToday(t *testing.T) {
 	home := t.TempDir()
 	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
-	if got := pushHealth(home, now); len(got) != 1 || !strings.Contains(got[0].Summary, "never reached the hub") || got[0].Next != "bashy today push" {
+	if got := pushHealth(home, now); len(got) != 1 || !strings.Contains(got[0].Summary, "never reached the hub") || got[0].Next != "bashy brief push" {
 		t.Fatalf("no push yet = %+v", got)
 	}
 	state := filepath.Join(home, "apps", "today", "last_pushed_digest")
@@ -1191,7 +1191,7 @@ func TestPushHealthNamesAStaleToday(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := pushHealth(home, now)
-	if len(got) != 1 || !strings.Contains(got[0].Summary, "2h30m0s ago") || !strings.Contains(got[0].Summary, "bashy today install") {
+	if len(got) != 1 || !strings.Contains(got[0].Summary, "2h30m0s ago") || !strings.Contains(got[0].Summary, "bashy brief install") {
 		t.Fatalf("stale push = %+v", got)
 	}
 }
@@ -1290,7 +1290,7 @@ func TestScheduledPushSkipsWhenWaiterFresh(t *testing.T) {
 	if err := run([]string{"push", "--scheduled"}, &out, scheduledRender(rendered), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "skipped: the request waiter keeps today current\n" || *rendered || *requests != 0 {
+	if out.String() != "skipped: the request waiter keeps Brief current\n" || *rendered || *requests != 0 {
 		t.Fatalf("skip: out=%q rendered=%v requests=%d", out.String(), *rendered, *requests)
 	}
 }

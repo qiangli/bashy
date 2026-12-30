@@ -96,7 +96,7 @@ func savedBrief() []string {
 func printBrief(w io.Writer) {
 	lines := savedBrief()
 	if len(lines) == 0 {
-		fmt.Fprintln(w, "No saved brief yet. Run bashy today for a first look.")
+		fmt.Fprintln(w, "No saved brief yet. Run bashy brief for a first look.")
 	} else {
 		fmt.Fprintln(w, "Bashy • last saved look")
 		for _, line := range lines {

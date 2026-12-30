@@ -1,13 +1,13 @@
-# Where today works: supported assistants and surfaces
+# Where Brief works: supported assistants and surfaces
 
-**today** is your page for now: what needs your answer, what is new from your
+**Brief** is the first page in Bashy. It shows what needs your answer, what is new from your
 people, your work and what you follow, and your apps. You reach it by asking
-your vendor assistant ("what is my today", "catch me up").
+your vendor assistant ("show my Brief", "catch me up").
 
 ## Supported in this release
 
-today is supported in vendor assistants that show web apps inline in the
-conversation. In these, today appears as one interactive view, and its answer
+Brief is supported in vendor assistants that show web apps inline in the
+conversation. In these, Brief appears as one interactive view, and its answer
 buttons work without another turn of the model.
 
 | Assistant | Web | Desktop app | Mobile app |
@@ -15,16 +15,16 @@ buttons work without another turn of the model.
 | ChatGPT | supported | supported | supported |
 | Claude | supported | supported | supported |
 
-Use one of these to start your day with today.
+Use one of these to start your day with Brief.
 
 ## Everywhere else: bashy tools only
 
 Every other assistant and surface still works with dhnt, through bashy's
-tools, but without the today view. This covers Duet, dots, Gemini and Antigravity, Codex,
+tools, but without the Brief view. This covers Duet, dots, Gemini and Antigravity, Codex,
 other vendors' desktop and mobile apps, and terminal agents such as
 Claude Code and Codex CLI. Your agent can still run every bashy command
 (`bashy approve list`, `bashy meet brief ROOM`, `bashy feed read`,
-`bashy todo list` and the rest), and asking for today returns its sections
+`bashy todo list` and the rest), and asking for Brief returns its sections
 as plain text with a note that the view is not supported there yet.
 
 Expect the same information, not the same experience: no interactive view,
@@ -36,7 +36,7 @@ Muse is not supported: its MCP access is still on a waitlist.
 
 Support for more surfaces is planned and will be added one surface at a time,
 as each assistant can show web apps inline or as bashy provides an
-alternative (a link to your today page, a browser tab opened by bashy, a
+alternative (a link to your Brief page, a browser tab opened by bashy, a
 terminal view). Gemini Enterprise, which shows MCP apps inline, is a
 candidate once checked. The list here changes when support changes.
 

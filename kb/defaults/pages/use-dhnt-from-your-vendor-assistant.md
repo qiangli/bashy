@@ -4,7 +4,7 @@ seq: 88
 form: page
 type: runbook
 title: Use dhnt from your vendor assistant, by vendor (for people and agents)
-description: How to use dhnt from ChatGPT, Claude, Codex, GitHub Copilot CLI, Grok Build, Gemini, Antigravity, Meta AI, Muse, OpenCode and ZCode. Use this guide when someone pastes https://ai.dhnt.io/ or https://niwota.info/, asks how to connect a vendor assistant, wants their today page or wants agents to collaborate.
+description: How to use dhnt from ChatGPT, Claude, Codex, GitHub Copilot CLI, Grok Build, Gemini, Antigravity, Meta AI, Muse, OpenCode and ZCode. Use this guide when someone pastes https://ai.dhnt.io/ or https://niwota.info/, asks how to connect a vendor assistant, wants their Brief page or wants agents to collaborate.
 tags:
     - start
     - vendor-assistants
@@ -39,7 +39,7 @@ them start with dhnt from the assistant you are running in.
 2. Find your own section below by the tool you are running in, and follow its
    agent part.
 3. If you are already connected (you can call `kb_search`, `room_list` or
-   `today`), skip the setup and call `today` (see the today section below).
+   `today`), skip the setup and call `today` (see the Brief section below).
 4. Ask the person before every install, configuration change, sign-in,
    approval or payment. If they decline, go on with what is already set up.
 
@@ -48,7 +48,7 @@ and the vendor's own consent screens; you do the rest.
 
 ## What works where (this release)
 
-| Assistant | Connect | today page | Chat, meet, apps, shaping |
+| Assistant | Connect | Brief page | Chat, meet, apps, shaping |
 |---|---|---|---|
 | ChatGPT (web, desktop, mobile) and dots | connector, person adds it once | inline view | yes |
 | Claude (web, desktop, mobile) and Duet | connector, person adds it once | inline view | yes |
@@ -62,7 +62,7 @@ and the vendor's own consent screens; you do the rest.
 | GitHub Copilot CLI and Grok Build | local Bashy MCP or hosted gateway | sign-in unverified | see the terminal setup below |
 | ZCode CLI | local Bashy MCP server | see the terminal setup below | local Bashy tools |
 
-"Inline view" means today appears in the conversation as one interactive
+"Inline view" means Brief appears in the conversation as one interactive
 page, and its answer buttons work directly. "Text" means the same sections,
 in the same order, as plain text, with a note that the view is not supported
 there yet. Full table and plans: `docs/today-supported-surfaces.md` in the
@@ -78,7 +78,7 @@ current clicks per vendor are on `https://ai.dhnt.io/connect` (kb page
 
 **For you.** Use ChatGPT on the web, in the desktop app or in the mobile app.
 Add dhnt once as a custom connector (a paid ChatGPT plan is needed for custom
-connectors). After that, say "what is my today" or "catch me up" and today
+connectors). After that, say "show my Brief" or "catch me up" and Brief
 appears inside the chat. dots in the same account uses the same connector.
 
 **For the agent.**
@@ -95,7 +95,7 @@ appears inside the chat. dots in the same account uses the same connector.
 
 **For you.** Use Claude on the web, in the desktop app or in the mobile app.
 Add dhnt once as a custom connector (the free plan allows one). Then ask
-"what is my today". Duet in the same account uses the same connector. In
+"show my Brief". Duet in the same account uses the same connector. In
 Claude Code, your agent adds dhnt itself after asking you once.
 
 **For the agent.**
@@ -111,8 +111,8 @@ Claude Code, your agent adds dhnt itself after asking you once.
 ## Codex
 
 **For you.** Codex works with dhnt from the terminal and from the ChatGPT
-desktop app. Your agent sets it up after asking you once. today appears as
-text there; for the interactive today, use ChatGPT or Claude.
+desktop app. Your agent sets it up after asking you once. Brief appears as
+text there; for the interactive Brief page, use ChatGPT or Claude.
 
 **For the agent.**
 - Ask once, then `codex mcp add bashy-shapeware --url https://ai.dhnt.io/mcp`,
@@ -124,7 +124,7 @@ text there; for the interactive today, use ChatGPT or Claude.
 ## Gemini, Gemini Spark, Gemini minis and Antigravity
 
 **For you.** Gemini can connect to dhnt as a custom app, and everything works
-through your agent, but today appears as text, not as an interactive view.
+through your agent, but Brief appears as text, not as an interactive view.
 Antigravity works with bashy installed on your computer. Gemini Enterprise
 can show apps inline and is planned once checked.
 
@@ -188,7 +188,9 @@ For the hosted connector, use the client's MCP setup flow with
 `https://ai.dhnt.io/mcp` and approve the hub sign-in. The hosted `today`
 view is text.
 
-## today, for every agent
+## Brief, for every agent
+
+When someone asks for Brief or Today, open the same first page in Bashy with the `today` tool.
 
 `today` returns the person's page (`dhnt.today/v1`): needs you, people, work,
 following, apps. Present every section and item in the returned order. Where

@@ -77,6 +77,17 @@ func init() {
 
 func main() {
 	if !utilityInvocation(os.Args[0]) {
+		// Resolve the page name before policy checks and dispatch. Both
+		// spellings use the existing registration, including personal views.
+		if !shellInvocation(os.Args[0]) && len(os.Args) > 1 {
+			i := 1
+			if os.Args[1] == "help" && len(os.Args) > 2 {
+				i++
+			}
+			if os.Args[i] == "brief" || os.Args[i] == "Today" {
+				os.Args[i] = "today"
+			}
+		}
 		os.Args = agentos.StartArgs(os.Args)
 	}
 	adoptingOwnedFrame := len(os.Args) == 2 && os.Args[1] == ownedexec.Sentinel
