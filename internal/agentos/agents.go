@@ -25,6 +25,7 @@ import (
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/role"
 	"github.com/qiangli/yoke/pkg/room"
+	"github.com/qiangli/yoke/pkg/team"
 	"github.com/qiangli/yoke/pkg/weave"
 	"github.com/spf13/cobra"
 )
@@ -123,7 +124,21 @@ type agentsSprintBox struct {
 // agentAssignment is deliberately a union: conductors have a sprint but no
 // run, workers have a run and may have a sprint. Zero-valued fields are omitted
 // in JSON so old consumers can continue reading the assignment fields.
+type assignmentActivity struct {
+	Member     string    `json:"member,omitempty"`
+	Activity   string    `json:"activity,omitempty"`
+	Todo       string    `json:"todo,omitempty"`
+	Task       string    `json:"task,omitempty"`
+	Since      time.Time `json:"since,omitzero"`
+	LastOutput time.Time `json:"last_output,omitzero"`
+	ReportsTo  string    `json:"reports_to,omitempty"`
+	Sessions   []string  `json:"sessions,omitempty"`
+	Reach      string    `json:"reach,omitempty"`
+}
+
 type agentAssignment struct {
+	session string
+	assignmentActivity
 	Agent          string `json:"agent"`
 	Binding        string `json:"binding,omitempty"`
 	Role           string `json:"role"`
@@ -179,6 +194,7 @@ type agentRosterSummary struct {
 // making the public envelope honest about absent evidence.
 func (a agentAssignment) MarshalJSON() ([]byte, error) {
 	type wire struct {
+		assignmentActivity
 		Agent          string     `json:"agent"`
 		Binding        string     `json:"binding,omitempty"`
 		Role           string     `json:"role"`
@@ -211,7 +227,7 @@ func (a agentAssignment) MarshalJSON() ([]byte, error) {
 		v := a.LastProgress
 		progress = &v
 	}
-	return json.Marshal(wire{
+	return json.Marshal(wire{assignmentActivity: a.assignmentActivity,
 		Agent: a.Agent, Binding: a.Binding, Role: a.Role, InvocationRole: a.InvocationRole, Mode: a.Mode, Source: a.Source,
 		Owner: a.Owner, PID: a.PID, Repo: a.Repo, Cwd: a.Cwd, Run: a.Run,
 		Sprint: a.Sprint, Points: a.Points, Deadline: deadline, LastProgress: progress,
@@ -436,12 +452,17 @@ func renderAgentRosterView(w io.Writer, asJSON, showAll bool) error {
 	if err != nil {
 		return err
 	}
+	inventory, err := team.PeekMembers()
+	if err != nil {
+		return err
+	}
+	assignments = withMemberActivity(assignments, team.GroupWork(inventory))
 	summary := summarizeAgentRoster(assignments)
 	visible := assignments
 	if !showAll {
 		visible = visible[:0]
 		for _, assignment := range assignments {
-			if assignmentLive(assignment) {
+			if assignmentLive(assignment) || assignment.Activity == "free" {
 				visible = append(visible, assignment)
 			}
 		}
@@ -457,7 +478,7 @@ func renderAgentRosterView(w io.Writer, asJSON, showAll bool) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	// Keep the original columns first. Consumers commonly use the human view
 	// in a terminal copy/paste workflow; reconciled fields follow additively.
-	fmt.Fprintln(tw, "AGENT\tOWNER\tREPO\tRUN\tSPRINT\tSTATE\tAGE\tWORK\tROLE\tPOINTS\tDEADLINE\tHEALTH\tLAST PROGRESS\tMODE\tROUTED AS\tPID\tBINDING\tSOURCE")
+	fmt.Fprintln(tw, "AGENT\tOWNER\tREPO\tRUN\tSPRINT\tSTATE\tAGE\tWORK\tROLE\tPOINTS\tDEADLINE\tHEALTH\tLAST PROGRESS\tMODE\tROUTED AS\tPID\tBINDING\tSOURCE\tACTIVITY\tTODO\tREPORTS TO\tSINCE\tLAST OUTPUT\tSESSIONS\tREACH")
 	for _, a := range visible {
 		run, sprint := "-", "-"
 		if a.Run != 0 {
@@ -493,9 +514,9 @@ func renderAgentRosterView(w io.Writer, asJSON, showAll bool) error {
 		if a.PID > 0 {
 			pid = strconv.Itoa(a.PID)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n",
 			a.Agent, owner, dash(a.Repo), run, sprint, dash(a.State), dash(a.Age), title,
-			a.Role, points, deadline, healthLabel(a), last, dash(a.Mode), dash(a.InvocationRole), pid, dash(a.Binding), dash(a.Source))
+			a.Role, points, deadline, healthLabel(a), last, dash(a.Mode), dash(a.InvocationRole), pid, dash(a.Binding), dash(a.Source), dash(a.Activity), dash(a.Todo), dash(a.ReportsTo), activityTime(a.Since), activityTime(a.LastOutput), len(a.Sessions), dash(a.Reach))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -692,6 +713,7 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 					if a.Binding == "" {
 						a.Binding = card.Binding
 						a.Mode = card.Mode
+						a.session = card.ID
 						a.InvocationRole = card.Role
 						a.PID = card.PID
 						a.Cwd = card.Cwd
@@ -756,6 +778,7 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 		// lease is hidden, and a live agent must never be hidden with it.
 		if i, held := leaseRow[roomAgentName(card)]; held && card.Mode != shellSessionMode && assignmentLive(out[i]) {
 			row := &out[i]
+			row.session = card.ID
 			row.Binding, row.Mode, row.PID, row.Cwd = card.Binding, card.Mode, card.PID, card.Cwd
 			if row.InvocationRole == "" {
 				row.InvocationRole = card.Role
@@ -770,21 +793,32 @@ func reconciledAgentRoster() ([]agentAssignment, error) {
 			source = externalAssignmentMode
 		}
 		a := agentAssignment{
-			Agent:          roomAgentName(card),
-			Binding:        card.Binding,
-			Role:           "worker",
-			InvocationRole: card.Role,
-			Mode:           card.Mode,
-			Source:         source,
-			Owner:          card.Principal,
-			PID:            card.PID,
-			Repo:           roomRepo(card.Cwd),
-			Cwd:            card.Cwd,
-			State:          "working",
-			Health:         "healthy",
-			HealthReason:   "live room member",
-			Age:            assignmentAgeAt(joined, now),
-			Title:          strings.TrimSpace(card.Task),
+			session: card.ID, Agent: roomAgentName(card),
+			assignmentActivity: assignmentActivity{Member: roomAgentName(card), Activity: "working", Sessions: []string{card.ID}, Task: card.Task, Since: joined, Todo: card.Todo, ReportsTo: card.LaunchedBy, Reach: card.ID},
+			Sprint:             card.Sprint,
+			Binding:            card.Binding,
+			Role:               "worker",
+			InvocationRole:     card.Role,
+			Mode:               card.Mode,
+			Source:             source,
+			Owner:              card.Principal,
+			PID:                card.PID,
+			Repo:               roomRepo(card.Cwd),
+			Cwd:                card.Cwd,
+			State:              "working",
+			Health:             "healthy",
+			HealthReason:       "live room member",
+			Age:                assignmentAgeAt(joined, now),
+			Title:              strings.TrimSpace(card.Task),
+		}
+		if card.Mode == "oneshot" {
+			a.Reach = card.LaunchedBy
+			if a.Reach == "" {
+				a.Reach = card.Principal
+			}
+		}
+		if a.Sprint > 0 {
+			a.ReportsTo = fmt.Sprintf("conductor:%d", a.Sprint)
 		}
 		if a.Title == "" {
 			a.Title = "unlabeled live " + dash(card.Mode)
@@ -1183,4 +1217,58 @@ func activeAgentAssignments() ([]agentAssignment, error) { return reconciledAgen
 
 func assignmentAge(item agentsQueueItem, now time.Time) string {
 	return assignmentAgeAt(itemLastProgress(item), now)
+}
+
+func activityTime(t time.Time) string {
+	if t.IsZero() {
+		return "unknown"
+	}
+	return t.Format(time.RFC3339)
+}
+
+// Preserve queue, lease and diagnostic records. Collapse only live room
+// windows proven to belong to the same team member.
+func withMemberActivity(rows []agentAssignment, work []team.Work) []agentAssignment {
+	bySession := map[string]team.Work{}
+	for _, w := range work {
+		for _, id := range w.Sessions {
+			bySession[id] = w
+		}
+	}
+	seen := map[string]bool{}
+	out := rows[:0]
+	add := func(a agentAssignment, w team.Work) {
+		reach := w.Newest.Session
+		if w.Newest.OneShot {
+			reach = w.Newest.Starter
+		}
+		a.assignmentActivity = assignmentActivity{Member: w.Name, Activity: w.Activity, Todo: w.Todo, Task: w.Task, Since: w.Since, LastOutput: w.LastOutput, ReportsTo: w.ReportsTo, Sessions: w.Sessions, Reach: reach}
+		if w.Sprint > 0 {
+			a.Sprint = w.Sprint
+		}
+		if w.Task != "" {
+			a.Title = w.Task
+		}
+		seen[w.Name] = true
+		out = append(out, a)
+	}
+	for _, a := range rows {
+		if w, ok := bySession[a.session]; ok && assignmentLive(a) {
+			if !seen[w.Name] || a.Source != "room" {
+				add(a, w)
+			}
+		} else {
+			out = append(out, a)
+		}
+	}
+	for _, w := range work {
+		if !seen[w.Name] && (w.Leased || w.Bench && len(w.Sessions) == 0) {
+			a := agentAssignment{Agent: w.Name, Role: "member", State: w.Activity, Health: "idle", Source: "pool"}
+			if w.Leased {
+				a.Health = "healthy"
+			}
+			add(a, w)
+		}
+	}
+	return out
 }
