@@ -26,6 +26,7 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/bashsharp/bashsharp/transpile"
@@ -382,6 +383,13 @@ func maybeAdvertiseSkillHint() {
 // Go test binary, which stands in for it in this package's tests); bashy on
 // PATH; else the bare name, so a missing bashy fails loudly instead of
 // silently re-entering the host.
+// isolationSentinel marks a process that inherited an isolated home. It is
+// inherited across the package's `<self> -test.run=^TestXHelper$` re-execs, so
+// those children do not allocate (and then, via os.Exit, leak) a second /tmp
+// isolation dir. Defined in shipped code so bashySelfPath's test guard
+// compiles outside `go test`.
+const isolationSentinel = "BASHY_AGENTOS_TEST_ISOLATED"
+
 // RunningAsBashy is set by cmd/bashy: the running executable is a bashy
 // build under any file name, so os.Executable() is the right self path.
 var RunningAsBashy bool
@@ -395,6 +403,20 @@ func bashySelfPath() string {
 		if len(os.Args) > 0 && os.Args[0] != "" {
 			exe = os.Args[0]
 		}
+	}
+	// In any test run never fall back to the installed bashy on PATH.
+	// A `go test -c` binary renamed without the `.test` suffix would
+	// otherwise resolve to the owner's installed bashy and start its
+	// services (observed 29 Dec: `bashy app serve` + `bashy mcp serve`
+	// stole ports 22749/22750). Detect tests via the standard
+	// testing.Testing flag and via the isolation marker set in TestMain
+	// (inherited by helper re-execs). BASHY_SELF above already covers
+	// the explicit marker set in TestMain.
+	if testing.Testing() || strings.TrimSpace(os.Getenv(isolationSentinel)) != "" {
+		if exe != "" {
+			return exe
+		}
+		return filepath.Join(os.TempDir(), "bashy-test-binary-missing")
 	}
 	if exe != "" && (RunningAsBashy || isBashyExecutable(exe) || strings.HasSuffix(strings.TrimSuffix(filepath.Base(exe), ".exe"), ".test")) {
 		return exe

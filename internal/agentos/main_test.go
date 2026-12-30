@@ -34,11 +34,8 @@ const toolFenceEchoEnv = "BASHY_TOOLFENCE_TEST_ECHO"
 // tmplTestChildEnv switches the test binary into `bashy tmpl` (polyglot_tmpl_test.go).
 const tmplTestChildEnv = "BASHY_TMPL_TEST_CHILD"
 
-// isolationSentinel marks a process that inherited an isolated home. It is
-// inherited across the package's
-// `<self> -test.run=^TestXHelper$` re-execs, so those children do not allocate
-// (and then, via os.Exit, leak) a second /tmp isolation dir.
-const isolationSentinel = "BASHY_AGENTOS_TEST_ISOLATED"
+// isolationSentinel is defined in agentos.go (shipped code) so bashySelfPath
+// compiles outside `go test`.
 
 // Isolation roots installed by the top-level TestMain and the real values they
 // shadow, so the shim-isolation test can confirm a write never reaches the
@@ -281,6 +278,12 @@ func runAgentOSTests(m *testing.M) int {
 	// The self path is this test binary: a real ensure would re-run the whole
 	// suite as `<test> podman info`, and an unstubbed sprint-owner launch would
 	// register a detached `<test> foreman start --detach` session.
+	// Also pin BASHY_SELF to this test binary so any bashySelfPath caller
+	// (even a `go test -c` build renamed without `.test`) re-enters this
+	// binary and hits the foreignReExec guard instead of the installed bashy.
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		_ = os.Setenv("BASHY_SELF", exe)
+	}
 	ensurePodmanMachineHook = func(string) error { return nil }
 	runSprintOwnerCommand = func(_ context.Context, path string, args []string, _ string, _ []string) ([]byte, error) {
 		return nil, fmt.Errorf("refusing unstubbed sprint-owner launch in test: %s %s", path, strings.Join(args, " "))
