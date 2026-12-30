@@ -37,6 +37,17 @@ var shapedTools = map[string]string{
 	"page":       "page",
 }
 
+// Some tools are in examples only: beside this folder there, not here.
+func init() {
+	for name, root := range shapedTools {
+		if rest, ok := strings.CutPrefix(root, "../"); ok {
+			if _, err := os.Stat(root); err != nil {
+				shapedTools[name] = "../../examples/" + rest
+			}
+		}
+	}
+}
+
 func TestConsumerPolishedToolsDeclareGenieExamples(t *testing.T) {
 	for _, name := range []string{"calendar", "form", "notepad", "page", "whiteboard"} {
 		t.Run(name, func(t *testing.T) {
