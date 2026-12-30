@@ -1869,7 +1869,6 @@ exit: 0
 Browser. A still choice prompt appears once in Needs you and above the chat input at phone and desktop widths. Show the question and only Open terminal. Sound again when the same question returns after a screen change.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitChoiceRepeats
-PASS TestTodayWaitChoiceRepeats
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitDesktopWidth
 PASS TestTodayWaitDesktopWidth
 ```
@@ -1903,7 +1902,6 @@ exit: 0
 Only callers who may type in that terminal see a wait in either Needs read, including the count. Show permission questions as text. Hide sign-in and secret prompt text. Offer only Open terminal.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitSafetyNoSecretsNoPermissionButtons
-PASS TestTodayWaitSafetyNoSecretsNoPermissionButtons
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitVisibilityAndRepeat
 PASS TestTodayWaitVisibilityAndRepeat
 ```
