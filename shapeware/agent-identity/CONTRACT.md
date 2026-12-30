@@ -514,3 +514,19 @@ $ session gotest ./internal/agentos TestGatewayApprovedChildExcludesHostGrant
 PASS TestGatewayApprovedChildExcludesHostGrant
 ```
 exit: 0
+
+### A-68
+Pull carries the admitted owner of a gateway event and the client label to one todo or sprint command for display only.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestGatewayPullRecord
+PASS TestGatewayPullRecord
+```
+exit: 0
+
+### A-69
+Git reads on pull require a live connection. A merge request belongs in a sprint comment.
+```console
+$ session gotest ./internal/agentos TestGatewayPullGitAdvice
+PASS TestGatewayPullGitAdvice
+```
+exit: 0

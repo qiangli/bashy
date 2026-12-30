@@ -1562,3 +1562,19 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageStates
 PASS TestTeamPageStates
 ```
 exit: 0
+
+### A-167
+Remote merge and acceptance point to one sprint comment with the owner’s words and the reviewed run or story. Only the manager acts after checking the work. A vacant or stale seat needs a manager first.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestGatewaySprintManagerRequest
+PASS TestGatewaySprintManagerRequest
+```
+exit: 0
+
+### A-168
+The sprint card names each assigned story and its assignee.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestSprintBoardJSONListsSprintTodos
+PASS TestSprintBoardJSONListsSprintTodos
+```
+exit: 0
