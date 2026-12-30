@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 
+	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/yoke/pkg/fleet"
 )
 
@@ -80,12 +80,10 @@ func dispatchYoke(ctx context.Context, args []string) int {
 // their identity, policy, aliases and help on the original front door.
 func packNames() []string {
 	var names []string
-	for _, p := range yokeStore.Packs("*") {
-		if p.Problem != "" {
-			continue
-		}
+	p := yokeStore.Packs("*")[0]
+	if p.Problem == "" {
 		for _, name := range p.Names {
-			if yokeReason[name] == "" && !slices.Contains(names, name) {
+			if yokeReason[name] == "" {
 				names = append(names, name)
 			}
 		}
@@ -93,16 +91,39 @@ func packNames() []string {
 	return names
 }
 
+func packCommand(name string) (version string, active bool) {
+	if yokeReason[name] != "" {
+		return "", false
+	}
+	version, active = yokeStore.CommandVersion(name)
+	if version != "" && packReserved(name) {
+		return "", false
+	}
+	return version, active
+}
+
 func packOnly(name string) bool {
-	if name == "" || name == "*" || yokeReason[name] != "" {
-		return false
-	}
-	for _, p := range yokeStore.Packs(name) {
-		if slices.Contains(p.Names, name) {
-			return true
+	_, active := packCommand(name)
+	return active
+}
+
+func missingPack(name, version string) string {
+	return fmt.Sprintf("bashy %s: pack unavailable; run bashy yoke update %s\n", name, version)
+}
+
+// The interpreter has already resolved aliases, functions and builtins.
+// Preserve the live shell PATH and pass literal argv through the remaining
+// containment and limit handlers to the same executable as a normal shim.
+func packHandler(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	return func(ctx context.Context, args []string) error {
+		if version, _ := packCommand(args[0]); version != "" {
+			hc := interp.HandlerCtx(ctx)
+			if _, err := interp.LookPathDir(hc.Dir, hc.Env, args[0]); err != nil {
+				return next(ctx, append([]string{bashySelfPath()}, args...))
+			}
 		}
+		return next(ctx, args)
 	}
-	return false
 }
 
 // Called only inside the observed front door, after the per-verb gates

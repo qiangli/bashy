@@ -1698,7 +1698,11 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	if t, ok := lookupSteerTool(os.Args[1]); ok {
 		dispatchExit(runCommandAdapter("yoke", customAgentCLIEntry(t.Name), t.Name, os.Args[2:]))
 	}
-	if packOnly(os.Args[1]) {
+	if version, active := packCommand(os.Args[1]); version != "" {
+		if !active {
+			fmt.Fprint(os.Stderr, missingPack(os.Args[1], version))
+			dispatchExit(127)
+		}
 		dispatchExit(runCommandAdapter("pack", os.Args[1], os.Args[1], os.Args[2:]))
 	}
 	// Unknown first token — not a front-door verb, engine/obs command, or a
@@ -2377,7 +2381,7 @@ func wireExec(opts []interp.RunnerOption, posix bool, env []string, stdin io.Rea
 	// is re-executed isolated and inside @limit under `bashy limit`, which
 	// wraps the contained command so its guard watches that whole tree. In
 	// agent mode the host floors (limit.go) judge the command first.
-	mws = append(mws, outputMW, autofix.Handler(), recommend.Handler(), confirmHandler(), dryRunHandler(r), observeExec, defineSessionHandler(), gnuMakeHandler(), dagMakeHandler(), hostConvertersHandler(), coreutilsshell.Handler(), registeredHandler())
+	mws = append(mws, outputMW, autofix.Handler(), recommend.Handler(), confirmHandler(), dryRunHandler(r), observeExec, defineSessionHandler(), gnuMakeHandler(), dagMakeHandler(), hostConvertersHandler(), coreutilsshell.Handler(), registeredHandler(), packHandler)
 	if agentModeForEnv(env) {
 		mws = append(mws, hostFloorHandler())
 	}
