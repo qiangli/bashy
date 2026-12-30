@@ -1436,7 +1436,7 @@ PASS TestTurnBriefFallsBackToPoolHolder
 exit: 0
 
 ### A-152
-Browser. On `/team/`, a member whose plan limit is used up shows plain words with the local reset time (or without a time when unknown), and the Stop button remains usable.
+Browser. On `/team/`, a member whose plan limit is used up shows plain words with the local reset time (or without a time when unknown), and one button still ends the work. Its question says that the member can start something new when the limit is reset.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageShowsLimitStop
 PASS TestTeamPageShowsLimitStop
@@ -1552,5 +1552,13 @@ Browser. A Change button stands beside the assistant, the steward and each sprin
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChainInBrowser && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChoiceSurvivesRefresh
 PASS TestTeamChainInBrowser
 PASS TestTeamChoiceSurvivesRefresh
+```
+exit: 0
+
+### A-166
+Browser. A member has one state on `/team/`: working, stopped, limit reached or free. The chain and the list show the same word for it, with a mark that does not depend on colour. Working members stand first in the list and the count at the top agrees with it. Only work that the team started has a button to end it. No state line is cut off on a phone.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageStates
+PASS TestTeamPageStates
 ```
 exit: 0
