@@ -2078,6 +2078,7 @@ exit: 0
 
 - Bare `bashy` at a terminal prints a short summary of the last saved personal feed.
 - Empty standard input at EOF without a terminal prints the same brief.
+- POSIX startup settings keep the shell even at EOF.
 - The brief suggests `bashy -i` for terminal windows.
 - One line tells agents where to learn more.
 - The brief exits with status 0.

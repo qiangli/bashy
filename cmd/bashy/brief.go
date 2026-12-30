@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode"
@@ -16,6 +17,11 @@ import (
 
 func wantsBrief(args []string, in *os.File) bool {
 	if len(args) != 1 || invocationName(args[0]) != "bashy" || strings.HasPrefix(filepath.Base(args[0]), "-") {
+		return false
+	}
+	_, correct := os.LookupEnv("POSIXLY_CORRECT")
+	_, pedantic := os.LookupEnv("POSIX_PEDANTIC")
+	if correct || pedantic || slices.Contains(strings.Split(os.Getenv("SHELLOPTS"), ":"), "posix") {
 		return false
 	}
 	if in == nil {

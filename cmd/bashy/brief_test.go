@@ -90,6 +90,17 @@ func TestBriefScope(t *testing.T) {
 	}
 }
 
+func TestBriefPOSIX(t *testing.T) {
+	for key, value := range map[string]string{"POSIXLY_CORRECT": "", "POSIX_PEDANTIC": "1", "SHELLOPTS": "errexit:posix"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			if wantsBrief([]string{"bashy"}, nil) {
+				t.Error("POSIX shell intercepted")
+			}
+		})
+	}
+}
+
 func TestBriefRoutes(t *testing.T) {
 	f, err := os.CreateTemp(t.TempDir(), "stdin")
 	if err != nil {
