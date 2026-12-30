@@ -1749,11 +1749,18 @@ one, names Today, opens in its own window (`display: standalone`), carries
 and `scope` as Today's own directory — resolved against wherever this
 place actually answers from, loopback or behind a tunnel prefix alike —
 never the console origin that also hosts Sprint, Team and the launcher. It
-names no account, token, ticket, session or other secret.
+names no account, token, ticket, session or other secret. Both links carry
+`crossorigin="use-credentials"`: a signed-in-only place like this one must
+send its cookie on the manifest fetch itself, which browsers omit by
+default even same-origin — without it the browser gets the sign-in page
+back instead of JSON, and nothing installs. Icons and the offline worker
+need no equivalent attribute: both are ordinary same-origin image and
+classic-worker-script fetches, credentialed by default.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayManifestServed && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayManifestScopedBehindPrefix
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayManifestServed && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayManifestScopedBehindPrefix && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayDirectManifestLinkAndServiceWorkerRegistered
 PASS TestTodayManifestServed
 PASS TestTodayManifestScopedBehindPrefix
+PASS TestTodayDirectManifestLinkAndServiceWorkerRegistered
 ```
 exit: 0
 
@@ -1766,10 +1773,11 @@ PASS TestTodayManifestIconsServed
 exit: 0
 
 ### A-187
-The page relayed through the cloud links the same manifest and theme colour
-as the page opened directly, keeping the house identity of A-83, and that
-manifest names the relay's own forwarded place as its scope — never a bare
-origin root shared with whatever else answers there.
+The page relayed through the cloud links the same manifest (with the same
+`crossorigin="use-credentials"`, A-185) and theme colour as the page opened
+directly, keeping the house identity of A-83, and that manifest names the
+relay's own forwarded place as its scope — never a bare origin root shared
+with whatever else answers there.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedManifestLink && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedManifestScoped
 PASS TestTodayRelayedManifestLink
