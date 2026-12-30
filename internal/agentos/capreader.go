@@ -4,7 +4,9 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,9 +19,11 @@ import (
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bash/pathconv"
 	"github.com/qiangli/bash/syntax"
+	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/policy/advice"
+	"github.com/qiangli/yoke/pkg/src"
 )
 
 // effectReader reads what an argv would do at one place in a script. The
@@ -99,7 +103,7 @@ func (r effectReader) changedExcept(names []string, todayDir string) bool {
 		if !nameIn(k, names) {
 			return false
 		}
-		if k == "BASHY_TODAY_TEMPLATE_DIR" && todayDir != "" && nativeDir(v) == todayDir {
+		if k == "BASHY_TODAY_TEMPLATE_DIR" && todayDir != "" && sameDir(r.dir, v, todayDir) {
 			return false
 		}
 		if k == "BASHY_SELF" && os.Getenv(k) == "" && ownBinary(r.dir, v) {
@@ -115,17 +119,130 @@ func (r effectReader) changedExcept(names []string, todayDir string) bool {
 	})
 }
 
-// todayTemplateDir returns the today app folder when argv is the today.bsh
-// launcher handoff (`bashy --bashsharp <dir>/runner/engine.bsh ...`).
-func todayTemplateDir(argv []string) string {
+const shippedTodayEngineRel = "bundled/today/runner/engine.bsh"
+
+// shippedTodayEnginePaths lists the known filesystem locations where this
+// binary's shipped bundled/today/runner/engine.bsh can live (read-only; never
+// fetches or writes).
+func shippedTodayEnginePaths() []string {
+	rel := filepath.FromSlash(shippedTodayEngineRel)
+	var out []string
+	add := func(p string) {
+		if p != "" && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	if override := strings.TrimSpace(os.Getenv(adaptersRootEnv)); override != "" {
+		add(filepath.Join(override, rel))
+	}
+	if !certProfile() {
+		if home := strings.TrimSpace(src.Home()); home != "" {
+			if dir, err := src.ResolveCheckout(home, "bashy"); err == nil {
+				add(filepath.Join(dir, rel))
+			}
+		}
+	}
+	for _, root := range adapterCandidateRoots() {
+		add(filepath.Join(root, rel))
+	}
+	cacheRoots := embeddedAdapterCacheRoots()
+	if len(cacheRoots) > 0 {
+		// Exclude the world-writable temp fallback (same rule as embedded_defaults.go).
+		cacheRoots = cacheRoots[:len(cacheRoots)-1]
+	}
+	for _, home := range []string{os.Getenv("BASHY_HOME"), strings.TrimSpace(src.Home())} {
+		if home != "" {
+			cacheRoots = append([]string{filepath.Join(home, "cache", "embedded-adapters")}, cacheRoots...)
+		}
+	}
+	for _, sub := range []string{embeddedDefaultsDirName(), embeddedAdapterDigest("bundled/today/today.bsh")} {
+		if sub == "" {
+			continue
+		}
+		for _, cache := range cacheRoots {
+			add(filepath.Join(cache, sub, rel))
+		}
+	}
+	return out
+}
+
+func normalizeLF(b []byte) []byte {
+	return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
+}
+
+// sameDir reports whether candidate (resolved relative to baseDir, following
+// symlinks) names the same existing directory as wantDir.
+func sameDir(baseDir, candidate, wantDir string) bool {
+	if candidate == "" || wantDir == "" {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(pathconv.ToOS(baseDir, pathconv.JoinAbs(baseDir, candidate)))
+	if err != nil {
+		return false
+	}
+	ci, err := os.Stat(resolved)
+	if err != nil || !ci.IsDir() {
+		return false
+	}
+	wi, err := os.Stat(wantDir)
+	return err == nil && wi.IsDir() && os.SameFile(ci, wi)
+}
+
+// todayTemplateDir returns the resolved shipped today app folder when argv is
+// the today.bsh launcher handoff (`bashy --bashsharp <shipped>/runner/engine.bsh ...`).
+// Like ownBinary, it checks the real file's identity after resolving symlinks
+// against the known shipped origins and verifies the content matches the
+// embedded bundled/today/runner/engine.bsh.
+func todayTemplateDir(dir string, argv []string) string {
 	if len(argv) < 3 || (argv[1] != "--bashsharp" && argv[1] != "--bashpp") {
 		return ""
 	}
-	p := nativeDir(argv[2])
-	if filepath.Base(p) != "engine.bsh" || filepath.Base(filepath.Dir(p)) != "runner" {
+	target := pathconv.ToOS(dir, pathconv.JoinAbs(dir, argv[2]))
+	realTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
 		return ""
 	}
-	return filepath.Dir(filepath.Dir(p))
+	fi, err := os.Stat(realTarget)
+	if err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	targetDirInfo, err := os.Stat(filepath.Dir(filepath.Dir(realTarget)))
+	if err != nil || !targetDirInfo.IsDir() {
+		return ""
+	}
+	var matchedDir string
+	for _, cand := range shippedTodayEnginePaths() {
+		realCand, err := filepath.EvalSymlinks(cand)
+		if err != nil {
+			continue
+		}
+		ci, err := os.Stat(realCand)
+		if err != nil || !ci.Mode().IsRegular() || !os.SameFile(ci, fi) {
+			continue
+		}
+		candDir := filepath.Dir(filepath.Dir(realCand))
+		candDirInfo, err := os.Stat(candDir)
+		if err != nil || !candDirInfo.IsDir() || !os.SameFile(candDirInfo, targetDirInfo) {
+			continue
+		}
+		matchedDir = candDir
+		break
+	}
+	if matchedDir == "" {
+		return ""
+	}
+	shipped, err := fs.ReadFile(adapterembed.FS, shippedTodayEngineRel)
+	if err != nil {
+		return ""
+	}
+	got, err := os.ReadFile(realTarget)
+	if err != nil {
+		return ""
+	}
+	if !bytes.Equal(normalizeLF(got), normalizeLF(shipped)) {
+		return ""
+	}
+	return matchedDir
 }
 
 // foreignPath reports whether a PATH value has a directory bashy was not
@@ -259,7 +376,7 @@ func argumentsDecide(name string) bool {
 // script to the cap, unless this call would leave the cap behind or give it a
 // PATH it would then trust.
 func (r effectReader) bashyEffects(argv []string, depth int) []string {
-	if r.tainted || r.changedExcept(shellNames, todayTemplateDir(argv)) {
+	if r.tainted || r.changedExcept(shellNames, todayTemplateDir(r.dir, argv)) {
 		return nil // its settings decide where it keeps files and which tools it has
 	}
 	governed := !r.uncapped && !slices.ContainsFunc(r.paths(), foreignPath)

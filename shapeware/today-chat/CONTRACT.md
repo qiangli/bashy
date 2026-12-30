@@ -2083,7 +2083,7 @@ PASS TestTodayCaughtUpOmitsOpenQuestions
 exit: 0
 
 ### A-216
-`today` runs under a gateway `net,pure,read` cap while mismatched `BASHY_TODAY_TEMPLATE_DIR` overrides stay refused.
+`today` runs under a gateway `net,pure,read` cap only for the real shipped `runner/engine.bsh` (file identity and content verified after resolving symlinks); fake files with the same path shape, symlinks to other scripts or outside template directories, caller-controlled copies, and mismatched `BASHY_TODAY_TEMPLATE_DIR` overrides stay refused.
 ```console
 $ session gotest ./internal/agentos TestGatewayTodayAllowedUnderCap
 PASS TestGatewayTodayAllowedUnderCap

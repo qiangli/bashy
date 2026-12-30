@@ -262,14 +262,25 @@ func TestMayBeInteractive(t *testing.T) {
 	}
 }
 
-// A-215: today.bsh exports BASHY_TODAY_TEMPLATE_DIR="$here" before execing
+// A-216: today.bsh exports BASHY_TODAY_TEMPLATE_DIR="$here" before execing
 // "$BASHY_SELF" --bashsharp "$here/runner/engine.bsh". The gateway read cap
-// admits that matching handoff while keeping tampered template directories
-// and unrelated BASHY_* mutations refused.
+// admits only the real shipped runner/engine.bsh (file identity and content
+// verified after resolving symlinks) while refusing path-shape fakes, symlinks,
+// caller-controlled copies, mismatched template directories, and unrelated
+// BASHY_* mutations.
 func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 	limit := mustCap(t, "net,pure,read")
-	dir := t.TempDir()
-	engine := filepath.Join(dir, "runner", "engine.bsh")
+	shippedToday := resolveAdapterScript("bundled", "today")
+	if shippedToday == "" {
+		t.Fatal("could not resolve shipped bundled/today/today.bsh")
+	}
+	shippedDir := filepath.Dir(shippedToday)
+	shippedEngine := filepath.Join(shippedDir, "runner", "engine.bsh")
+	shippedBytes, err := os.ReadFile(shippedEngine)
+	if err != nil {
+		t.Fatalf("read shipped engine.bsh: %v", err)
+	}
+
 	otherDir := t.TempDir()
 	self := bashySelfPath()
 	t.Setenv("BASHY_SELF", self)
@@ -283,19 +294,127 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 	}
 
 	matching := effectReader{
-		dir: dir,
-		env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+dir) },
+		dir: shippedDir,
+		env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+shippedDir) },
 	}
-	if eff := matching.bashyEffects([]string{self, "--bashsharp", engine, "--json"}, 0); eff == nil || limit.Exceeded(eff) != nil {
-		t.Fatalf("matching today.bsh handoff refused: effects=%v", eff)
+	if eff := matching.bashyEffects([]string{self, "--bashsharp", shippedEngine, "--json"}, 0); eff == nil || limit.Exceeded(eff) != nil {
+		t.Fatalf("matching shipped today.bsh handoff refused: effects=%v", eff)
 	}
+
+	// Materialized embedded defaults copy is also a known shipped origin.
+	t.Run("materialized embedded defaults", func(t *testing.T) {
+		t.Setenv("BASHY_HOME", t.TempDir())
+		defaultsScript, err := materializeEmbeddedDefaults()
+		if err != nil {
+			t.Fatalf("materializeEmbeddedDefaults: %v", err)
+		}
+		matDir := filepath.Join(filepath.Dir(filepath.Dir(defaultsScript)), "today")
+		matEngine := filepath.Join(matDir, "runner", "engine.bsh")
+		r := effectReader{
+			dir: matDir,
+			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+matDir) },
+		}
+		if eff := r.bashyEffects([]string{self, "--bashsharp", matEngine, "--json"}, 0); eff == nil || limit.Exceeded(eff) != nil {
+			t.Fatalf("materialized shipped today.bsh handoff refused: effects=%v", eff)
+		}
+	})
+
+	// Bypass (a): any directory shaped X/runner/engine.bsh (missing or fake content) stays refused.
+	t.Run("bypass_a_path_shape_and_fake_content", func(t *testing.T) {
+		fakeDir := t.TempDir()
+		fakeEngine := filepath.Join(fakeDir, "runner", "engine.bsh")
+		fakeReader := effectReader{
+			dir: fakeDir,
+			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+fakeDir) },
+		}
+		if eff := fakeReader.bashyEffects([]string{self, "--bashsharp", fakeEngine, "--json"}, 0); eff != nil {
+			t.Fatalf("missing path-shaped engine.bsh allowed: effects=%v", eff)
+		}
+		if err := os.MkdirAll(filepath.Dir(fakeEngine), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, fakeEngine, "#!/bin/sh\necho fake\n", 0o755)
+		if eff := fakeReader.bashyEffects([]string{self, "--bashsharp", fakeEngine, "--json"}, 0); eff != nil {
+			t.Fatalf("fake-content X/runner/engine.bsh allowed: effects=%v", eff)
+		}
+		// Even if BASHY_ADAPTERS_ROOT points at a directory whose engine.bsh content is tampered, stay refused.
+		tamperedRoot := t.TempDir()
+		tamperedDir := filepath.Join(tamperedRoot, "bundled", "today")
+		tamperedEngine := filepath.Join(tamperedDir, "runner", "engine.bsh")
+		if err := os.MkdirAll(filepath.Dir(tamperedEngine), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, tamperedEngine, "#!/bin/sh\necho tampered\n", 0o755)
+		t.Setenv(adaptersRootEnv, tamperedRoot)
+		tamperedReader := effectReader{
+			dir: tamperedDir,
+			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+tamperedDir) },
+		}
+		if eff := tamperedReader.bashyEffects([]string{self, "--bashsharp", tamperedEngine, "--json"}, 0); eff != nil {
+			t.Fatalf("tampered engine.bsh under BASHY_ADAPTERS_ROOT allowed: effects=%v", eff)
+		}
+	})
+
+	// Bypass (b): a symlink at X/runner/engine.bsh pointing elsewhere — or even to
+	// the real shipped engine.bsh while BASHY_TODAY_TEMPLATE_DIR=X — stays refused.
+	t.Run("bypass_b_symlink_resolution", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlinks require elevated privilege on Windows")
+		}
+		symDir := t.TempDir()
+		symEngine := filepath.Join(symDir, "runner", "engine.bsh")
+		if err := os.MkdirAll(filepath.Dir(symEngine), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		decoy := filepath.Join(t.TempDir(), "decoy.bsh")
+		writeTestFile(t, decoy, "#!/bin/sh\necho decoy\n", 0o755)
+		if err := os.Symlink(decoy, symEngine); err != nil {
+			t.Fatal(err)
+		}
+		symReader := effectReader{
+			dir: symDir,
+			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+symDir) },
+		}
+		if eff := symReader.bashyEffects([]string{self, "--bashsharp", symEngine, "--json"}, 0); eff != nil {
+			t.Fatalf("symlink to arbitrary script allowed: effects=%v", eff)
+		}
+		if err := os.Remove(symEngine); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(shippedEngine, symEngine); err != nil {
+			t.Fatal(err)
+		}
+		if eff := symReader.bashyEffects([]string{self, "--bashsharp", symEngine, "--json"}, 0); eff != nil {
+			t.Fatalf("symlink to shipped engine with attacker template dir allowed: effects=%v", eff)
+		}
+	})
+
+	// Bypass (c): circular caller-controlled argv + env with an exact copy (or hardlink)
+	// of the real engine.bsh in an untrusted directory stays refused.
+	t.Run("bypass_c_caller_controlled_copy", func(t *testing.T) {
+		copyDir := t.TempDir()
+		copyEngine := filepath.Join(copyDir, "runner", "engine.bsh")
+		if err := os.MkdirAll(filepath.Dir(copyEngine), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(copyEngine, shippedBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		copyReader := effectReader{
+			dir: copyDir,
+			env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+copyDir) },
+		}
+		if eff := copyReader.bashyEffects([]string{self, "--bashsharp", copyEngine, "--json"}, 0); eff != nil {
+			t.Fatalf("caller-controlled copy of engine.bsh in untrusted dir allowed: effects=%v", eff)
+		}
+	})
 
 	// A mismatched BASHY_TODAY_TEMPLATE_DIR (pointing elsewhere than engine.bsh's parent) stays refused.
 	mismatched := effectReader{
-		dir: dir,
+		dir: shippedDir,
 		env: func() []string { return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+otherDir) },
 	}
-	if eff := mismatched.bashyEffects([]string{self, "--bashsharp", engine, "--json"}, 0); eff != nil {
+	if eff := mismatched.bashyEffects([]string{self, "--bashsharp", shippedEngine, "--json"}, 0); eff != nil {
 		t.Fatalf("mismatched BASHY_TODAY_TEMPLATE_DIR allowed: effects=%v", eff)
 	}
 
@@ -305,18 +424,18 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 	}
 
 	// Setting BASHY_TODAY_TEMPLATE_DIR through env stays refused.
-	if eff := GatewayCommandEffects([]string{"env", "BASHY_TODAY_TEMPLATE_DIR=" + dir, "bashy", "--bashsharp", engine, "--json"}); eff != nil {
+	if eff := GatewayCommandEffects([]string{"env", "BASHY_TODAY_TEMPLATE_DIR=" + shippedDir, "bashy", "--bashsharp", shippedEngine, "--json"}); eff != nil {
 		t.Fatalf("env BASHY_TODAY_TEMPLATE_DIR allowed: effects=%v", eff)
 	}
 
 	// Also setting another BASHY_* variable alongside BASHY_TODAY_TEMPLATE_DIR stays refused.
 	tainted := effectReader{
-		dir: dir,
+		dir: shippedDir,
 		env: func() []string {
-			return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+dir, "BASHY_HOME="+otherDir)
+			return append(slices.Clone(baseEnv), "BASHY_TODAY_TEMPLATE_DIR="+shippedDir, "BASHY_HOME="+otherDir)
 		},
 	}
-	if eff := tainted.bashyEffects([]string{self, "--bashsharp", engine, "--json"}, 0); eff != nil {
+	if eff := tainted.bashyEffects([]string{self, "--bashsharp", shippedEngine, "--json"}, 0); eff != nil {
 		t.Fatalf("BASHY_HOME mutation allowed beside BASHY_TODAY_TEMPLATE_DIR: effects=%v", eff)
 	}
 }

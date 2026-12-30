@@ -906,22 +906,20 @@ func adapterScriptPathForOS(p, goos string) string {
 	return p
 }
 
-func materializeEmbeddedAdapter(relSlash string) string {
+type embeddedAdapterFile struct {
+	name string
+	data []byte
+	perm os.FileMode
+}
+
+func prepareEmbeddedAdapter(relSlash string) (data, companion []byte, companionFiles []embeddedAdapterFile, digest string, ok bool) {
 	relSlash = layout.ResolveBundledPath(relSlash)
-	if relSlash == defaultsScriptRel {
-		p, err := materializeEmbeddedDefaults()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "bashy-defaults: %v\n", err)
-		}
-		return p
-	}
 	data, err := fs.ReadFile(adapterembed.FS, relSlash)
 	if err != nil {
-		return ""
+		return nil, nil, nil, "", false
 	}
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
 
-	var companion []byte
 	if (strings.HasPrefix(relSlash, "bundled/") || strings.HasPrefix(relSlash, "examples/")) && relSlash != embeddedOutpostHelper && bytes.Contains(data, []byte("outpost.bsh")) {
 		if raw, err := fs.ReadFile(adapterembed.FS, embeddedOutpostHelper); err == nil {
 			companion = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
@@ -934,30 +932,47 @@ func materializeEmbeddedAdapter(relSlash string) string {
 		h.Write([]byte{0})
 		h.Write(companion)
 	}
-	type adapterFile struct {
-		name string
-		data []byte
-		perm os.FileMode
-	}
-	var companionFiles []adapterFile
 	for _, file := range layout.Companions(relSlash, data) {
 		raw, err := fs.ReadFile(adapterembed.FS, path.Join(path.Dir(relSlash), file.Embedded))
 		if err != nil {
 			if file.Optional && errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			return ""
+			return nil, nil, nil, "", false
 		}
 		perm := os.FileMode(0o644)
 		if file.Executable {
 			perm = 0o755
 		}
-		companionFiles = append(companionFiles, adapterFile{file.Runtime, raw, perm})
+		companionFiles = append(companionFiles, embeddedAdapterFile{file.Runtime, raw, perm})
 		fmt.Fprintf(h, "\x00%s\x00%d\x00", file.Runtime, len(raw))
 		h.Write(raw)
 	}
 	sum := h.Sum(nil)
-	digest := hex.EncodeToString(sum[:16])
+	return data, companion, companionFiles, hex.EncodeToString(sum[:16]), true
+}
+
+func embeddedAdapterDigest(relSlash string) string {
+	_, _, _, digest, ok := prepareEmbeddedAdapter(relSlash)
+	if !ok {
+		return ""
+	}
+	return digest
+}
+
+func materializeEmbeddedAdapter(relSlash string) string {
+	relSlash = layout.ResolveBundledPath(relSlash)
+	if relSlash == defaultsScriptRel {
+		p, err := materializeEmbeddedDefaults()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "bashy-defaults: %v\n", err)
+		}
+		return p
+	}
+	data, companion, companionFiles, digest, ok := prepareEmbeddedAdapter(relSlash)
+	if !ok {
+		return ""
+	}
 
 	relSlash = layout.ResolveBundledPath(relSlash)
 	rel := filepath.FromSlash(relSlash)
