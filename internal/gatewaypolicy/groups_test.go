@@ -154,3 +154,25 @@ func TestWorkspaceDanglingHomeSymlinkRefused(t *testing.T) {
 		t.Fatalf("expected refusal naming dangling symlink %q and fix, got %v", linkHome, err)
 	}
 }
+
+func TestGroupArgvKeepsStrongerRule(t *testing.T) {
+	table := &Table{names: map[string]string{"sprint": "audit"}, effects: map[string]string{"write": "approve", "exec": "approve", "net": "allow", "cred": "never"}}
+	for _, tc := range []struct {
+		effects []string
+		want    string
+	}{
+		{[]string{"write"}, "audit"},
+		{[]string{"write", "net"}, "audit"},
+		{[]string{"write", "net", "exec"}, "approve"},
+		{[]string{"write", "cred", "exec"}, "never"},
+		{[]string{"write", "unknown"}, "never"},
+	} {
+		if got := table.GroupArgv("sprint", []string{"write"}, tc.effects); got != tc.want {
+			t.Errorf("%v: %s, want %s", tc.effects, got, tc.want)
+		}
+	}
+	table.names["sprint"] = "never"
+	if got := table.GroupArgv("sprint", []string{"write"}, []string{"write", "exec"}); got != "never" {
+		t.Fatal(got)
+	}
+}

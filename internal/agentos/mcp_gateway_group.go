@@ -87,7 +87,9 @@ func (p *gatewayPlan) classify(argv []string) (group string, effects []string) {
 			}
 			return "", nil
 		}
-		effects = atlas.NarrowEffects(argv, entry.Effects)
+		// Match the process-start check, including any manager this argv launches.
+		effects = atlas.ArgvEffects(argv, entry.Effects)
+		return p.table.GroupArgv(name, atlas.NarrowEffects(argv, entry.Effects), effects), effects
 	}
 	return p.table.Group(name, effects), effects
 }
@@ -190,8 +192,8 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 			// All other middleware, schema checks and the host claim still run.
 			if call.Params.Name == "run_tool" && in.Name != "bashy" {
 				var base []string
-				if entry, ok := gatewayEntry(in.Name); ok {
-					base = atlas.NarrowEffects(argv, entry.Effects)
+				if _, ok := gatewayEntry(in.Name); ok {
+					base = effects
 				}
 				if err := policy.Check(in.Name, base); err != nil {
 					var fields map[string]json.RawMessage
@@ -305,6 +307,15 @@ func (p *gatewayPlan) dispatch(in yokemcp.RunToolInput) func(interp.ExecHandlerF
 			} else if cmd := p.registered(leaf.Name); cmd != nil {
 				stdout, stderr, exit = gatewayRegisteredRun(ctx, *cmd, leaf)
 			} else if gatewayVerb(leaf.Name) {
+				// The outer interpreter also has the host's baseline grants.
+				// Only the approved argv's effects travel into this child.
+				if group == "approve" {
+					approved, err := advice.ParseCap(strings.Join(eff, ","))
+					if err != nil {
+						return err
+					}
+					ctx = advice.WithCap(ctx, approved)
+				}
 				stdout, stderr, exit = gatewayVerbRun(ctx, leaf)
 			} else {
 				rc := &tool.RunContext{Ctx: ctx, Dir: hc.Dir, Env: append(slices.Clone(env), gatewayCapEnv(ctx)...), FS: tool.NewLocalFS(), Stdio: tool.Stdio{In: hc.Stdin, Out: hc.Stdout, Err: hc.Stderr}}

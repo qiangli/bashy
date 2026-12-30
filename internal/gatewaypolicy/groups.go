@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
@@ -103,7 +104,25 @@ func (t *Table) Group(name string, effects []string) string {
 	if len(effects) == 0 {
 		return "never"
 	}
-	group := "allow"
+	return t.include("allow", effects)
+}
+
+// GroupArgv applies a name override only to the verb's own effects.
+// Additional effects of this invocation still pass through the effect table.
+func (t *Table) GroupArgv(name string, own, effects []string) string {
+	group := t.Group(name, own)
+	for _, effect := range effects {
+		if !slices.Contains(own, effect) {
+			group = t.include(group, []string{effect})
+		}
+	}
+	return group
+}
+
+func (t *Table) include(group string, effects []string) string {
+	if group == "never" {
+		return group
+	}
 	for _, effect := range effects {
 		switch t.effects[effect] {
 		case "allow":

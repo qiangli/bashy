@@ -451,6 +451,14 @@ PASS TestLocalPrepareKeepsCaller
 ```
 exit: 0
 
+### A-57
+A sprint start with instructions waits for approval of that command.
+```console
+$ session gotest ./internal/agentos TestGatewaySprintStartInstructionWaitsForApproval
+PASS TestGatewaySprintStartInstructionWaitsForApproval
+```
+exit: 0
+
 ### A-58
 A sprint comment names the signed-in owner and assistant. A missing lease token remains visible.
 ```console
@@ -472,6 +480,14 @@ A launched manager and its worker each have their own identity.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/agentlaunch TestLaunchedAgentAndChildKeepOwnName
 PASS TestLaunchedAgentAndChildKeepOwnName
+```
+exit: 0
+
+### A-61
+Approval covers only the command and effects the person reviewed.
+```console
+$ session gotest ./internal/agentos TestGatewayApprovalBindsTheExactArgv
+PASS TestGatewayApprovalBindsTheExactArgv
 ```
 exit: 0
 
