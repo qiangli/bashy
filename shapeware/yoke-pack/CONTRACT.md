@@ -10,6 +10,7 @@ Run the judge with Go from this checkout. Each numbered assertion names its test
 6. Fields — Ignore additive manifest fields and preserve unfamiliar shared record fields across writes. Incompatible changes require a new interface.
 7. Trust — Require an exact version and a matching SHA-256 from the checked Go module. Reject incomplete or corrupt input without changing the selection.
 8. Failure — Report fallback once on stderr. For a lost pack-only command give the exact recovery command.
+9. Taken — Reservation is asked when a pack is installed, not at a start, in status or at undo. A name that somebody else holds takes only itself from the pack. A command the person registered (`bashy commands add`), before or after the install, wins for that name at the front door and in the shell, and lists show the name once. A name bashy reserves later stays with bashy. The other names keep running.
 
 ## Fixed for ever — manifest, hashes and launch
 
@@ -27,7 +28,7 @@ All three fields are required. Reject missing, null or wrongly typed values.
   and higher requirements before switching.
 - `commands` is an array of objects such as `{"name":"mb"}`. Only an empty
   array means no commands. Each name must be unique, match
-  `^[a-z][a-z0-9-]*$` and pass the foundation and reserved-name checks.
+  `^[a-z][a-z0-9-]*$` and pass the foundation and reserved-name checks when the pack is installed.
   Ignore unknown fields in both the manifest and each command object.
 
 A nonempty pack includes one executable named `yoke` (`yoke.exe` on Windows).

@@ -188,15 +188,62 @@ func (f *packFixture) run(want int, args ...string) (string, string) {
 func TestYokePackNames(t *testing.T) {
 	f := newPackFixture(t)
 	f.install(firstPack, packProbe, f.probe())
-	for _, name := range []string{"self", "approve", "ask", "claim", "contain", "secret", "git", "outpost", "upkeep", "remote", "shape", "yoke", "fleet", "cat", "cd", "../tool"} {
+	for _, name := range []string{"self", "approve", "ask", "claim", "contain", "secret", "git", "outpost", "upkeep", "remote", "shape", "yoke", "fleet", "cat", "cd"} {
 		f.stage(secondPack, fmt.Sprintf(`[{"name":%q}]`, name), nil)
 		f.refuse(secondPack, "reserved")
 	}
+	f.stage(secondPack, `[{"name":"../tool"}]`, nil)
+	f.refuse(secondPack, "invalid")
 	for _, args := range [][]string{{"commands"}, {"help", "pack-probe"}, {"pack-probe", "--help"}} {
 		out, _ := f.run(0, args...)
 		if !strings.Contains(out, "pack-probe") {
 			t.Fatalf("missing name in %v: %s", args, out)
 		}
+	}
+}
+
+// One name that somebody else holds takes only that name from the pack.
+func TestYokePackTaken(t *testing.T) {
+	f := newPackFixture(t)
+	probe := f.probe()
+	const two = `[{"name":"pack-a"},{"name":"pack-b"}]`
+	mine := func(name string) {
+		t.Helper()
+		f.run(0, "commands", "add", name, "--set", "script=echo mine", "--set", "effects.0=read")
+		if out, _ := f.run(0, name); !strings.Contains(out, "mine") {
+			t.Fatalf("%s: the person's command did not win: %s", name, out)
+		}
+	}
+	other := func() {
+		t.Helper()
+		if out, msg := f.run(0, "pack-b", "x"); !strings.Contains(out, "pack-b") || msg != "" {
+			t.Fatal(out, msg)
+		}
+		if out, _ := f.run(0, "yoke", "status"); strings.Contains(out, "unavailable") {
+			t.Fatal(out)
+		}
+	}
+	f.install(firstPack, two, probe)
+	mine("pack-a") // registered after the install
+	other()
+	if names := packNames(); !slices.Equal(names, []string{"pack-b"}) {
+		t.Fatalf("listed names %v", names)
+	}
+	f.install(secondPack, two, probe) // and before one
+	other()
+	f.run(0, "yoke", "update", "--undo")
+	other()
+
+	// bashy reserves a name after the install: it stays with bashy.
+	yokeStore.Reserved = func(name string) bool { return name == "pack-a" || packReserved(name) }
+	f.stage("v0.3.0", two, probe)
+	f.refuse("v0.3.0", "reserved")
+	yokeStore.Reserved = packReserved
+	f.install("v0.3.0", two, probe)
+	yokeStore.Reserved = func(name string) bool { return name == "pack-a" || packReserved(name) }
+	packCheck(t, yokeStore.Undo())
+	if p := yokeStore.Packs("pack-b")[0]; p.Problem != "" || p.Program == "" {
+		t.Fatalf("other name lost: %+v", p)
 	}
 }
 

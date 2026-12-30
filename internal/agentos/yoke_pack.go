@@ -11,6 +11,8 @@ import (
 	"github.com/qiangli/yoke/pkg/fleet"
 )
 
+// packReserved names what no pack may bring. A command that the person
+// registered is not here: it wins for its own name and the rest installs.
 func packReserved(name string) bool {
 	// Only adapters with the original front door still in charge may move.
 	if reason := yokeReason[name]; reason != "" {
@@ -22,9 +24,6 @@ func packReserved(name string) bool {
 		return true
 	}
 	if _, ok := reservedCommandName(name); ok {
-		return true
-	}
-	if _, ok := registeredLookup(name); ok {
 		return true
 	}
 	if _, ok := lookupShippedTool(name); ok {
@@ -83,7 +82,7 @@ func packNames() []string {
 	p := yokeStore.Packs("*")[0]
 	if p.Problem == "" {
 		for _, name := range p.Names {
-			if yokeReason[name] == "" {
+			if !packTaken(name) {
 				names = append(names, name)
 			}
 		}
@@ -91,12 +90,19 @@ func packNames() []string {
 	return names
 }
 
-func packCommand(name string) (version string, active bool) {
-	if yokeReason[name] != "" {
-		return "", false
+// packTaken reports whether a pack name belongs to somebody else by now: to
+// bashy itself or to a command the person registered.
+func packTaken(name string) bool {
+	if yokeReason[name] != "" || packReserved(name) {
+		return true
 	}
+	_, registered := registeredLookup(name)
+	return registered
+}
+
+func packCommand(name string) (version string, active bool) {
 	version, active = yokeStore.CommandVersion(name)
-	if version != "" && packReserved(name) {
+	if version != "" && packTaken(name) {
 		return "", false
 	}
 	return version, active
