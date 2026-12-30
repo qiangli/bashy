@@ -6,7 +6,7 @@ Invocation, flags, shell modes, Bash 5.3 compatibility notes and development. Ba
 ```sh
 bashy script.sh arg1 arg2      # run a script
 bashy -c 'echo "$BASH_VERSION"'# run a command string
-bashy                          # interactive shell
+bashy -i                       # interactive shell
 echo 'echo hi' | bashy         # read a script from stdin
 ```
 
