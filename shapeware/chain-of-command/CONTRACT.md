@@ -1556,7 +1556,7 @@ PASS TestTeamChoiceSurvivesRefresh
 exit: 0
 
 ### A-166
-Browser. A member has one state on `/team/`: working, stopped, limit reached or free. Working means a task in hand, or a role whose holder runs. The chain and the list show the same word for it, with a mark that does not depend on colour. Working members stand first in the list and the count at the top agrees with it. Only work that the team started has a button to end it. No name, role or state is cut off on a phone.
+Browser. A member has one state on `/team/`: working, stopped, limit reached or free. Working means a task in hand, or a role whose holder runs. The chain and the list show the same word for it, with a mark that does not depend on colour. A holder of a role who is not a member and is not seen running has no mark, as nobody here knows. Working members stand first in the list and the count at the top agrees with it. Only work that the team started has a button to end it. No name, role or state is cut off on a phone.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageStates
 PASS TestTeamPageStates
