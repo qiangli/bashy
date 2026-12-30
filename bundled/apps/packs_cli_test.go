@@ -19,6 +19,11 @@ func TestSubmissionPacksCLI(t *testing.T) {
 	if err != nil {
 		t.Skip("bashy required on PATH for adapter tests")
 	}
+	// Artisan and Workflow are in examples only: beside this folder there, not here.
+	packs := ".."
+	if _, err := os.Stat("../artisan/artisan.bsh"); err != nil {
+		packs = "../../examples"
+	}
 	dir := t.TempDir()
 	caches, err := exec.Command("go", "env", "-json", "GOCACHE", "GOMODCACHE").Output()
 	if err != nil {
@@ -42,7 +47,7 @@ case "$1" in
     echo '{"status_code":200,"body":{"works":[{"id":"tour","title":"Studio","summary":"Hand binding"}]}}'
     ;;
   apps) shift; exec "$CLI" --bashsharp apps.bsh "$@" ;;
-  workflow) shift; exec "$CLI" --bashsharp ../workflow/workflow.bsh "$@" ;;
+  workflow) shift; exec "$CLI" --bashsharp "$PACKS/workflow/workflow.bsh" "$@" ;;
   *) echo "$1" >> "$BASHY_HOME/unexpected"; exit 1 ;;
 esac
 `
@@ -52,7 +57,7 @@ esac
 	call := func(script string, args ...string) []byte {
 		t.Helper()
 		cmd := exec.Command(bin, append([]string{"--bashsharp", script}, args...)...)
-		cmd.Env = append(env, "BASHY_HOME="+dir, "BASHY_HINTS=off", "CLI="+bin,
+		cmd.Env = append(env, "BASHY_HOME="+dir, "BASHY_HINTS=off", "CLI="+bin, "PACKS="+packs,
 			"ARTISAN_BASHY_BIN="+shim, "WORKFLOW_BASHY_BIN="+shim, "ARTISAN_PASSCODE=never-send",
 			"GOWORK=off", "GOPROXY=off")
 		out, err := cmd.Output()
@@ -70,7 +75,7 @@ esac
 	}
 	var drafts []draft
 	const home = "https://studio.example.org/"
-	out := call("../artisan/artisan.bsh", "share", "tour", "--url", "http://127.0.0.1:18191", "--home", home, "--json")
+	out := call(packs+"/artisan/artisan.bsh", "share", "tour", "--url", "http://127.0.0.1:18191", "--home", home, "--json")
 	if err := json.Unmarshal(out, &drafts); err != nil || len(drafts) != 6 {
 		t.Fatalf("social drafts: %v %s", err, out)
 	}
@@ -95,7 +100,7 @@ esac
 			var sheet struct {
 				Fields []struct{ Label, Value string }
 			}
-			raw := call("../workflow/workflow.bsh", "submit", "preview", "--id", d.ID, "--json")
+			raw := call(packs+"/workflow/workflow.bsh", "submit", "preview", "--id", d.ID, "--json")
 			if err := json.Unmarshal(raw, &sheet); err != nil || d.Route != "sheet" {
 				t.Fatalf("sheet preview: %v %s", err, raw)
 			}
@@ -116,7 +121,7 @@ esac
 	if err := os.WriteFile(source, []byte(`{"title":"Sample","body":"Demo","budget":"100","traction":"3","home":"https://demo.example.org"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	out = call("../workflow/workflow.bsh", "submit", "draft", "--source", source, "--pack", pack, "--json")
+	out = call(packs+"/workflow/workflow.bsh", "submit", "draft", "--source", source, "--pack", pack, "--json")
 	if err := json.Unmarshal(out, &drafts); err != nil || len(drafts) != 2 ||
 		drafts[0].Fields["budget"] != "100" || drafts[1].Fields["traction"] != "3" ||
 		drafts[1].Fields["budget"] != "" || drafts[0].Fields["traction"] != "" {
