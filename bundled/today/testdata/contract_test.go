@@ -1224,7 +1224,7 @@ func TestAppRowsOnToday(t *testing.T) {
 func TestPushHealthNamesAStaleToday(t *testing.T) {
 	home := t.TempDir()
 	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
-	if got := pushHealth(home, now); len(got) != 1 || !strings.Contains(got[0].Summary, "never reached the hub") || got[0].Next != "bashy brief push" {
+	if got := pushHealth(home, now); len(got) != 1 || !strings.Contains(got[0].Summary, "never reached the hub") || got[0].Next != "bashy today push" {
 		t.Fatalf("no push yet = %+v", got)
 	}
 	state := filepath.Join(home, "apps", "today", "last_pushed_digest")
@@ -1244,7 +1244,7 @@ func TestPushHealthNamesAStaleToday(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := pushHealth(home, now)
-	if len(got) != 1 || !strings.Contains(got[0].Summary, "2h30m0s ago") || !strings.Contains(got[0].Summary, "bashy brief install") {
+	if len(got) != 1 || !strings.Contains(got[0].Summary, "2h30m0s ago") || !strings.Contains(got[0].Summary, "bashy today install") {
 		t.Fatalf("stale push = %+v", got)
 	}
 }

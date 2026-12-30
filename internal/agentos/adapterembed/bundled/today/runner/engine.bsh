@@ -652,7 +652,7 @@ func (c *composer) approvals(group string) []item {
 					c.mu.Unlock()
 				} else if _, err := c.exec("chat", "send", to, line); err != nil {
 					c.mu.Lock()
-					c.errs = append(c.errs, fmt.Sprintf("approval %s could not be sent to %s: %v. Run bashy chat send %s to retry, then bashy brief", id, to, err, quote(to)))
+					c.errs = append(c.errs, fmt.Sprintf("approval %s could not be sent to %s: %v. Run bashy chat send %s to retry, then bashy today", id, to, err, quote(to)))
 					c.mu.Unlock()
 				}
 			}
@@ -690,9 +690,9 @@ func (c *composer) approvals(group string) []item {
 			at = c.since.Format(time.RFC3339Nano)
 		}
 		items = append(items, item{"xapprove:" + w.ID, "approve", at, w.Title, summary,
-			"bashy brief answer " + quote(w.ID) + " allow", []answer{
-				{"Yes", "bashy brief answer " + quote(w.ID) + " allow"},
-				{"No", "bashy brief answer " + quote(w.ID) + " deny"},
+			"bashy today answer " + quote(w.ID) + " allow", []answer{
+				{"Yes", "bashy today answer " + quote(w.ID) + " allow"},
+				{"No", "bashy today answer " + quote(w.ID) + " deny"},
 			}, ""})
 	}
 	return items
@@ -1195,7 +1195,7 @@ func (c *composer) appRows() []item {
 			}
 			if env.StatusCode >= 500 {
 				mu.Lock()
-				c.errs = append(c.errs, fmt.Sprintf("app %s answered %d for its Brief rows. Run bashy app show %s and open the app to see why.", name, env.StatusCode, name))
+				c.errs = append(c.errs, fmt.Sprintf("app %s answered %d for its Today rows. Run bashy app show %s and open the app to see why.", name, env.StatusCode, name))
 				mu.Unlock()
 				return
 			}
@@ -2133,9 +2133,9 @@ func pushHealth(home string, now time.Time) []item {
 		return nil
 	}
 	return []item{{ID: "today-push-stale", Source: "today", Time: at,
-		Title:   "Your assistants see an older copy of Brief",
-		Summary: "This copy of Brief " + when + ", so Duet, Dots and other assistants show that copy. bashy brief push shows why; bashy brief install re-registers the scheduled push.",
-		Next:    "bashy brief push"}}
+		Title:   "Your assistants see an old today",
+		Summary: "This today " + when + ", so Duet, Dots and other assistants show that copy. bashy today push shows why; bashy today install re-registers the scheduled push.",
+		Next:    "bashy today push"}}
 }
 
 // stableTodayDigest is what the push compares with the last successful one:
@@ -2774,7 +2774,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	if *group == "" && len(notices) != 0 {
 		items := make([]item, 0, len(notices))
 		for i, notice := range notices {
-			items = append(items, item{ID: fmt.Sprintf("today-recovery-%d", i), Source: "today", Title: "Earlier Brief data", Summary: notice})
+			items = append(items, item{ID: fmt.Sprintf("today-recovery-%d", i), Source: "today", Title: "Earlier Today data", Summary: notice})
 		}
 		doc.Sections = append([]section{{ID: "today-recovery", Title: "Needs you", Items: items}}, doc.Sections...)
 	}
@@ -2837,7 +2837,7 @@ func page(w io.Writer, doc document) error {
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, runner, time.Now().UTC()); err != nil {
-		fmt.Fprintln(os.Stderr, "brief:", err)
+		fmt.Fprintln(os.Stderr, "today:", err)
 		os.Exit(1)
 	}
 }
