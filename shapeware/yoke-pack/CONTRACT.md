@@ -89,4 +89,6 @@ is at most 1024 bytes. Check the signature against a separately supplied key
 and the payloads against the exact checksum module before pinning the common
 digest in bashy. On a fresh paired install, including offline, check the
 embedded empty manifest against that pin. Preserve existing choices and undo.
-A missing or incorrect pin leaves the built-ins available with one warning.
+An unpinned build silently keeps the built-ins. With a pin, a missing or
+refused pack leaves them available with one warning naming the update command
+(TestSelfInstallFirstPackWarning).

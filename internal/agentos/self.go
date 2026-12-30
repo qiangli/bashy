@@ -139,8 +139,11 @@ func bashyReleaseBaseURL(version string) string {
 var firstPackSHA256 string
 
 func installFirstPack(stderr io.Writer) {
+	if firstPackSHA256 == "" {
+		return
+	}
 	if err := yokeStore.InstallFirst(firstPackSHA256); err != nil {
-		fmt.Fprintln(stderr, "bashy: first yoke pack missing or refused, continuing with built-in commands")
+		fmt.Fprintln(stderr, "bashy: first yoke pack missing or refused, continuing with built-in commands. Stage the pack and cache its checksums, then run bashy yoke update v0.1.0")
 	}
 }
 

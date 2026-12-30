@@ -1,5 +1,8 @@
 # First empty yoke pack
 
+A pack-aware bashy may ship first with no pin and no install warning.
+After publication, use the manual staging and update steps below on that
+build. Only a build pinned before freeze brings the first pack along.
 1. Rehearse offline with cached dependencies and a clean yoke checkout.
    From tools/release set YOKE_RELEASE_SRC to its absolute path and run
    `GOWORK=off GOPROXY=off go test -count=1 -v -run '^TestYokeRelease$' .`

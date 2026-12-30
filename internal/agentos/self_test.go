@@ -414,12 +414,15 @@ func TestSelfInstallFirstPackWarning(t *testing.T) {
 	t.Setenv("BASHY_HOME", root)
 	old := firstPackSHA256
 	defer func() { firstPackSHA256 = old }()
-	for _, pin := range []string{"", "wrong"} {
-		firstPackSHA256 = pin
-		var stderr bytes.Buffer
-		installFirstPack(&stderr)
-		if strings.Count(stderr.String(), "\n") != 1 || !strings.Contains(stderr.String(), "continuing with built-in commands") || yokeStore.Packs("")[0].Version != "" {
-			t.Fatalf("pin %q: %s", pin, stderr.String())
-		}
+	var stderr bytes.Buffer
+	firstPackSHA256 = ""
+	installFirstPack(&stderr)
+	if stderr.Len() != 0 || yokeStore.Packs("")[0].Version != "" {
+		t.Fatalf("unpinned install: %s", stderr.String())
+	}
+	firstPackSHA256 = "wrong"
+	installFirstPack(&stderr)
+	if strings.Count(stderr.String(), "\n") != 1 || !strings.Contains(stderr.String(), "bashy yoke update v0.1.0") || yokeStore.Packs("")[0].Version != "" {
+		t.Fatalf("refused pack: %s", stderr.String())
 	}
 }
