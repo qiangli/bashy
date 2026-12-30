@@ -1909,3 +1909,15 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitSafetyNoSec
 PASS TestTodayWaitSafetyNoSecretsNoPermissionButtons
 ```
 exit: 0
+
+### A-195
+Browser. A still Claude Code Bash permission prompt in the 2.1.112 layout
+(“Do you want to proceed?” followed by numbered choices) appears once
+in Needs you and in chat, including silently at page load. Only a viewer
+who may type in that terminal sees this question. Open terminal selects
+that session at phone and desktop widths. No answer is sent from chat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitClaudePermission
+PASS TestTodayWaitClaudePermission
+```
+exit: 0

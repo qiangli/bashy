@@ -76,3 +76,4 @@
     - A-192 types an answer only while the screen still shows exactly that prompt, tells the person when it changed, and removes the entry when the prompt is gone.
     - A-193 shows a long quiet with no recognised prompt as quiet minutes with one Open terminal button that types nothing.
     - A-194 answers only for a person who may already write to that terminal, gives a permission question no answer buttons, and never shows or types a sign-in prompt.
+    - A-195 shows the Claude Code Bash permission question to the terminal writer and opens that session without typing.
