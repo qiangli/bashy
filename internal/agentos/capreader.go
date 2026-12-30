@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -285,10 +286,77 @@ func stagedTodayEnv(baseEnv []string, stageDir, ownBin string, g GatewayCap) []s
 	return out
 }
 
+// refuseGatewayTodayArgs checks the arguments passed to today under a gateway
+// cap. Only the reading forms of the first page (none, --json, --html,
+// --group, --topic, --host, refresh) are accepted. Writing subcommands
+// (answer, install, push, seen) and any unknown word or flag are refused with
+// a sentence naming the right way.
+func refuseGatewayTodayArgs(args []string) string {
+	i := 0
+	isRefresh := false
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		switch args[0] {
+		case "refresh":
+			isRefresh = true
+			i = 1
+		case "answer":
+			return "bashy: today answer: refused under a gateway cap. An assistant cannot answer approval requests directly; use propose_answer so the signed-in owner can confirm, or run `bashy today answer` at the machine.\n"
+		case "install":
+			return "bashy: today install: refused under a gateway cap. Run `bashy today install` at the machine.\n"
+		case "push":
+			return "bashy: today push: refused under a gateway cap. Run `bashy today push` at the machine.\n"
+		case "seen":
+			return "bashy: today seen: refused under a gateway cap because it writes last_seen. Run `bashy today seen` at the machine.\n"
+		default:
+			return fmt.Sprintf("bashy: today: %q is refused under a gateway cap; only the reading forms (--json, --html, --group, --topic, --host, refresh) are allowed. Run other today commands at the machine.\n", args[0])
+		}
+	}
+	for ; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "-") || a == "-" || a == "--" {
+			return fmt.Sprintf("bashy: today: %q is refused under a gateway cap; only the reading forms (--json, --html, --group, --topic, --host, refresh) are allowed. Run other today commands at the machine.\n", a)
+		}
+		spec := a[1:]
+		if strings.HasPrefix(a, "--") {
+			spec = a[2:]
+		}
+		name, _, hasEq := strings.Cut(spec, "=")
+		switch name {
+		case "json", "html":
+			if hasEq || isRefresh {
+				return fmt.Sprintf("bashy: today: %q is refused under a gateway cap; only the reading forms (--json, --html, --group, --topic, --host, refresh) are allowed. Run other today commands at the machine.\n", a)
+			}
+		case "group", "topic", "host":
+			if isRefresh && name != "group" {
+				return fmt.Sprintf("bashy: today: %q is refused under a gateway cap with refresh; only `today refresh [--group GROUP]` is allowed. Run other today commands at the machine.\n", a)
+			}
+			if !hasEq {
+				if i+1 >= len(args) {
+					return fmt.Sprintf("bashy: today: %q requires a value; only the reading forms (--json, --html, --group, --topic, --host, refresh) are allowed under a gateway cap.\n", a)
+				}
+				i++
+			}
+		default:
+			return fmt.Sprintf("bashy: today: %q is refused under a gateway cap; only the reading forms (--json, --html, --group, --topic, --host, refresh) are allowed. Run other today commands at the machine.\n", a)
+		}
+	}
+	return ""
+}
+
 // runEmbeddedToday stages the entire embedded bundled/today tree into a new
 // private per-call folder, scrubs the child environment, and executes the
 // embedded runner/engine.bsh using this process's own binary.
 func runEmbeddedToday(ctx context.Context, todayArgs []string, g GatewayCap) error {
+	return runEmbeddedTodayIO(ctx, todayArgs, g, safeHandlerStderr(ctx))
+}
+
+func runEmbeddedTodayIO(ctx context.Context, todayArgs []string, g GatewayCap, stderr io.Writer) error {
+	if msg := refuseGatewayTodayArgs(todayArgs); msg != "" {
+		if stderr != nil {
+			fmt.Fprint(stderr, msg)
+		}
+		return interp.ExitStatus(capDeniedStatus)
+	}
 	stageDir, stagedEngine, cleanup, err := stageTodayTree()
 	if err != nil {
 		return err
@@ -308,12 +376,25 @@ func runEmbeddedToday(ctx context.Context, todayArgs []string, g GatewayCap) err
 // nested test binary.
 var runStagedToday = execStagedToday
 
-func execStagedToday(ctx context.Context, stageDir string, args, env []string) error {
+func handlerStdio(ctx context.Context) (stdin io.Reader, stdout, stderr io.Writer, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
 	hc := interp.HandlerCtx(ctx)
+	return hc.Stdin, hc.Stdout, hc.Stderr, true
+}
+
+func execStagedToday(ctx context.Context, stageDir string, args, env []string) error {
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = stageDir
 	cmd.Env = env
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = hc.Stdin, hc.Stdout, hc.Stderr
+	if stdin, stdout, stderr, ok := handlerStdio(ctx); ok {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	} else {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	}
 	err := cmd.Run()
 	if err == nil {
 		return nil

@@ -6,6 +6,7 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -822,6 +823,79 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 						}
 					}
 				})
+			})
+		}
+	})
+
+	// Must 1: under a gateway cap, only the reading forms of the first page
+	// are accepted; answer, install, push, seen, and any unknown word/flag
+	// are refused with a sentence naming the right way.
+	t.Run("reading_forms_only", func(t *testing.T) {
+		allowed := []struct {
+			name string
+			args string
+		}{
+			{"none", ""},
+			{"json", "--json"},
+			{"html", "--html"},
+			{"group_space", "--group team"},
+			{"group_eq", "--group=team"},
+			{"topic_space", "--topic release"},
+			{"topic_eq", "--topic=release"},
+			{"host_space", "--host desk"},
+			{"host_eq", "--host=desk"},
+			{"refresh", "refresh"},
+			{"refresh_group", "refresh --group team"},
+			{"combo_json_topic", "--json --topic release"},
+		}
+		for _, tc := range allowed {
+			t.Run("allow_"+tc.name, func(t *testing.T) {
+				script := "export BASHY_TODAY_TEMPLATE_DIR=" + shippedDir + "\nexec $BASHY_LINK --bashsharp " + shippedEngine
+				if tc.args != "" {
+					script += " " + tc.args
+				}
+				script += "\n"
+				cap, out, runErr := runCappedToday(t, shippedDir, script, nil, nil)
+				if runErr != nil {
+					t.Fatalf("reading form %q refused: %v\n%s", tc.args, runErr, out)
+				}
+				assertEmbeddedTree(t, cap, shippedDir)
+			})
+		}
+
+		refused := []struct {
+			name     string
+			args     string
+			wantHint string
+		}{
+			{"answer", "answer req-1 allow", "propose_answer"},
+			{"install", "install", "at the machine"},
+			{"push", "push", "at the machine"},
+			{"seen", "seen", "at the machine"},
+			{"unknown_word", "wibble", "reading forms"},
+			{"unknown_flag", "--bogus", "reading forms"},
+			{"base_flag", "--base", "reading forms"},
+			{"defaults_from", "--defaults-from team", "reading forms"},
+			{"heartbeat", "--heartbeat", "reading forms"},
+			{"scheduled", "--scheduled", "reading forms"},
+			{"json_then_answer", "--json answer req-1 allow", "reading forms"},
+			{"double_dash_answer", "-- answer req-1 allow", "reading forms"},
+			{"refresh_then_answer", "refresh answer req-1 allow", "reading forms"},
+		}
+		for _, tc := range refused {
+			t.Run("refuse_"+tc.name, func(t *testing.T) {
+				script := "export BASHY_TODAY_TEMPLATE_DIR=" + shippedDir + "\nexec $BASHY_LINK --bashsharp " + shippedEngine + " " + tc.args + "\n"
+				cap, out, runErr := runCappedToday(t, shippedDir, script, nil, nil)
+				var status interp.ExitStatus
+				if !errors.As(runErr, &status) || int(status) != capDeniedStatus {
+					t.Fatalf("non-reading form %q: err=%v (want exit %d)\n%s", tc.args, runErr, capDeniedStatus, out)
+				}
+				if cap.called {
+					t.Fatalf("non-reading form %q still invoked staged runner", tc.args)
+				}
+				if !strings.Contains(strings.ToLower(out), strings.ToLower(tc.wantHint)) {
+					t.Fatalf("refusal for %q missing guidance %q:\n%s", tc.args, tc.wantHint, out)
+				}
 			})
 		}
 	})

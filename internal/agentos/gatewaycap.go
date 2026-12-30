@@ -972,6 +972,18 @@ func CheckGatewayProcessStart(argv0 string, args []string, stderr io.Writer) (in
 		if script, ok := dashCScript(args); ok {
 			return checkScriptStart(g, script, stderr)
 		}
+		if args[0] == "today" {
+			if msg := refuseGatewayTodayArgs(args[1:]); msg != "" {
+				fmt.Fprint(stderr, msg)
+				return capDeniedStatus, true
+			}
+		}
+		if isTodayCall(append([]string{"bashy"}, args...)) {
+			if msg := refuseGatewayTodayArgs(args[2:]); msg != "" {
+				fmt.Fprint(stderr, msg)
+				return capDeniedStatus, true
+			}
+		}
 		// A verb or tool name classifies directly; anything else with an
 		// operand is a script file to check. A name the atlas knows is
 		// never a file here (bashy would run the verb, not open it).
