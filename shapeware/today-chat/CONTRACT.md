@@ -1743,14 +1743,17 @@ cannot be reached. The cloud place's own manifest is the hosted service's
 to serve and is specified, not built, here (see yoke's HOSTED.md).
 
 ### A-185
-A fixed `today.webmanifest`, linked from both the direct page and the
-relayed one, names Today, opens in its own window (`display: standalone`),
-carries 192 and 512 pixel icons plus a maskable 512 variant, and keeps
-`start_url` inside `scope`. It names no account, token, ticket, session or
-other secret.
+A `today.webmanifest`, linked from both the direct page and the relayed
+one, names Today, opens in its own window (`display: standalone`), carries
+192 and 512 pixel icons plus a maskable 512 variant, and names `start_url`
+and `scope` as Today's own directory — resolved against wherever this
+place actually answers from, loopback or behind a tunnel prefix alike —
+never the console origin that also hosts Sprint, Team and the launcher. It
+names no account, token, ticket, session or other secret.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayManifestServed
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayManifestServed && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayManifestScopedBehindPrefix
 PASS TestTodayManifestServed
+PASS TestTodayManifestScopedBehindPrefix
 ```
 exit: 0
 
@@ -1764,10 +1767,13 @@ exit: 0
 
 ### A-187
 The page relayed through the cloud links the same manifest and theme colour
-as the page opened directly, keeping the house identity of A-83.
+as the page opened directly, keeping the house identity of A-83, and that
+manifest names the relay's own forwarded place as its scope — never a bare
+origin root shared with whatever else answers there.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedManifestLink
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedManifestLink && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedManifestScoped
 PASS TestTodayRelayedManifestLink
+PASS TestTodayRelayedManifestScoped
 ```
 exit: 0
 
@@ -1788,10 +1794,13 @@ exit: 0
 A plain, static "can't be reached" page with a Try again control exists for
 the installed window to fall back to, and the worker that serves it offline
 caches nothing but itself, that page and the one icon it uses: no Today
-page, no API answer and no signed-in state is ever kept on the phone.
+page, no API answer and no signed-in state is ever kept on the phone. Both
+the page opened directly and the one relayed through the cloud register
+that worker, each scoped to its own true path, never wider.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayOfflinePageServed
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayOfflinePageServed && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayRelayedServiceWorkerRegistered
 PASS TestTodayOfflinePageServed
+PASS TestTodayRelayedServiceWorkerRegistered
 ```
 exit: 0
 
