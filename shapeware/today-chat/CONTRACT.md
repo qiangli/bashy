@@ -769,7 +769,7 @@ exit: 0
 
 ### A-66
 Browser. Local Today links reach available pages on this computer and omit unavailable destinations. Hosted links stay on the selected hosted site.
-The desktop launcher opens Today at its console page. Its explicit Shape link still opens the editor. The header on Today, Sprint and Team offers those three destinations in order, marks the current page and omits unauthorized destinations. The existing All apps icon is the only launcher link in the header. On Today the phone and All apps icons share a center line.
+The desktop launcher opens Today at its console page. Its explicit Shape link still opens the editor. The header on Today, Sprint and Team offers those three destinations in order, marks the current page and omits unauthorized destinations; starred apps come before them (A-176). The existing All apps icon is the only launcher link in the header. On Today the phone and All apps icons share a center line.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayLocalLinks
 PASS TestTodayLocalLinks
@@ -1667,5 +1667,59 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayOpensManagerSea
 PASS TestTodayOpensManagerSeat
 PASS TestDOMSprintManagerChatOpensTodaySeat
 PASS TestDOMSprintLinksToItsMeetRoomAndManagerChat
+```
+exit: 0
+
+### A-175
+Browser. On Today, a click on Sprint or Team in the header opens that page beside the chat, without its own header, and the conversation goes on: unsent words stay. Either side can be closed so that the other is full. The choice survives a reload, and Today brings the feed back. Opening an app does not scroll the page around it, so in a low window Show chat stays in sight. A link to a chat inside the app opens in the chat. A narrow screen follows the link as before. The Today page may hold only this console's own Sprint and Team pages in a frame, and none behind a relay; a feed that loads one of them does so without the person's session, and still cannot send itself anywhere else.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayAppBesideChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFrameHTTP && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayFeedGainsNothingFromFrames
+PASS TestTodayAppBesideChat
+PASS TestTodayFrameHTTP
+PASS TestTodayFeedGainsNothingFromFrames
+```
+exit: 0
+
+### A-176
+Browser. The header on Today, Sprint and Team shows the starred apps, then Today, Sprint and Team: as many as fit in one row, at least one, also at phone width. When there are other apps, "..." after them lists every app this visitor may open, the recent ones first, each with a star. A page opened to the public lists none. The stars and the recent apps are the ones the Apps page keeps, also when it is open in another tab. The list does not change under the pointer. Escape closes it. Sprint and Team open beside the chat from there too; another app opens as its own page.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestPageLinksStarredAndAll && session gotest github.com/qiangli/yoke/pkg/webconsole TestPageLinksVisitors && session gotest github.com/qiangli/yoke/pkg/webconsole TestAppsPageKeepsStarFromAnotherTab
+PASS TestPageLinksStarredAndAll
+PASS TestPageLinksVisitors
+PASS TestAppsPageKeepsStarFromAnotherTab
+```
+exit: 0
+
+### A-177
+Browser. An agent's answer in the chat shows its lists (also nested and numbered), bold words, headings, tables and code as such. HTML in an answer is shown as text and never runs, no picture is loaded, and only http and https links work. The person's own words stay as typed.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatAnswerShapes
+PASS TestTodayChatAnswerShapes
+```
+exit: 0
+
+### A-178
+Browser. Today, Sprint and Team show the background chosen on the Apps page, "none" included, with their text on a card. A page held beside the chat paints none of its own. The footer stays at the bottom.
+Apps has the same header without the app links, because the list of all apps is its content. The three pages always have the way back to Apps, where Settings and Sign out are, also when apps open in new tabs.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestContentPagesUseAppsBackground
+PASS TestContentPagesUseAppsBackground
+```
+exit: 0
+
+### A-179
+Browser. Every page has the same top bar: the header, Needs you and the stats. The bar and the content have the same place and width on every page. Needs you turned on shows on every page, also when nothing waits; on Today the list of requests takes its place while one does. Two settings on the Apps page show or hide Needs you and the stats on all pages. The settings icon in the header of the other pages has the same two and leads to all settings. A chat icon stands in the header while the chat is closed or on another page; it brings the chat back, with Sprint or Team beside it when asked from there. From another page on a phone it opens the chat alone; on Today it brings back the view from before the chat was closed. When Needs you is hidden, by the setting or because only the chat is open, and a request waits, the header shows a bell with the count, and it opens the list. When the requests cannot be read, the bell says so. With nothing waiting there is no bell. A page held beside the chat has no top bar of its own; Sprint keeps its gauges, which are its content. Each part is written only for a visitor who may read its record.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTopBarNeedsAndStats && session gotest github.com/qiangli/yoke/pkg/webconsole TestTopBarOnlyForReaders
+PASS TestTopBarNeedsAndStats
+PASS TestTopBarOnlyForReaders
+```
+exit: 0
+
+### A-180
+Browser. The minimum a person needs away from the computer: the chat, Team and Sprint. With a paired device, on a phone and on a large screen, one person adds a team member, gives it work in the chat, answers a request on Sprint, stops the work and removes the member, going from page to page by the top bar.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestMinimumPagesFromAwayEndToEnd
+PASS TestMinimumPagesFromAwayEndToEnd
 ```
 exit: 0
