@@ -189,6 +189,7 @@ func TestTodayCaughtUpOmitsOpenQuestions(t *testing.T) {
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -203,15 +204,18 @@ func TestTodayCaughtUpOmitsOpenQuestions(t *testing.T) {
 	now, _ := time.Parse(time.RFC3339, "2026-12-30T16:00:00Z")
 
 	withOpen := func(args ...string) ([]byte, error) {
-		switch strings.Join(args, " ") {
-		case "sprint agenda --json":
+		joined := strings.Join(args, " ")
+		switch {
+		case joined == "sprint agenda --json":
 			return []byte(` + "`" + `{"result":{"needs":{"count":2,"severity":"red","line":"2 approvals wait","approvals":2,"newest_approval":{"id":"req-1","title":"Ship release"}}}}` + "`" + `), nil
-		case "approve list --json":
+		case joined == "approve list --json":
 			return []byte(` + "`" + `{"approvals":[]}` + "`" + `), nil
-		case "profile show --json":
+		case joined == "profile show --json":
 			return []byte(` + "`" + `{"profile":{"id":"p-owner"}}` + "`" + `), nil
+		case strings.HasPrefix(joined, "feed read --json"), strings.HasPrefix(joined, "apps wish match --json"), joined == "apps orders --json", joined == "chat read --json":
+			return []byte("[]"), nil
 		}
-		return []byte("[]"), nil
+		return []byte("{}"), nil
 	}
 	var out bytes.Buffer
 	if err := run([]string{"--json"}, &out, withOpen, now); err != nil {
@@ -246,8 +250,53 @@ func TestTodayCaughtUpOmitsOpenQuestions(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
+	if doc.Limited {
+		t.Fatalf("unexpected Limited=true when all reads succeeded: %s", doc.LimitedReason)
+	}
 	if doc.CaughtUp == "" {
 		t.Fatal("caught_up is empty when no needs_you questions are open")
+	}
+
+	// Must 4: no "caught up" beside limited or refused reads (fresh home, no cache).
+	refusedHome := t.TempDir()
+	t.Setenv("HOME", refusedHome)
+	t.Setenv("USERPROFILE", refusedHome)
+	withRefused := func(args ...string) ([]byte, error) {
+		switch strings.Join(args, " ") {
+		case "sprint agenda --json":
+			return nil, errors.New("exit status 126: refused by the gateway cap")
+		case "inbox --json":
+			return nil, errors.New("exit status 126: refused by the gateway cap")
+		}
+		return withoutOpen(args...)
+	}
+	out.Reset()
+	if err := run([]string{"--json"}, &out, withRefused, now); err != nil {
+		t.Fatal(err)
+	}
+	doc = document{}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !doc.Limited {
+		t.Fatal("expected Limited=true when reads are refused")
+	}
+	if doc.CaughtUp != "" {
+		t.Fatalf("caught_up = %q while Limited=true (refused reads); want empty", doc.CaughtUp)
+	}
+	out.Reset()
+	if err := run(nil, &out, withRefused, now); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(out.String()), "caught up") {
+		t.Fatalf("terminal view shows caught up beside limited/refused reads:\n%s", out.String())
+	}
+	out.Reset()
+	if err := run([]string{"--html"}, &out, withRefused, now); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(out.String()), "caught up") {
+		t.Fatalf("html view shows caught up beside limited/refused reads:\n%s", out.String())
 	}
 }
 `

@@ -28,7 +28,7 @@
   acceptance:
     - A-19 draws Needs you items on the core page with real buttons that answer once over the owner-checked endpoint, out of reach of the feed.
     - A-20 omits needs_you and item command answers from today.read and clears caught_up while an open need exists.
-    - A-215 clears caught_up in bashy today --json when needs_you has open questions.
+    - A-215 clears caught_up in bashy today --json when needs_you has open questions or when reads are limited/refused.
     - A-216 runs today (including background today refresh) under a gateway cap only in its reading forms (refusing answer, install, push, seen, and unknown words with a sentence naming the right way) and only from the program's own embedded bundled/today tree in a new private per-call folder with a short environment keep-list that drops everything else (including GOCACHE and unknown variables), so fake files, symlinks, swaps, tampered siblings, and planted variables have no effect.
     - A-217 inspects and confirms a needs request only over the closed transient owner channel with matching digest and expiry.
 - id: chat-access

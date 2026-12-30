@@ -2075,7 +2075,7 @@ PASS TestTeamVisible
 exit: 0
 
 ### A-215
-`bashy today --json` never emits a `caught_up` line beside open `needs_you` questions.
+`bashy today --json` never emits a `caught_up` line beside open `needs_you` questions or when reads are `limited` (refused or failed).
 ```console
 $ session gotest ./bundled/today TestTodayCaughtUpOmitsOpenQuestions
 PASS TestTodayCaughtUpOmitsOpenQuestions

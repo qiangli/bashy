@@ -1486,6 +1486,9 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 		Sections: []section{}, CaughtUp: "You are caught up.",
 		Limited: len(c.errs) != 0, LimitedReason: strings.Join(c.errs, "\n"),
 	}
+	if doc.Limited {
+		doc.CaughtUp = ""
+	}
 	for _, section := range sections {
 		if len(section.Items) > 0 {
 			doc.Sections = append(doc.Sections, section)
