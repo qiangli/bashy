@@ -162,7 +162,7 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 			case argv[1] == "merge":
 				out.Stderr = gatewayGitMergeAdvice + "\n"
 			case atlas.GitReadRefusal(argv) == "":
-				out.Stderr = "Git reads need a live connection, so bring the paired computer online, check Outpost with `outpost status` and retry with the workspace directory.\n"
+				out.Stderr = "Git reads need a live connection, so bring the paired computer online, run `outpost restart` there if disconnected and retry with the workspace directory.\n"
 			}
 		}
 		fmt.Fprint(stderr, out.Stderr)

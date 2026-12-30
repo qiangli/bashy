@@ -128,7 +128,7 @@ printf '%s\007\n' '` + gitTestToken + `' >&2
 	}
 	for i, tc := range []struct{ args, dir, refusal string }{
 		{"status", root, ""}, {"diff", root, ""}, {"log", root, ""}, {"show", root, ""},
-		{"status -z", root, "Omit -z"}, {"diff HEAD --ext-diff", root, "--ext-diff"}, {"-C . log", root, "-C"}, {"push", root, "push"}, {"status", t.TempDir(), "outside an allowed workspace"},
+		{"status -z", root, "Omit -z"}, {"diff HEAD --ext-diff", root, "--ext-diff"}, {"-C . log", root, "-C"}, {"push", root, "push"}, {"merge color", root, `bashy sprint comment N "OK, merge run REPO#ID"`}, {"status", t.TempDir(), "outside an allowed workspace"},
 	} {
 		key := fmt.Sprintf("git-%d", i)
 		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{key, key}), "run_tool", map[string]any{"name": "git", "args": strings.Fields(tc.args), "dir": tc.dir})
@@ -147,9 +147,9 @@ func TestGatewayPullGitAdvice(t *testing.T) {
 	for _, verb := range []string{"status", "diff", "log", "show", "merge"} {
 		var output strings.Builder
 		code := dispatchGateway(t.Context(), []string{"plan", "--", "git", verb}, &output, &output)
-		want := "live connection"
+		want := "outpost restart"
 		if verb == "merge" {
-			want = "sprint comment"
+			want = `bashy sprint comment N "OK, merge run REPO#ID"`
 		}
 		if code != 126 || !strings.Contains(output.String(), want) {
 			t.Errorf("%s: %d %s", verb, code, output.String())

@@ -64,7 +64,7 @@ func gatewayGitEnvRefusal(env map[string]string) string {
 	return ""
 }
 
-const gatewayGitMergeAdvice = `bashy sprint comment <sprint> "OK, merge run <repo>#<id>"`
+const gatewayGitMergeAdvice = `bashy sprint comment N "OK, merge run REPO#ID"`
 
 func (p *gatewayPlan) gitReadContext(ctx context.Context, argv []string, dir string) (context.Context, string) {
 	if len(argv) > 1 && argv[1] == "merge" {
