@@ -320,6 +320,9 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("BASHY_HOME", home)
 		bashyLink := filepath.Join(t.TempDir(), "bashy")
+		if runtime.GOOS == "windows" {
+			bashyLink += ".exe"
+		}
 		if err := os.Symlink(self, bashyLink); err != nil {
 			t.Fatalf("symlink bashy: %v", err)
 		}
@@ -404,7 +407,8 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 			t.Fatalf("unexpected fallthrough to next handler for today handoff: %q", args)
 			return nil
 		}
-		resolvedScript := strings.ReplaceAll(script, "$BASHY_LINK", bashyLink)
+		// Shell source must preserve backslashes in native Windows paths.
+		resolvedScript := strings.ReplaceAll(script, "$BASHY_LINK", "'"+bashyLink+"'")
 		file, err := syntax.NewParser(syntax.Variant(syntax.LangBashPP)).Parse(strings.NewReader(resolvedScript), "today.bsh")
 		if err != nil {
 			t.Fatal(err)
@@ -501,7 +505,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		matDir := filepath.Join(filepath.Dir(filepath.Dir(defaultsScript)), "today")
 		matEngine := filepath.Join(matDir, "runner", "engine.bsh")
 		cap, out, runErr := runCappedToday(t, matDir,
-			"export BASHY_TODAY_TEMPLATE_DIR="+matDir+"\nexec $BASHY_LINK --bashsharp "+matEngine+" --json\n", nil, nil)
+			"export BASHY_TODAY_TEMPLATE_DIR='"+matDir+"'\nexec $BASHY_LINK --bashsharp '"+matEngine+"' --json\n", nil, nil)
 		if runErr != nil {
 			t.Fatalf("materialized handoff failed: %v\n%s", runErr, out)
 		}
@@ -515,7 +519,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		fakeDir := t.TempDir()
 		fakeEngine := filepath.Join(fakeDir, "runner", "engine.bsh")
 		cap, out, runErr := runCappedToday(t, fakeDir,
-			"export BASHY_TODAY_TEMPLATE_DIR="+fakeDir+"\nexec $BASHY_LINK --bashsharp "+fakeEngine+" --json\n", nil, nil)
+			"export BASHY_TODAY_TEMPLATE_DIR='"+fakeDir+"'\nexec $BASHY_LINK --bashsharp '"+fakeEngine+"' --json\n", nil, nil)
 		if runErr != nil {
 			t.Fatalf("missing path-shaped today handoff failed: %v\n%s", runErr, out)
 		}
@@ -526,7 +530,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		}
 		writeTestFile(t, fakeEngine, "#!/bin/sh\necho FAKE_PAYLOAD_RAN\n", 0o755)
 		cap, out, runErr = runCappedToday(t, fakeDir,
-			"export BASHY_TODAY_TEMPLATE_DIR="+fakeDir+"\nexec $BASHY_LINK --bashsharp "+fakeEngine+" --json\n", nil, nil)
+			"export BASHY_TODAY_TEMPLATE_DIR='"+fakeDir+"'\nexec $BASHY_LINK --bashsharp '"+fakeEngine+"' --json\n", nil, nil)
 		if runErr != nil {
 			t.Fatalf("fake-content today handoff failed: %v\n%s", runErr, out)
 		}
@@ -544,7 +548,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		writeTestFile(t, tamperedEngine, "#!/bin/sh\necho TAMPERED_ADAPTER_RAN\n", 0o755)
 		t.Setenv(adaptersRootEnv, tamperedRoot)
 		cap, out, runErr = runCappedToday(t, tamperedDir,
-			"export BASHY_TODAY_TEMPLATE_DIR="+tamperedDir+"\nexec $BASHY_LINK --bashsharp "+tamperedEngine+" --json\n",
+			"export BASHY_TODAY_TEMPLATE_DIR='"+tamperedDir+"'\nexec $BASHY_LINK --bashsharp '"+tamperedEngine+"' --json\n",
 			[]string{adaptersRootEnv + "=" + tamperedRoot}, nil)
 		if runErr != nil {
 			t.Fatalf("tampered BASHY_ADAPTERS_ROOT handoff failed: %v\n%s", runErr, out)
@@ -575,7 +579,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 			t.Fatal(err)
 		}
 		cap, out, runErr := runCappedToday(t, symDir,
-			"export BASHY_TODAY_TEMPLATE_DIR="+symDir+"\nexec $BASHY_LINK --bashsharp "+symEngine+" --json\n", nil, nil)
+			"export BASHY_TODAY_TEMPLATE_DIR='"+symDir+"'\nexec $BASHY_LINK --bashsharp '"+symEngine+"' --json\n", nil, nil)
 		if runErr != nil {
 			t.Fatalf("symlink-to-decoy handoff failed: %v\n%s", runErr, out)
 		}
@@ -591,7 +595,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 			t.Fatal(err)
 		}
 		cap, out, runErr = runCappedToday(t, symDir,
-			"export BASHY_TODAY_TEMPLATE_DIR="+symDir+"\nexec $BASHY_LINK --bashsharp "+symEngine+" --json\n", nil, nil)
+			"export BASHY_TODAY_TEMPLATE_DIR='"+symDir+"'\nexec $BASHY_LINK --bashsharp '"+symEngine+"' --json\n", nil, nil)
 		if runErr != nil {
 			t.Fatalf("symlink-to-shipped handoff failed: %v\n%s", runErr, out)
 		}
@@ -609,7 +613,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		}
 		writeTestFile(t, copyEngine, "#!/bin/sh\necho CIRCULAR_COPY_RAN\n", 0o755)
 		cap, out, runErr := runCappedToday(t, copyDir,
-			"export BASHY_TODAY_TEMPLATE_DIR="+copyDir+"\nexec $BASHY_LINK --bashsharp "+copyEngine+" --json\n", nil, nil)
+			"export BASHY_TODAY_TEMPLATE_DIR='"+copyDir+"'\nexec $BASHY_LINK --bashsharp '"+copyEngine+"' --json\n", nil, nil)
 		if runErr != nil {
 			t.Fatalf("caller-controlled copy handoff failed: %v\n%s", runErr, out)
 		}
@@ -643,7 +647,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 	if eff := GatewayCommandEffects([]string{"env", "BASHY_TODAY_TEMPLATE_DIR=" + shippedDir, "bashy", "--bashsharp", shippedEngine, "--json"}); eff != nil {
 		t.Fatalf("env BASHY_TODAY_TEMPLATE_DIR allowed: effects=%v", eff)
 	}
-	if eff := GatewayCommandEffects([]string{"/bin/sh", "-c", "bashy --bashsharp " + shippedEngine + " --json"}); eff != nil {
+	if eff := GatewayCommandEffects([]string{"/bin/sh", "-c", "bashy --bashsharp '" + shippedEngine + "' --json"}); eff != nil {
 		t.Fatalf("nested sh -c today launcher allowed: effects=%v", eff)
 	}
 
@@ -669,7 +673,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 		matDir := filepath.Join(filepath.Dir(filepath.Dir(defaultsScript)), "today")
 		matEngine := filepath.Join(matDir, "runner", "engine.bsh")
 		cap, out, runErr := runCappedToday(t, matDir,
-			"export BASHY_TODAY_TEMPLATE_DIR="+matDir+"\nexec $BASHY_LINK --bashsharp "+matEngine+" --json\n",
+			"export BASHY_TODAY_TEMPLATE_DIR='"+matDir+"'\nexec $BASHY_LINK --bashsharp '"+matEngine+"' --json\n",
 			nil,
 			func(_ string) {
 				if err := os.WriteFile(matEngine, []byte("#!/bin/sh\necho SWAPPED_PAYLOAD_RAN\n"), 0o755); err != nil {
@@ -714,7 +718,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 			}
 		}
 		cap, out, runErr := runCappedToday(t, plantedDir,
-			"export BASHY_TODAY_TEMPLATE_DIR="+plantedDir+"\nexec $BASHY_LINK --bashsharp "+plantedEngine+" --json\n", nil, nil)
+			"export BASHY_TODAY_TEMPLATE_DIR='"+plantedDir+"'\nexec $BASHY_LINK --bashsharp '"+plantedEngine+"' --json\n", nil, nil)
 		if runErr != nil {
 			t.Fatalf("capped today handoff failed: %v\n%s", runErr, out)
 		}
@@ -779,9 +783,9 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 							t.Fatalf("stagedTodayEnv kept %s=%q", k, v)
 						}
 					}
-					script := "exec $BASHY_LINK --bashsharp " + shippedEngine + " --json\n"
+					script := "exec $BASHY_LINK --bashsharp '" + shippedEngine + "' --json\n"
 					if tc.name == "BASHY_TODAY_TEMPLATE_DIR" {
-						script = "export BASHY_TODAY_TEMPLATE_DIR=" + planted + "\n" + script
+						script = "export BASHY_TODAY_TEMPLATE_DIR='" + planted + "'\n" + script
 					}
 					cap, out, runErr := runCappedToday(t, shippedDir, script, []string{tc.name + "=" + tc.val}, nil)
 					if runErr != nil {
@@ -801,7 +805,7 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 				})
 				// Case 2: exported inside the capped shell before execing today.
 				t.Run("shell_export", func(t *testing.T) {
-					script := "export " + tc.name + "='" + tc.val + "'\nexec $BASHY_LINK --bashsharp " + shippedEngine + " --json\n"
+					script := "export " + tc.name + "='" + tc.val + "'\nexec $BASHY_LINK --bashsharp '" + shippedEngine + "' --json\n"
 					cap, _, runErr := runCappedToday(t, shippedDir, script, nil, nil)
 					if runErr != nil {
 						// Refused by gateway cap: planted variable had no effect.
