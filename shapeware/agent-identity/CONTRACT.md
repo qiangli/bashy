@@ -506,3 +506,11 @@ $ session gotest ./internal/agentos TestLocalMCPRecordIsolation
 PASS TestLocalMCPRecordIsolation
 ```
 exit: 0
+
+### A-64
+A separate host grant stays out of the approved sprint child's effect cap.
+```console
+$ session gotest ./internal/agentos TestGatewayApprovedChildExcludesHostGrant
+PASS TestGatewayApprovedChildExcludesHostGrant
+```
+exit: 0

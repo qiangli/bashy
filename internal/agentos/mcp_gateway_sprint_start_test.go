@@ -63,10 +63,8 @@ func TestGatewayGateAndChildReadOneTable(t *testing.T) {
 	}
 }
 
-// The approval binds the exact argv. An approved run carries exactly the
-// approved effects in its cap, and a changed argv under the same approval
-// is refused before anything runs.
-func TestGatewayApprovalBindsTheExactArgv(t *testing.T) {
+func grantHostSend(t *testing.T) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	// A separate host grant is outside the approved launch.
@@ -76,6 +74,41 @@ func TestGatewayApprovalBindsTheExactArgv(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "defaults", "gateway-groups.yaml"), []byte("effects:\n  audit: [send]\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestGatewayApprovedChildExcludesHostGrant(t *testing.T) {
+	grantHostSend(t)
+	p, err := loadGatewayPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if group := p.table.Group("", []string{atlas.EffSend}); group != "audit" {
+		t.Fatalf("host send grant: %s", group)
+	}
+	in := yokemcp.RunToolInput{Name: "sprint", Args: []string{"start", "5", "--instruction", "go"}}
+	p.admitted = gatewayArgv(in)
+	old := gatewayVerbRun
+	t.Cleanup(func() { gatewayVerbRun = old })
+	called := false
+	gatewayVerbRun = func(ctx context.Context, _ yokemcp.RunToolInput) (string, string, int) {
+		called = true
+		child, present, err := GatewayCapFromEnv(gatewayCapEnv(ctx))
+		if err != nil || !present || len(child.Cap.Exceeded([]string{atlas.EffSend})) == 0 {
+			t.Errorf("child must exclude host send grant: %+v present=%v err=%v", child, present, err)
+		}
+		return "", "", 0
+	}
+	out, err := p.run(context.Background(), in)
+	if err != nil || out.ExitCode != 0 || !called {
+		t.Fatalf("approved child: %+v called=%v err=%v", out, called, err)
+	}
+}
+
+// The approval binds the exact argv. An approved run carries exactly the
+// approved effects in its cap, and a changed argv under the same approval
+// is refused before anything runs.
+func TestGatewayApprovalBindsTheExactArgv(t *testing.T) {
+	grantHostSend(t)
 	approved := []string{"sprint", "start", "5", "--owner", "robin", "--instruction", "go"}
 	p, err := loadGatewayPlan()
 	if err != nil {
