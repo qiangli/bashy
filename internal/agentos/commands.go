@@ -792,6 +792,7 @@ func commandsCatalog() (builtins, core, verbs []string) {
 	verbs = append(verbs, agentModeShimVerbs...)
 	verbs = append(verbs, registry.Names()...)  // declarative managed-external CLIs
 	verbs = append(verbs, registeredNames()...) // the operator's ring (`commands add`)
+	verbs = append(verbs, packNames()...)
 	sort.Strings(verbs)
 	// The curated (experimental) names are callable and shimmed exactly as
 	// before; they are only kept out of what is TAUGHT. See curatedHiddenVerbs.

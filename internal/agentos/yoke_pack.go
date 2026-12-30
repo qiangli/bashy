@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/qiangli/yoke/pkg/fleet"
@@ -16,7 +18,7 @@ func packReserved(name string) bool {
 		return reason != "leaves later" || !ok || folder != "yoke" || entry != name
 	}
 	switch name {
-	case "bash", "sh", "bashy", "bashsharp", "shell", "gateway", "identity", "cloudbox", "runner", "bashy-defaults":
+	case "bash", "sh", "bashy", "bashsharp", "shell", "help", "gateway", "identity", "cloudbox", "runner", "bashy-defaults":
 		return true
 	}
 	if _, ok := reservedCommandName(name); ok {
@@ -64,8 +66,106 @@ func dispatchYoke(ctx context.Context, args []string) int {
 		case p.Version == "":
 			fmt.Println(label, "none")
 		default:
-			fmt.Printf("%s %s (%d commands) %s\n", label, p.Version, len(p.Names), strings.Join(p.Names, " "))
+			fmt.Printf("%s %s (%d commands)", label, p.Version, len(p.Names))
+			if len(p.Names) > 0 {
+				fmt.Print(" ", strings.Join(p.Names, " "))
+			}
+			fmt.Println()
 		}
 	}
 	return 0
+}
+
+// Only names new to this bashy need a catalog row. Existing verbs retain
+// their identity, policy, aliases and help on the original front door.
+func packNames() []string {
+	var names []string
+	for _, p := range yokeStore.Packs("*") {
+		if p.Problem != "" {
+			continue
+		}
+		for _, name := range p.Names {
+			if yokeReason[name] == "" && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names
+}
+
+func packOnly(name string) bool {
+	if name == "" || name == "*" || yokeReason[name] != "" {
+		return false
+	}
+	for _, p := range yokeStore.Packs(name) {
+		if slices.Contains(p.Names, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// Called only inside the observed front door, after the per-verb gates
+// and shape slot. A failed start may fall back. Never retry a child that
+// actually ran, even on a nonzero exit.
+func runPack(entry, invoked string, args []string, d delegation, parent string, only bool) (int, bool) {
+	packs := yokeStore.Packs(entry)
+	var failure, repair string
+	for i, p := range packs {
+		if p.Problem != "" {
+			if failure == "" {
+				failure = p.Problem
+				repair = p.Version
+			}
+			continue
+		}
+		if p.Program == "" {
+			continue
+		}
+		if !frontDoorObserving.Load() {
+			fmt.Fprintf(os.Stderr, "bashy %s: pack requires the guarded front door\n", invoked)
+			return 126, true
+		}
+		if _, _, err := GatewayCapFromEnv(nil); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 126, true
+		}
+		self, err := os.Executable()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 126, true
+		}
+		env := setEnv(appendAdapterEnv(os.Environ(), invoked, false), "BASHY_EXE", self)
+		if parent != "" {
+			env = setEnv(env, "BASHY_STAGE_TRACEPARENT", parent)
+		}
+		cmd := exec.Command(p.Program, append([]string{entry}, args...)...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		cmd.Env = d.env(env)
+		if err := cmd.Start(); err != nil {
+			if failure == "" {
+				failure = err.Error()
+				repair = p.Version
+			}
+			continue
+		}
+		if i == 1 {
+			fmt.Fprintf(os.Stderr, "bashy %s: falling back to previous pack %s\n", invoked, p.Version)
+		}
+		if err := cmd.Wait(); err != nil {
+			return childErrorStatus(err), true
+		}
+		return 0, true
+	}
+	if only {
+		if repair == "" {
+			repair = fleet.PackFloor
+		}
+		fmt.Fprintf(os.Stderr, "bashy %s: pack unavailable (%s); run bashy yoke update %s\n", invoked, failure, repair)
+		return 127, true
+	}
+	if failure != "" {
+		fmt.Fprintf(os.Stderr, "bashy %s: %s; falling back to built-in\n", invoked, failure)
+	}
+	return 0, false
 }

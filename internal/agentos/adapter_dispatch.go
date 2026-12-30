@@ -391,6 +391,16 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		}
 	}
 
+	if !activeSlot && (folder == "pack" || folder == "yoke" && yokeReason[entry] == "leaves later") {
+		if guardErr != nil {
+			fmt.Fprintln(os.Stderr, guardErr)
+			return 126
+		}
+		if status, handled := runPack(entry, invokedAs, args, delegate, stageParent, folder == "pack"); handled {
+			return status
+		}
+	}
+
 	if !activeSlot && folder == "yoke" && starterAdapter(entry, args) && coldStarterAdapter(entry) {
 		return runStarterAdapter(entry, args)
 	}

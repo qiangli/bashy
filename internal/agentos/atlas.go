@@ -669,6 +669,12 @@ func verbAtlasRecord(name string, hidden bool) (r atlasRecord) {
 		}
 		return r
 	}
+	if packOnly(name) {
+		applyEntry(&r, packAtlasEntry())
+		r.Resolver = "yoke-pack"
+		r.Synopsis = "yoke pack command"
+		return r
+	}
 	// Unknown to both tables. Keep it VISIBLE, but do not invent a
 	// classification for it.
 	//
@@ -701,7 +707,15 @@ func lookupEntry(name string) (atlas.Entry, bool) {
 	if rec, ok := registeredLookup(name); ok {
 		return atlas.RegisteredEntry(rec.AtlasSpec()), true
 	}
+	if packOnly(name) {
+		return packAtlasEntry(), true
+	}
 	return atlas.Entry{}, false
+}
+
+// No declared effects. The gateway and autopilot must fail closed.
+func packAtlasEntry() atlas.Entry {
+	return atlas.Entry{Origin: atlas.OriginBashy, OS: atlas.OSes(), Stage: atlas.StageCross, Group: atlas.GroupPlatform, Tier: atlas.TierUserland, Stability: atlas.StabilityExperimental}
 }
 
 func fillFromAtlas(r *atlasRecord) {

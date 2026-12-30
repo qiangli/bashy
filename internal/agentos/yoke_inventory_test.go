@@ -1,9 +1,10 @@
 package agentos
 
 import (
+	"testing"
+
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"github.com/qiangli/yoke/pkg/atlas"
-	"testing"
 )
 
 func TestYokeInventory(t *testing.T) {
@@ -12,6 +13,12 @@ func TestYokeInventory(t *testing.T) {
 		case "1", "2", "3", "leaves later":
 		default:
 			t.Errorf("missing reason for %s", name)
+		}
+	}
+	for name, adapter := range adaptedVerbs {
+		if adapter[0] == "yoke" {
+			check(name)
+			check(adapter[1])
 		}
 	}
 	entries, err := adapterembed.FS.ReadDir("yoke")

@@ -1,11 +1,13 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -14,6 +16,8 @@ import (
 
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/gomod"
+	"github.com/qiangli/yoke/pkg/policy/coord"
+	"github.com/qiangli/yoke/pkg/shape/slot"
 )
 
 const firstPack = "v0.1.0"
@@ -152,4 +156,155 @@ func TestYokePackTrust(t *testing.T) {
 		return []byte(strings.ReplaceAll(string(b), "h1:fixture", "")), err
 	}
 	f.refuse(secondPack, "unverified")
+}
+
+const packProbe = `[{"name":"pack-probe","effects":["read"]},{"name":"mb"}]`
+
+func (f *packFixture) probe() []byte {
+	f.t.Helper()
+	if os.Getenv("PACK_TEST_BIN") == "" {
+		f.t.Skip("run shapeware/yoke-pack/judge.sh for built front-door probes")
+	}
+	data, err := os.ReadFile(os.Getenv("PACK_TEST_PROBE"))
+	packCheck(f.t, err)
+	return data
+}
+
+func (f *packFixture) run(want int, args ...string) (string, string) {
+	f.t.Helper()
+	cmd := exec.Command(os.Getenv("PACK_TEST_BIN"), args...)
+	cmd.Dir = os.Getenv("HOME")
+	cmd.Env = append(os.Environ(), "GOFLAGS=", "BASHY_HINTS=off", "BASHY_HELP_FORMAT=classic", "BASHY_OFFLINE=1")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != want {
+		f.t.Fatalf("%v: want %d, got %v: %s %s", args, want, err, stdout.String(), stderr.String())
+	}
+	return stdout.String(), stderr.String()
+}
+
+func TestYokePackNames(t *testing.T) {
+	f := newPackFixture(t)
+	f.install(firstPack, packProbe, f.probe())
+	for _, name := range []string{"self", "approve", "ask", "claim", "contain", "secret", "git", "outpost", "upkeep", "remote", "shape", "yoke", "fleet", "cat", "cd", "../tool"} {
+		f.stage(secondPack, fmt.Sprintf(`[{"name":%q}]`, name), nil)
+		f.refuse(secondPack, "reserved")
+	}
+	for _, args := range [][]string{{"commands"}, {"help", "pack-probe"}, {"pack-probe", "--help"}} {
+		out, _ := f.run(0, args...)
+		if !strings.Contains(out, "pack-probe") {
+			t.Fatalf("missing name in %v: %s", args, out)
+		}
+	}
+}
+
+func TestYokePackOrder(t *testing.T) {
+	f := newPackFixture(t)
+	probe := f.probe()
+	f.install(firstPack, packProbe, probe)
+	f.install(secondPack, packProbe, probe)
+	out, errout := f.run(0, "pack-probe", "shell")
+	if !strings.Contains(out, secondPack) || !strings.Contains(out, "shell-response") || strings.Contains(errout, "falling back") {
+		t.Fatal(out, errout)
+	}
+	_, msg := f.run(17, "pack-probe", "fail")
+	if strings.Contains(msg, "falling back") {
+		t.Fatal("retried failed command", msg)
+	}
+	s := slot.Store{Home: os.Getenv("BASHY_HOME"), App: "pack-probe", ReleaseRevision: "base"}
+	v, err := s.Stage(os.Getenv("PACK_TEST_PROBE"), "test", "evidence")
+	packCheck(t, err)
+	_, err = s.Activate(v, os.Getenv("PACK_TEST_PROBE"))
+	packCheck(t, err)
+	out, _ = f.run(0, "pack-probe", "shape")
+	if !strings.Contains(out, "[shape]") || strings.Contains(out, "[pack-probe") {
+		t.Fatal(out)
+	}
+	path := filepath.Join(f.root, "active.json")
+	b, err := os.ReadFile(path)
+	packCheck(t, err)
+	f.file(path, bytes.ReplaceAll(b, []byte(secondPack), []byte("v0.0.9")))
+	out, _ = f.run(0, "yoke", "status")
+	if !strings.Contains(out, "older than shipped") {
+		t.Fatal(out)
+	}
+}
+
+func TestYokePackFailure(t *testing.T) {
+	f := newPackFixture(t)
+	probe := f.probe()
+	f.install(firstPack, packProbe, probe)
+	f.install(secondPack, packProbe, probe)
+	f.file(filepath.Join(f.root, "versions", secondPack, f.exe), []byte("broken"))
+	out, msg := f.run(0, "pack-probe")
+	if !strings.Contains(out, firstPack) || strings.Count(msg, "falling back") != 1 {
+		t.Fatal(out, msg)
+	}
+	packCheck(t, os.RemoveAll(filepath.Join(f.root, "versions", firstPack)))
+	f.run(0, "yoke", "status")
+	f.run(0, "connect", "--help")
+	_, msg = f.run(127, "pack-probe")
+	if !strings.Contains(msg, "bashy yoke update "+secondPack) {
+		t.Fatal(msg)
+	}
+	_, msg = f.run(0, "mb", "--help")
+	if strings.Count(msg, "falling back to built-in") != 1 {
+		t.Fatal(msg)
+	}
+}
+
+func TestYokePackGuards(t *testing.T) {
+	f := newPackFixture(t)
+	f.install(firstPack, packProbe, f.probe())
+	marker := filepath.Join(f.root, "started")
+	t.Setenv("PACK_MARK", marker)
+	if len(autopilotEffects([]string{"pack-probe"})) != 0 {
+		t.Fatal("manifest supplied effects")
+	}
+	if !packReserved("secret") || !packReserved("secrets") || !packReserved("approve") {
+		t.Fatal("secret or approval control exposed")
+	}
+	audit := filepath.Join(f.root, "audit.jsonl")
+	t.Setenv("BASHY_AUDIT", audit)
+	for _, tc := range []struct {
+		key, value, name string
+		code             int
+	}{
+		{EnvGatewayCap, "read", "pack-probe", capDeniedStatus},
+		{autopilotLevelEnv, "approve", "pack-probe", 6},
+		{delegateDepthEnv, "8", "pack-probe", 126},
+		{"GEMINI_CLI", "1", "mb", 2},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			child := *f
+			child.t = t
+			child.run(tc.code, tc.name, "post")
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatal("refused child started")
+			}
+		})
+	}
+	t.Run("claim", func(t *testing.T) {
+		t.Setenv("BASHY_COORD_DIR", filepath.Join(f.root, "coord"))
+		t.Setenv("CLAUDECODE", "1")
+		t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/holder")
+		t.Setenv("BASHY_EPISODE", "holder")
+		_, err := coord.AcquireRef(t.Context(), coord.Request{Ref: coord.Ref{Kind: "command", Name: "pack-probe"}, Holder: coord.Self(), Intent: "test"})
+		packCheck(t, err)
+		t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/caller")
+		t.Setenv("BASHY_EPISODE", "caller")
+		child := *f
+		child.t = t
+		child.run(coordExitRefused, "pack-probe")
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatal("claimed child started")
+		}
+	})
+	b, err := os.ReadFile(audit)
+	packCheck(t, err)
+	if !bytes.Contains(b, []byte("pack-probe")) {
+		t.Fatal("missing audit record")
+	}
 }
