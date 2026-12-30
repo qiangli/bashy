@@ -2059,7 +2059,7 @@ PASS TestTeamVisible
 exit: 0
 
 ### A-213
-Team switches between Chain of command, Work and Members. Work groups live windows by member and puts owner waits and quiet jobs first. Chain places workers under their sprint manager or starter. Both reuse the Sprint chat link, opening the newest live window with the others selectable. Only an owner may explicitly start an idle member. The agents command and Team share the assignment facts including todo and contact. Owner waits and prolonged silence surface in Needs you. Open the member chat for recent lines and the existing reply path. A one-shot run identifies its starter and refuses direct answers.
+Team switches between Organization, Assignments and Members. Team opens on Assignments if any member is working, waiting for the owner or another member, or quiet too long. Otherwise it opens on Members. Each state symbol and label stays on one line in the Assignments table. The Assignments view groups live windows by member and puts owner waits and quiet jobs first. Organization places workers under their sprint manager or starter. Both reuse the Sprint chat link, opening the newest live window with the others selectable. Only an owner may explicitly start an idle member. The agents command and Team share the assignment facts including todo and contact. Owner waits and prolonged silence surface in Needs you. Open the member chat for recent lines and the existing reply path. A one-shot run identifies its starter and refuses direct answers.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamVisible
 PASS TestTeamVisible
