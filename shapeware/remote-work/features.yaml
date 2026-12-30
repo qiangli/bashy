@@ -32,4 +32,4 @@
   critical: true
   intent: On a public console app, admit everyone and give the owner facet only to proof: a proxy-free loopback peer, an operator session, or the signed stamp alone.
   acceptance:
-    - A-49 to A-53.
+    - A-49 to A-54.
