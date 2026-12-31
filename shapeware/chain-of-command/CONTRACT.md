@@ -1587,17 +1587,19 @@ PASS TestGatewaySprintLeaseStaysLocal
 ```
 exit: 0
 
-### A-170
-Every agent has a boss resolved by one function (`team.BossOf`) that never returns none: on a sprint its manager (or assigned boss); outside a sprint the running agent that gave the work, else the running steward (also for a session the owner opened), else the running personal assistant, else the owner. No agent is its own boss and there are no cycles (the steward goes to the assistant then the owner; the assistant goes to the owner). Requests (`RouteRequest`) and Team page reporting (`Reporting`) follow this same rule.
+### A-180
+Every agent has a boss resolved by one function (`team.BossOf`) that never returns none: on a sprint its manager (or assigned boss); outside a sprint the running agent that gave the work, else the running steward (also for a session the owner opened), else the running personal assistant, else the owner. No agent is its own boss and there are no cycles: `BossOf` never returns a boss whose own chain leads back to the caller through running or idle rows (for starters or assigned bosses), falling back to the next safe seat above (steward, assistant, owner). Requests (`RouteRequest`) and Team page reporting (`Reporting`) follow this same rule.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestBossOf && session gotest github.com/qiangli/yoke/pkg/team TestRouteRequestFollowsBoss && session gotest github.com/qiangli/yoke/pkg/team TestReportingFollowsBoss
+$ session gotest github.com/qiangli/yoke/pkg/team TestBossOf && session gotest github.com/qiangli/yoke/pkg/team TestReviewLiveStarterCycle && session gotest github.com/qiangli/yoke/pkg/team TestBossOfCycles && session gotest github.com/qiangli/yoke/pkg/team TestRouteRequestFollowsBoss && session gotest github.com/qiangli/yoke/pkg/team TestReportingFollowsBoss
 PASS TestBossOf
+PASS TestReviewLiveStarterCycle
+PASS TestBossOfCycles
 PASS TestRouteRequestFollowsBoss
 PASS TestReportingFollowsBoss
 ```
 exit: 0
 
-### A-171
+### A-181
 When the steward seat is held under a session name, `members()`, `Reporting()` and `/api/team` resolve the steward's member from the steward session record when its supervisor is live and its epoch equals the seat's epoch, showing that member as working with seats `[steward]`. A different epoch, a dead supervisor or no record leaves display unchanged, and seat authority and fencing stay on the session.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/team TestStewardMemberFromSessionRecord && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageRunningStewardSession

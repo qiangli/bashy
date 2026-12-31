@@ -2286,9 +2286,10 @@ PASS TestTeamVisible
 exit: 0
 
 ### A-232
-When nobody runs above waiting or quiet agents, Needs you shows ONE aggregate entry in total rather than one per agent, and sprint members never appear as individual ordinary waits or desktop notices.
+When nobody runs above waiting or quiet agents, Needs you shows ONE aggregate entry in total rather than one per agent, and sprint members never appear as individual ordinary waits or desktop notices. Individual wait lines and desktop notices name the member (never only `"claude"`), and for a session the owner opened without a member name, its session name (such as `claude-fe3dfc72`).
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitBossRuleAndAggregate
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitBossRuleAndAggregate && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitNamesMemberOrSession
 PASS TestTodayWaitBossRuleAndAggregate
+PASS TestTodayWaitNamesMemberOrSession
 ```
 exit: 0
