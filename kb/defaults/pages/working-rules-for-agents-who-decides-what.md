@@ -133,8 +133,8 @@ are yours: decide, record the reason on the card, and say what you did.
 
 **Classify before you ask** (owner, 2026-12-15). An agent that needs an
 answer sends the question up the chain (rule 4). The agent that reports
-directly to the person, the steward or whichever agent the person is working
-with, sorts each question into one of three before any of it reaches them:
+directly to the person, the personal assistant or whoever stands in when none
+runs, sorts each question into one of three before any of it reaches them:
 
 - **The person's decision**: data policy or budget that needs the owner.
   Pause that part and request it (`bashy ask`, Needs-you).
@@ -186,6 +186,18 @@ Use `bashy team chain` to read the reporting route. With all roles present,
 questions follow this path.
 
     agent -> its manager (the sprint conductor) -> the steward -> the assistant -> the person
+
+What the assistant is responsible for: `personal-assistant-job-description`.
+
+**Every agent has a boss** (owner, 2026-12-30): assigned (its sprint's
+manager, or one chosen for it), implied (the agent that gave it the work,
+while that one runs) or by default (the steward, else the personal
+assistant). The steward may hand any agent to another manager without asking
+anyone; the agent and its new boss are told, and that boss is then the
+assigned one. Decisions reserved to the owner stay with the owner. With no
+assigned and no implied boss, the default holds also for an agent the owner
+opened. When none of them runs, the boss is the owner. When the owner writes
+to an agent, it answers the owner directly.
 
 - A question or request goes up one step at a time. Authority and tasks come
   down the same way.
@@ -310,7 +322,7 @@ Review rejects a spree with the reason, and the change is redone smaller.
 
 **The chain.** owner <- personal assistant <- steward (one per outpost)
 <- sprint manager <- worker. The assistant is a seat of the owner, held by
-whichever of the owner's sessions is active on any tool or device; it
+the one session that took it, on any tool or device; it
 directs and decides technical questions, never gives a person-only
 approval, and is not in the delivery path. Every chain on an outpost
 (delivery, standing duties, release, rooms, deputies, requests from other
