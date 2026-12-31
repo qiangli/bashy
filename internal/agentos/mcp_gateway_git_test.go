@@ -262,3 +262,25 @@ func TestGatewayDateChild(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayGitMovingForms(t *testing.T) {
+	for _, args := range [][]string{
+		{"--no-pager", "merge", "color"}, {"-c", "core.pager=cat", "merge", "color"}, {"-C", ".", "merge", "color"},
+		{"pull"}, {"rebase", "topic"}, {"cherry-pick", "HEAD"}, {"reset", "--hard", "HEAD"}, {"am", "patch"}, {"update-ref", "refs/heads/main", "HEAD"}, {"branch", "-f", "main", "HEAD"}, {"push", ".", "HEAD:main"},
+	} {
+		argv := append([]string{"git"}, args...)
+		if !gatewayGitMerge(argv) {
+			t.Errorf("not gated: %q", args)
+		}
+		var output strings.Builder
+		code := dispatchGateway(t.Context(), append([]string{"plan", "--"}, argv...), &output, &output)
+		if code != 126 || strings.TrimSpace(output.String()) != gatewayGitMergeAdvice {
+			t.Errorf("plan %q: %d %s", args, code, output.String())
+		}
+	}
+	for _, args := range [][]string{{"status"}, {"-C", ".", "log"}, {"branch", "--list"}, {"branch", "--list", "feature*"}, {"push", "--dry-run", ".", "main"}} {
+		if gatewayGitMerge(append([]string{"git"}, args...)) {
+			t.Errorf("unexpected gate: %q", args)
+		}
+	}
+}

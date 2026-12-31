@@ -67,7 +67,50 @@ func gatewayGitEnvRefusal(env map[string]string) string {
 const gatewayGitMergeAdvice = `bashy sprint comment N "OK, merge run REPO#ID"`
 
 func gatewayGitMerge(argv []string) bool {
-	return len(argv) > 1 && argv[0] == "git" && argv[1] == "merge"
+	if len(argv) < 2 || argv[0] != "git" {
+		return false
+	}
+	i := 1
+	for i < len(argv) {
+		a := argv[i]
+		if a == "--" {
+			i++
+			break
+		}
+		if a == "-C" || a == "-c" || a == "--git-dir" || a == "--work-tree" || a == "--namespace" || a == "--config-env" {
+			i += 2
+			continue
+		}
+		if !strings.HasPrefix(a, "-") {
+			break
+		}
+		i++
+	}
+	if i >= len(argv) {
+		return false
+	}
+	args := argv[i+1:]
+	switch argv[i] {
+	case "merge", "pull", "rebase", "cherry-pick", "reset", "am", "update-ref":
+		return true
+	case "branch":
+		if len(args) == 0 {
+			return false
+		}
+		listing := slices.Contains(args, "--list")
+		for _, a := range args {
+			if a == "--list" || a == "--show-current" || a == "-a" || a == "-r" || a == "-v" || a == "-vv" || (listing && !strings.HasPrefix(a, "-")) {
+				continue
+			}
+			return true
+		}
+		return false
+	case "push":
+		// A remote name can resolve to a local path in Git configuration.
+		// Gate pushes unless Git is only asked to report what it would do.
+		return !slices.Contains(args, "--dry-run") && !slices.Contains(args, "-n")
+	}
+	return false
 }
 
 func (p *gatewayPlan) gitReadContext(ctx context.Context, argv []string, dir string) (context.Context, string) {
