@@ -247,6 +247,9 @@ func stewardAppStart(agent, confirm string, auto bool, out io.Writer) (string, e
 			return err
 		}
 		if steward.SeatKept(st.Dir(), view) {
+			if !strings.EqualFold(strings.TrimSpace(view.Authority.Holder.Name), name) {
+				return fmt.Errorf("kept seat at epoch %d is held by %s, not %s; run `bashy steward release`, then start again", view.Authority.Epoch, view.Authority.Holder.Name, name)
+			}
 			return nil
 		}
 		action := steward.ActionClaim
@@ -259,16 +262,18 @@ func stewardAppStart(agent, confirm string, auto bool, out io.Writer) (string, e
 		}
 		ctx := context.Background()
 		now := time.Now()
-		g, err := st.Authorize(ctx, steward.GrantRequest{Action: action, Grantee: steward.Self(), Actor: actor,
+		holder := steward.Self()
+		holder.Name = name
+		g, err := st.Authorize(ctx, steward.GrantRequest{Action: action, Grantee: holder, Actor: actor,
 			Reason: reason, Attended: true}, now)
 		if err != nil {
 			return err
 		}
 		req := steward.SeatRequest{GrantID: g.ID, Attended: true, Intent: "background steward: " + name}
 		if action == steward.ActionTakeover {
-			view, err = st.Takeover(ctx, steward.Self(), req, time.Now())
+			view, err = st.Takeover(ctx, holder, req, time.Now())
 		} else {
-			view, err = st.Claim(ctx, steward.Self(), req, time.Now())
+			view, err = st.Claim(ctx, holder, req, time.Now())
 		}
 		if err != nil {
 			return err
