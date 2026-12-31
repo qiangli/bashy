@@ -633,7 +633,7 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 			return out
 		}
 		var direct []func() yokemcp.RegisteredCommand
-		for _, name := range []string{"agent", "llm", "offer_ledger"} {
+		for _, name := range []string{"agent", "llm", "offer_ledger", "offer_usage_totals"} {
 			if profile == "all" || slices.Contains(selectedNames, name) {
 				direct = append(direct, mcpTypedCalls[name])
 				opts.Tools = slices.DeleteFunc(opts.Tools, func(tool string) bool { return tool == name })
@@ -672,19 +672,21 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 		// index-sync` commands the CLI dispatches.
 		out := append(registered(), dbcmd.MCPCommand(), kbmemory.MCPCommand(),
 			kbmemory.MCPRetrieveCommand(), kbmemory.MCPSyncIndexCommand(), kbmemory.MCPMaintainCommand(),
-			mcpTypedCalls["agent"](), mcpTypedCalls["llm"](), mcpTypedCalls["offer_ledger"]())
+			mcpTypedCalls["agent"](), mcpTypedCalls["llm"](), mcpTypedCalls["offer_ledger"](), mcpTypedCalls["offer_usage_totals"]())
 		return append(out, socialMCPCommands()...)
 	}
 	return opts, nil
 }
 
 // mcpTypedCalls are the one-shot typed tools: llm (bashy llm call), agent
-// (a read-only bashy delegate) and offer_ledger (the cloudbox usage ledger
-// query). Each replaces the argv verb of its name where one exists.
+// (a read-only bashy delegate), offer_ledger (the cloudbox usage ledger
+// query) and offer_usage_totals (the account usage totals read). Each
+// replaces the argv verb of its name where one exists.
 var mcpTypedCalls = map[string]func() yokemcp.RegisteredCommand{
-	"agent":        chat.MCPAgentCommand,
-	"llm":          broker.MCPCommand,
-	"offer_ledger": offer.MCPLedgerCommand,
+	"agent":              chat.MCPAgentCommand,
+	"llm":                broker.MCPCommand,
+	"offer_ledger":       offer.MCPLedgerCommand,
+	"offer_usage_totals": offer.MCPTotalsCommand,
 }
 
 // Keep the transport's single call record in the same hash-chained audit as

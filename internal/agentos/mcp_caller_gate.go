@@ -18,7 +18,7 @@ import (
 func mcpBoundedTool(name string, outpost bool) bool {
 	switch name {
 	case "list_tools", "server_info", "room_card_list", "room_card_read",
-		"room_card_wait", "room_post_as_person", "agent", "llm", "offer_ledger":
+		"room_card_wait", "room_post_as_person", "agent", "llm", "offer_ledger", "offer_usage_totals":
 		return true
 	}
 	if isSocialMCPTool(name) {
