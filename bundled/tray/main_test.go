@@ -284,6 +284,17 @@ func TestTodayMenuItem(t *testing.T) {
 	}
 }
 
+// The shipped tray guide names the item as the menu shows it.
+func TestTrayGuideNamesBriefItem(t *testing.T) {
+	page, err := os.ReadFile("../../kb/defaults/pages/run-the-bashy-tray-icon-prerequisites-trayyaml-and-login-autostart.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), `"`+todayMenuTitle+`" (first item`) {
+		t.Fatalf("tray guide does not name the menu item %q", todayMenuTitle)
+	}
+}
+
 func TestTodayTrayLabels(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "tray.yaml")
 	if err := os.WriteFile(p, []byte(`items:
