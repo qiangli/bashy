@@ -1596,7 +1596,7 @@ PASS TestStewardAskFilesBoundQuestion
 exit: 0
 
 ### A-176
-Only the signed-in owner’s explicit one-time yes in Needs you or its authenticated chat control counts. A paired phone needs permission to answer. Read the stored decision and authenticated origin at grant and spend. Refuse agents, assistant allows, rules, delegates, mail, free text, caller assertions, unpaired devices and phones without answer rights. Direct phone role editing remains outside A-164 and A-165 permissions.
+Only the signed-in owner’s explicit one-time yes in Needs you or a chat control reached through the owner’s own signed-in session counts. An agent-writable chat event cannot establish that origin. A paired phone needs permission to answer. Read the stored decision and authenticated origin at grant and spend. Refuse agents, assistant allows, rules, delegates, mail, free text, caller assertions, unpaired devices and phones without answer rights. Direct phone role editing remains outside A-164 and A-165 permissions.
 ```console
 $ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskOwnerDecision
 PASS TestStewardAskOwnerDecision
@@ -1612,7 +1612,7 @@ PASS TestStewardAskNoChange
 exit: 0
 
 ### A-178
-A matching yes takes the seat and starts the named member exactly once without a typed epoch. Repeated delivery and concurrent redemption cannot start twice. The service reads the same member from rooms.json. The journal identifies the request, actor, channel and acquisition. Help states that a process running as this OS user can forge local files or terminal input. A local record alone cannot prove human identity.
+A matching yes takes the seat and starts the named member exactly once without a typed epoch. Repeated delivery and concurrent redemption cannot start twice. The service reads the same member from rooms.json. The grant’s own journal entry identifies the request, actor, action and authenticated origin, including which sign-in or paired phone answered, without a join to any other record. Use a non-secret audit identifier. Help states that a process running as this OS user can forge local files or terminal input. A local record alone cannot prove human identity.
 ```console
 $ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskStartOnce
 PASS TestStewardAskStartOnce
