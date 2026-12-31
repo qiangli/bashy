@@ -1603,11 +1603,13 @@ PASS TestSetupStandingEvidenceAndRanking
 exit: 0
 
 ### A-171
-A verified person in a plain terminal may apply the exact current plan; a plan id alone is not authorization. Agents, MCP and gateway requests cannot apply, undo or run benchmarks. State and proposal are revalidated; stale plans and unauthorized callers are refused before writes. Reapplying an unchanged proposal is idempotent.
+A verified person in a plain terminal may apply the exact current plan; a plan id alone is not authorization. Agents, MCP and gateway requests cannot apply, undo or run benchmarks. State and proposal are revalidated; stale plans and unauthorized callers are refused before writes. Reapplying an unchanged proposal, including a fresh plan or an empty fleet, leaves the saved roster and undo history unchanged. Preview warns in text and JSON when an existing holder, scope or parent will change, including the assistant. An apply and its undo touch only seats that need changes and preserve unrelated role properties.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyCreatesChainAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyIsIdempotent && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyStalePlanIDRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyUnauthorizedActorRefusedWithoutWrites && session gotest github.com/qiangli/yoke/pkg/team TestSetupPersonCommandRefusesAndPreviewRemainsAvailable && session gotest github.com/qiangli/yoke/pkg/team TestSetupPlanRejectsChangedPriorRole && session gotest github.com/qiangli/yoke/pkg/team TestSetupPlanBindsModel && session gotest github.com/qiangli/yoke/pkg/team TestSetupRejectsIncompatibleFlags
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyCreatesChainAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyIsIdempotent && session gotest github.com/qiangli/yoke/pkg/team TestSetupFreshUnchangedAndEmptyDoNotWrite && session gotest github.com/qiangli/yoke/pkg/team TestSetupReplacementWarningsAndSubset && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyStalePlanIDRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyUnauthorizedActorRefusedWithoutWrites && session gotest github.com/qiangli/yoke/pkg/team TestSetupPersonCommandRefusesAndPreviewRemainsAvailable && session gotest github.com/qiangli/yoke/pkg/team TestSetupPlanRejectsChangedPriorRole && session gotest github.com/qiangli/yoke/pkg/team TestSetupPlanBindsModel && session gotest github.com/qiangli/yoke/pkg/team TestSetupRejectsIncompatibleFlags
 PASS TestSetupApplyCreatesChainAndAssistant
 PASS TestSetupApplyIsIdempotent
+PASS TestSetupFreshUnchangedAndEmptyDoNotWrite
+PASS TestSetupReplacementWarningsAndSubset
 PASS TestSetupApplyStalePlanIDRefused
 PASS TestSetupApplyUnauthorizedActorRefusedWithoutWrites
 PASS TestSetupPersonCommandRefusesAndPreviewRemainsAvailable
