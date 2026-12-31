@@ -21,6 +21,10 @@
   An update that changes the text of a confirmed page returns it to
   `candidate` and clears the evidence; a file changed by hand simply reads as
   not confirmed. A read never writes; old pages are never rewritten.
+* Only `kb confirm` brings a person's evidence into a store. Every other
+  writer (import, transfer, update, supersede, a writer outside pkg/kb) keeps
+  one only when the page on disk already carries exactly the same; otherwise
+  the store writes the page without it.
 * `kb search`, `kb show`, `kb context` and their JSON (the MCP tools return the
   commands' JSON) add two fields: `origin` (`unknown` counts) and `confirmed`
   (true or false). Text form, one label: `[person]`, `[agent]`, `[tool]`,
@@ -38,5 +42,5 @@
 The Go cases live beside the code they bind,
 `yoke/pkg/kb/origin_contract_test.go` (package kb_test), because the bashy
 module pins yoke at a pseudo-version and wiring the cases here to the builder's
-clone costs more than the allotted half hour. Ten cases, one per paragraph
+clone costs more than the allotted half hour. Eleven cases, one per paragraph
 above plus the MCP passthrough; each fails before the implementation lands.
