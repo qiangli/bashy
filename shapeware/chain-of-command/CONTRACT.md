@@ -1617,3 +1617,12 @@ PASS TestTodayWindowMemberKey
 PASS TestTeamChatLinkOpensTheMember
 ```
 exit: 0
+
+### A-170
+Browser. On `/team/` the person sorts Assignments and Members by state, vendor, band, time worked, or sprint and story. Vendor, band and sprint show a heading with the number of members; who has none stands last. Time worked is the time since the work in hand began, longest first, and each row says it. A phone gets no story, so it sorts by sprint only. An open question stays when the order changes. The choice stays after a refresh and a reload. Organization keeps its tree. The record gives the band and still no model name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamSort && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageKnownMemberAndNoTokens
+PASS TestTeamSort
+PASS TestTeamPageKnownMemberAndNoTokens
+```
+exit: 0
