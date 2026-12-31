@@ -84,6 +84,14 @@ remembered. Questions already waiting when the page loads and questions
 still waiting at an agent make no sound. Nothing here answers or widens who
 may answer.
 
+An agent that waits or is quiet goes up the chain of command first. While
+whoever started it runs, or the personal assistant when that one has gone or
+the agent works on a sprint, it is not in the person's Needs you, not counted
+there and gives no notice. The Team page still shows it. With nobody above it
+running, and for a session the person started outside a sprint, the person sees
+it. A permission or a sign-in only the person can give always reaches the
+person. The log of an agent without a terminal is never read as a question.
+
 While no chat is in front here or on a paired phone, this computer shows one desktop notice for a
 question an agent's terminal asks. It comes about ten seconds after the
 question, so not when a chat in front has shown it or the person has answered
@@ -2259,5 +2267,16 @@ Browser. A minute after a message without a reply, the chat tells what the agent
 $ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySeatActive && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAvailability
 PASS TestTodaySeatActive
 PASS TestTodayTerminalAvailability
+```
+exit: 0
+
+### A-231
+An agent that waits or is quiet is held up the chain of command, not shown to the person, while whoever started it or the personal assistant runs. When nobody above it runs, the person sees it. A permission and a sign-in always reach the person, also from a terminal the page cannot control. Help text in the log of an agent without a terminal is no question.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitHeldByRunningStarter && session gotest github.com/qiangli/yoke/pkg/webconsole TestWaitGoesUpToTheAssistant && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitPermissionStaysWithPersonEvenWhenHeld && session gotest github.com/qiangli/yoke/pkg/team TestTeamVisible
+PASS TestTodayWaitHeldByRunningStarter
+PASS TestWaitGoesUpToTheAssistant
+PASS TestTodayWaitPermissionStaysWithPersonEvenWhenHeld
+PASS TestTeamVisible
 ```
 exit: 0
