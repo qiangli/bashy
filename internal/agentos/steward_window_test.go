@@ -481,3 +481,14 @@ func TestStewardWindowStatusComparisonJSON(t *testing.T) {
 		t.Fatalf("status comparison data = %+v, want authority %+v and %s=%s", status, view.Authority, sel.Chosen.Name, sel.Chosen.Binding)
 	}
 }
+
+func TestConditionalStewardHostFailsClosed(t *testing.T) {
+	// An invalid executable makes any accidental use of the ordinary start path fail.
+	host := execStewardHost{exe: "/nonexistent-steward-test"}
+	_, err := host.ChangeConditional(t.Context(), meet.StewardConditionalChange{
+		Agent: "candidate", Binding: "binding", Action: "claim", Origin: "page:audit", RequestID: "request",
+	}, "")
+	if err == nil || !strings.Contains(err.Error(), "cannot enforce") {
+		t.Fatalf("conditional operation should explain its refusal: %v", err)
+	}
+}

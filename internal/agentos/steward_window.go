@@ -472,6 +472,13 @@ func newStewardWindowCmd() *cobra.Command {
 // meet adapter (yoke/meet) behave the same.
 type execStewardHost struct{ exe string }
 
+// ChangeConditional refuses until the child start and handover paths can
+// enforce the entire answered request at their final operation. The ordinary
+// Team controls continue to use Start and the existing switch hook.
+func (h execStewardHost) ChangeConditional(_ context.Context, _ meet.StewardConditionalChange, _ string) (string, error) {
+	return "", fmt.Errorf("conditional steward changes are not supported by this host: the final operation cannot enforce the answered seat and binding")
+}
+
 func (h execStewardHost) Status(ctx context.Context) (meet.StewardStatus, error) {
 	var st meet.StewardStatus
 	out, err := exec.CommandContext(ctx, h.exe, "steward", "window", "status").Output()
