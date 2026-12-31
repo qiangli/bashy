@@ -6,6 +6,7 @@ package agentos
 import (
 	"encoding/json"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ import (
 // A-177, A-178: a yes for a steward that stopped puts the new one on the seat,
 // under its own name. While the old one runs there is no question at all.
 func TestStewardAskReplacesAStoppedSteward(t *testing.T) {
-	for _, running := range []bool{false, true} {
+	for _, tc := range []string{"stopped", "hold not over", "supervisor runs"} {
 		isolatedStewardFleet(t)
 		hermeticStewardEnv(t)
 		privateStewardRegistry(t)
@@ -28,7 +29,7 @@ func TestStewardAskReplacesAStoppedSteward(t *testing.T) {
 		const member = "test-candidate"
 		spawned := stubStewardLaunch(t, member)
 		since := time.Now()
-		if !running {
+		if tc != "hold not over" {
 			since = since.Add(-3 * time.Hour)
 		}
 		old := steward.Self()
@@ -45,15 +46,25 @@ func TestStewardAskReplacesAStoppedSteward(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		want := ""
+		switch tc {
+		case "hold not over":
+			want = "keeps the seat until " + since.Add(steward.TTL).Local().Format("15:04")
+		case "supervisor runs":
+			want = "bashy steward stop"
+			if err := saveStewardSession(&stewardSession{Agent: "old-member", SupervisorPID: os.Getpid()}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		cmd := newStewardStartCmd()
 		cmd.SetOut(io.Discard)
 		cmd.SetErr(io.Discard)
 		cmd.SetArgs([]string{"--agent", member, "--ask"})
 		err = cmd.ExecuteContext(t.Context())
 		pending, _ := ask.PendingNeeds()
-		if running {
-			if err == nil || !strings.Contains(err.Error(), "bashy steward stop") || len(pending) != 0 {
-				t.Fatalf("a question nobody can carry out: %v, %d filed", err, len(pending))
+		if want != "" {
+			if err == nil || !strings.Contains(err.Error(), want) || len(pending) != 0 {
+				t.Fatalf("%s: a question nobody can carry out: %v, %d filed", tc, err, len(pending))
 			}
 			continue
 		}

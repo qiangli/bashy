@@ -1691,7 +1691,7 @@ PASS TestStewardPhoneIntegration
 exit: 0
 
 ### A-177
-A refusal, timeout, missing decision, other choice, stale epoch, changed binding or mismatched action leaves the seat and configuration unchanged and launches nothing. Explain a changed seat. An occupied seat needs a distinct takeover question naming the incumbent. A question about a vacant seat cannot replace it. While the incumbent still runs no question is filed, because a yes could not be carried out: the refusal names the stop command.
+A refusal, timeout, missing decision, other choice, stale epoch, changed binding or mismatched action leaves the seat and configuration unchanged and launches nothing. Explain a changed seat. An occupied seat needs a distinct takeover question naming the incumbent. A question about a vacant seat cannot replace it. While the incumbent still runs, or its hold is not over, no question is filed, because a yes could not be carried out: the refusal names the stop command or the time the hold ends.
 ```console
 $ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskNoChange && session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardNeedConditionalAnswer
 PASS TestStewardAskNoChange

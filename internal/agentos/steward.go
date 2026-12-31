@@ -207,8 +207,19 @@ func fileStewardQuestion(out io.Writer, opt stewardStartOptions) error {
 	if err != nil {
 		return err
 	}
-	if !view.Claimable { // a yes could not be carried out
-		return fmt.Errorf("steward start: %s holds the seat and still runs; stop it first: bashy steward stop, then ask again", view.Authority.Holder.Name)
+	// No question while a yes could not be carried out.
+	live, stale, err := liveStewardSession()
+	if err != nil {
+		return err
+	}
+	if live != nil && !stale {
+		return fmt.Errorf("steward start: %s runs as the steward; stop it first: bashy steward stop", live.Agent)
+	}
+	if !view.Claimable {
+		if view.Liveness != steward.LivenessLive {
+			return fmt.Errorf("steward start: cannot tell whether %s still holds the seat: %s; see bashy steward status", view.Authority.Holder.Name, view.LivenessReason)
+		}
+		return fmt.Errorf("steward start: %s gave its last sign of life at %s and keeps the seat until %s; ask again then, or change the steward on the Team page now", view.Authority.Holder.Name, view.Heartbeat.Local().Format("15:04"), view.Heartbeat.Add(steward.TTL).Local().Format("15:04"))
 	}
 	action, err := stewardStartAction(view.Authority)
 	if err != nil {
