@@ -311,7 +311,12 @@ func gatewayGitConfineRoot(ctx context.Context) string {
 // where its text goes, so it reads by the stricter rule: lines of a key
 // that come without its header are masked too, with what else has that
 // form.
-func gatewayAwayMask(body string) string {
+func gatewayAwayMask(body string) string { return gatewayMaskText(body) }
+
+// gatewayMaskText is the shared rule the gateway asks. It is a variable so
+// that a test can put a weaker rule in its place and see the gateway's own
+// steps.
+var gatewayMaskText = func(body string) string {
 	shapes := secrets.NewRedactor()
 	if err := shapes.SetShapeMode(secrets.ShapeMask); err != nil {
 		return body

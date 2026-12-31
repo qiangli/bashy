@@ -57,4 +57,8 @@ func TestProcessProviderRedactsChildUnitLog(t *testing.T) {
 	if !bytes.Contains(data, []byte("ready")) || !bytes.Contains(data, []byte("[redacted:")) {
 		t.Fatal("redacted child log missing expected ordinary output")
 	}
+	// A log at the machine keeps lines of base64 that stand without a header.
+	if body := "certificate body\n" + strings.Join(encodedFixtureLines(5), "\n") + "\nend of body"; !bytes.Contains(data, []byte(body)) {
+		t.Fatal("the unit log lost the lines of an encoded block")
+	}
 }
