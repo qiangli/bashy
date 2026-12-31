@@ -1620,9 +1620,9 @@ PASS TestSetupRejectsIncompatibleFlags
 exit: 0
 
 ### A-172
-Apply validates and saves the touched roles, assistant and undo record atomically. Mutation or save failure leaves the roster unchanged. Undo atomically restores prior roles and the former assistant, including unset; changed roles or new dependents cause the entire undo to be refused without mutation. An undo cannot be used twice.
+Apply validates and saves the touched roles, assistant and undo record atomically. Mutation or save failure leaves the roster unchanged. Undo atomically restores prior roles and the former assistant, including unset; unchanged preexisting outside dependents are preserved, while changed roles or new or changed dependents cause the entire undo to be refused without mutation. Older undo records remain conservative. An undo cannot be used twice.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplySaveFailureLeavesRosterUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyMutationFailureLeavesRosterUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoSaveFailureLeavesRosterAndRecordUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRestoresFreshlyCreatedRolesAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRestoresPriorAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRejectsReuse && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoSkipsManuallyChangedRole && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRefusesWhenDependentRoleAdded && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRejectsAgentBeforeWrite
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplySaveFailureLeavesRosterUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyMutationFailureLeavesRosterUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoSaveFailureLeavesRosterAndRecordUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRestoresFreshlyCreatedRolesAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRestoresPriorAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRejectsReuse && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoSkipsManuallyChangedRole && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRefusesWhenDependentRoleAdded && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRejectsAgentBeforeWrite && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoPreexistingOutsideDependents
 PASS TestSetupApplySaveFailureLeavesRosterUnchanged
 PASS TestSetupApplyMutationFailureLeavesRosterUnchanged
 PASS TestSetupUndoSaveFailureLeavesRosterAndRecordUnchanged
@@ -1632,6 +1632,7 @@ PASS TestSetupUndoRejectsReuse
 PASS TestSetupUndoSkipsManuallyChangedRole
 PASS TestSetupUndoRefusesWhenDependentRoleAdded
 PASS TestSetupUndoRejectsAgentBeforeWrite
+PASS TestSetupUndoPreexistingOutsideDependents
 ```
 exit: 0
 
