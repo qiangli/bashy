@@ -1524,7 +1524,7 @@ PASS TestTodayTerminalEndToEnd
 exit: 0
 
 ### A-153
-Browser. A missing capture gives a disabled button with a reason. A watchable session without keyboard control, including the Windows capability case, shows output and explains why the keyboard cannot be taken. No fallback shell starts. After a minute without a reply to direct mail, show a notice. Offer View terminal only when the local owner can already watch that session. Opening it never takes the keyboard.
+Browser. A missing capture gives a disabled button with a reason. A watchable session without keyboard control, including the Windows capability case, shows output and explains why the keyboard cannot be taken. No fallback shell starts. After a minute without a reply to direct mail, show a notice, unless the agent still works (A-230). Offer View terminal only when the local owner can already watch that session. Opening it never takes the keyboard.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAvailability
 PASS TestTodayTerminalAvailability
@@ -2218,5 +2218,14 @@ PASS TestWaitNoticeSharedAndMissedReads
 PASS TestWaitNoticeHandedOverQuestionOnce
 PASS TestWaitNoticeWaitsWhileThePersonTypes
 PASS TestWaitingNoticeSetting
+```
+exit: 0
+
+### A-230
+Browser. A minute after a message without a reply, the chat tells what the agent does. While its terminal is still being written to, it says that the agent is still working and for how long, without a button to the terminal. Once the terminal is still, it says that there is no reply yet and offers the terminal. For a session that has ended neither line appears: the chat says that it ended.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodaySeatActive && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAvailability
+PASS TestTodaySeatActive
+PASS TestTodayTerminalAvailability
 ```
 exit: 0
