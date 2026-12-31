@@ -24,6 +24,7 @@ func TestGatewayGitReadSecrets(t *testing.T) {
 		{"key in show message (4 spaces)", pre("    ", L), L[20]},
 		{"middle of a key, context only", "@@ -20,7 +20,7 @@\n" + pre(" ", L[20:27]), L[22]},
 		{"key cut by the end", pre("+", L[:30]), L[20]},
+		{"body of a certificate", "-----BEGIN CERTIFICATE-----\n" + pre("", L[20:27]) + "-----END CERTIFICATE-----\n", L[22]},
 		{"key across the output limit", strings.Repeat("x\n", (gitReadOutputLimit-900)/2) + pre("+", L), L[8]},
 		{"token added", "+token=" + gh + "\n", gh},
 		{"token with colour inside", "+ghp_\x1b[0m" + gh[4:] + "\n", gh[4:]},

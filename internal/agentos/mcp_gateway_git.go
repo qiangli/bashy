@@ -110,6 +110,10 @@ func gatewayGitReadOutput(stdout, stderr string) (string, string) {
 	shapes := secrets.NewRedactor()
 	if err := shapes.SetShapeMode(secrets.ShapeMask); err != nil {
 		shapes = nil
+	} else {
+		// The reader is away from the machine: lines of a key that come
+		// without its header are masked too, with what else has that form.
+		shapes.SetEncodedBlocks(true)
 	}
 	clean := func(body string) string {
 		body = secrets.StripControl(body)
