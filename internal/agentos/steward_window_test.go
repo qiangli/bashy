@@ -492,7 +492,7 @@ func TestConditionalStewardHostFailsClosed(t *testing.T) {
 	_, err := host.ChangeConditional(t.Context(), meet.StewardConditionalChange{
 		Agent: "candidate", Binding: "binding", Action: "claim", Origin: "page:audit", RequestID: "request",
 	}, "")
-	if err == nil || !strings.Contains(err.Error(), "cannot enforce") {
+	if err == nil || !strings.Contains(err.Error(), "--ask") {
 		t.Fatalf("conditional operation should explain its refusal: %v", err)
 	}
 }

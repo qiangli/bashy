@@ -493,8 +493,8 @@ type execStewardHost struct{ exe string }
 // ChangeConditional executes in the authenticated page's process. The final
 // acquisition rechecks the exact seat, owner, expiry, member and binding.
 func (h execStewardHost) ChangeConditional(ctx context.Context, change meet.StewardConditionalChange, _ string) (string, error) {
-	if change.Action != "claim the vacant steward seat" || !change.Authority.Vacant {
-		return "", fmt.Errorf("conditional steward changes cannot enforce running or occupied seats; ask again")
+	if action, err := stewardStartAction(change.Authority); err != nil || change.Action != action {
+		return "", fmt.Errorf("the question does not match the steward seat; ask again: bashy steward start --agent %s --ask", change.Agent)
 	}
 	var out, logs bytes.Buffer
 	err := startStewardSession(ctx, &out, &logs, stewardStartOptions{
@@ -507,6 +507,7 @@ func (h execStewardHost) ChangeConditional(ctx context.Context, change meet.Stew
 	if _, err := saveStewardAgentToRoomsJSON(change.Agent); err != nil {
 		return "", fmt.Errorf("steward started but service configuration could not be saved: %w", err)
 	}
+	clearStewardStoppedByUser()
 	return strings.TrimSpace(out.String()), nil
 }
 

@@ -207,13 +207,12 @@ func fileStewardQuestion(out io.Writer, opt stewardStartOptions) error {
 	if err != nil {
 		return err
 	}
-	action := "claim the vacant steward seat"
-	if !view.Authority.Vacant {
-		holder, err := json.Marshal(view.Authority.Holder)
-		if err != nil {
-			return err
-		}
-		action = fmt.Sprintf("replace the current steward incumbent %s", holder)
+	if !view.Claimable { // a yes could not be carried out
+		return fmt.Errorf("steward start: %s holds the seat and still runs; stop it first: bashy steward stop, then ask again", view.Authority.Holder.Name)
+	}
+	action, err := stewardStartAction(view.Authority)
+	if err != nil {
+		return err
 	}
 	title := fmt.Sprintf("Allow %s (%s) to %s at epoch %d? Answer this on this computer's page or a paired phone on the same network, not through dhnt.io.", sel.Chosen.Name, sel.Chosen.Binding, action, view.Authority.Epoch)
 	bound, err := json.Marshal(struct {

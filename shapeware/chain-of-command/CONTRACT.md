@@ -1691,7 +1691,7 @@ PASS TestStewardPhoneIntegration
 exit: 0
 
 ### A-177
-A refusal, timeout, missing decision, other choice, stale epoch, changed binding or mismatched action leaves the seat and configuration unchanged and launches nothing. Explain a changed seat. An occupied seat needs a distinct takeover question naming the incumbent. A claim cannot replace it.
+A refusal, timeout, missing decision, other choice, stale epoch, changed binding or mismatched action leaves the seat and configuration unchanged and launches nothing. Explain a changed seat. An occupied seat needs a distinct takeover question naming the incumbent. A question about a vacant seat cannot replace it. While the incumbent still runs no question is filed, because a yes could not be carried out: the refusal names the stop command.
 ```console
 $ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskNoChange && session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardNeedConditionalAnswer
 PASS TestStewardAskNoChange
@@ -1700,10 +1700,11 @@ PASS TestStewardNeedConditionalAnswer
 exit: 0
 
 ### A-178
-A matching yes takes the seat and starts the named member exactly once without a typed epoch. Repeated delivery and concurrent redemption cannot start twice. The service reads the same member from rooms.json. The grant’s own journal entry identifies the request, actor, action and authenticated origin, including which sign-in or paired phone answered, without a join to any other record. Use a non-secret audit identifier. Help states that a process running as this OS user can forge local files or terminal input. A local record alone cannot prove human identity.
+A matching yes takes the seat and starts the named member exactly once without a typed epoch. That holds for a vacant seat and for one whose holder stopped and whose hold ran out, if the question named that holder. The seat then carries the name of the member, not of the page that asked. Repeated delivery and concurrent redemption cannot start twice. The service reads the same member from rooms.json. The grant’s own journal entry identifies the request, actor, action and authenticated origin, including which sign-in or paired phone answered, without a join to any other record. Use a non-secret audit identifier. Help states that a process running as this OS user can forge local files or terminal input. A local record alone cannot prove human identity.
 ```console
-$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskStartOnce
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskStartOnce && session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskReplacesAStoppedSteward
 PASS TestStewardAskStartOnce
+PASS TestStewardAskReplacesAStoppedSteward
 ```
 exit: 0
 
@@ -1751,7 +1752,7 @@ PASS TestStrangerLabel
 exit: 0
 
 ### A-186
-Browser. The mark stands on the Team page (roles, assignments, members, the list to choose from), beside the open chat and in its list, on a sprint's card and in the list of sessions. A click, the mouse or the keyboard opens its card: what to expect, what to take care of, what it runs on and how its work was accepted so far, "not known yet" without a record. Escape or a click elsewhere closes it. The card stays when the list is read again, moves with its mark and is never cut off, on a phone and in dark mode too. Inside another button the mark is no second button; the same text is its tooltip. The card never opens because the page moved under a resting pointer, so it does not cover a button the person is about to press. When the list is read again an open card says what is known now, in the same row. In the head of a narrow chat the role is its icon and an estimate is a ~, and an unknown level keeps its words. Where the shared parts are not loaded, as through dhnt.io, the same role, level and source stand in plain words.
+Browser. The mark stands on the Team page (roles, assignments, members, the list to choose from), beside the open chat and in its list, on a sprint's card and in the list of sessions. A click, the mouse or the keyboard opens its card: what to expect, what to take care of, what it runs on and how its work was accepted so far, "not known yet" without a record. Escape or a click elsewhere closes it. The card stays when the list is read again, moves with its mark and is never cut off, on a phone and in dark mode too. On the Team page the rows show the marks only, and in one line with the name and the state, and one legend at the top says what each means; the card still says it in words, with the source of the level. Inside another button the mark is no second button; the same text is its tooltip. The card never opens because the page moved under a resting pointer, so it does not cover a button the person is about to press. When the list is read again an open card says what is known now, in the same row. In the head of a narrow chat the role is its icon and an estimate is a ~, and an unknown level keeps its words. Where the shared parts are not loaded, as through dhnt.io, the same role, level and source stand in plain words.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestAgentBadgeOnTeamPage && session gotest github.com/qiangli/yoke/pkg/webconsole TestAgentBadgeInChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestAgentBadgeOnSprintPage && session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamBrowser
 PASS TestAgentBadgeOnTeamPage
@@ -1875,7 +1876,7 @@ PASS TestWorkerDoesNotSpeakForItsManagersSession
 exit: 0
 
 ### A-198
-A new personal assistant is a handover, not only another name. When the owner changes the assistant, every running session of the old one is asked for a note; the change does not wait for it. The new assistant gets the chat so far and the newest note of each of the last two before it, marked as a report and not as the owner's words
+A new personal assistant is a handover, not only another name. When the owner changes the assistant, every running session of the old one is asked for a note; the change does not wait for it. The new assistant gets the chat so far and the newest note of each earlier one of the last week, marked as a report and not as the owner's words
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestOldAssistantIsAskedForItsNote && session gotest github.com/qiangli/yoke/pkg/meet TestNewAssistantReadsTheNote
 PASS TestOldAssistantIsAskedForItsNote
