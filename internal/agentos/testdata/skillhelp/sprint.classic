@@ -274,7 +274,7 @@ Available Commands:
   take             Claim the conductor lease on a sprint (takes over a STALE/dead conductor)
   tick             One turn's worksheet for the sprint manager — what changed, what needs a decision
   track            Add a repo todo store to the sprint's derived story index
-  transfer         Offer all your open supervision seats to a Today member, or confirm reading the brief
+  transfer         Offer all your open supervision seats to a Brief member, or confirm reading the brief
   unlink           Remove a linked weave run from a sprint — the inverse of `sprint link`
   untrack          Remove a repo todo store from the sprint's derived story index
   wait             Wait for a new sprint thread event
