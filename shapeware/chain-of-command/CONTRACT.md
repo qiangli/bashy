@@ -1602,16 +1602,18 @@ The question says “Answer this on the page or your phone.” A command-line an
 
 Only the signed-in owner’s explicit one-time yes in Needs you or a chat control reached through the owner’s own signed-in session counts. An agent-writable chat event cannot establish that origin. A paired phone needs permission to answer. Read the stored decision and authenticated origin at grant and spend. Refuse agents, assistant allows, rules, delegates, mail, free text, caller assertions, unpaired devices and phones without answer rights. Direct phone role editing remains outside A-164 and A-165 permissions.
 ```console
-$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskOwnerDecision
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskOwnerDecision && session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardPhoneIntegration
 PASS TestStewardAskOwnerDecision
+PASS TestStewardPhoneIntegration
 ```
 exit: 0
 
 ### A-177
 A refusal, timeout, missing decision, other choice, stale epoch, changed binding or mismatched action leaves the seat and configuration unchanged and launches nothing. Explain a changed seat. An occupied seat needs a distinct takeover question naming the incumbent. A claim cannot replace it.
 ```console
-$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskNoChange
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskNoChange && session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardNeedConditionalAnswer
 PASS TestStewardAskNoChange
+PASS TestStewardNeedConditionalAnswer
 ```
 exit: 0
 

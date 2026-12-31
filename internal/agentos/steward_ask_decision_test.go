@@ -1,10 +1,10 @@
 package agentos
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,24 +12,43 @@ import (
 	"time"
 
 	"github.com/qiangli/yoke/pkg/ask"
+	"github.com/qiangli/yoke/pkg/hostauth"
+	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/webconsole"
+	"github.com/qiangli/yoke/pkg/websession"
 )
 
-// The adapter belongs in a _test.go file. Supply only fake identity, clock
-// and delivery at the host boundary. Exercise the real decision reader,
-// verifier, seat store and room writer. No product flag supplies an origin.
-type stewardAnswerCase struct {
-	Channel, Origin, Outcome string
-	Concurrent               bool
+// The phone's actual pairing, scope, revocation and concurrent answer cases
+// run in webconsole.TestStewardPhoneIntegration. Here the webconsole passes
+// the answer to the actual host, with only status and the launcher replaced.
+func TestStewardAskOwnerDecision(t *testing.T) {
+	for _, tc := range []string{"signed out", "other person", "agent", "assistant", "delegate", "mail", "free text", "rule", "caller assertion", "agent chat event", "CLI settlement", "restart after settlement"} {
+		t.Run(tc, func(t *testing.T) { checkStewardRefusal(t, tc) })
+	}
 }
-
-var deliverStewardTestAnswer func(*testing.T, ask.Request, stewardAnswerCase) error
-
-func checkStewardAnswer(t *testing.T, c stewardAnswerCase, want bool) {
+func TestStewardAskNoChange(t *testing.T) {
+	for _, tc := range []string{"no", "other option", "no stored answer", "stale epoch", "changed binding", "wrong member", "claim on held seat", "interrupted start"} {
+		t.Run(tc, func(t *testing.T) { checkStewardRefusal(t, tc) })
+	}
+}
+func TestStewardAskStartOnce(t *testing.T) {
+	t.Run("signed-in page and redelivery", TestStewardAskPageRoundTrip)
+	t.Run("private host and service configuration", TestConditionalStewardHostRoomConfig)
+	t.Run("expiry, binding, action and once-only grant", TestStewardConditionalClaim)
+}
+func checkStewardRefusal(t *testing.T, tc string) {
 	t.Helper()
 	isolatedStewardFleet(t)
 	dir := hermeticStewardEnv(t)
 	privateStewardRegistry(t)
 	t.Setenv("BASHY_ASK_DIR", t.TempDir())
+	t.Setenv(ask.PersonProofEnv, "none")
+	owner, err := hostauth.CurrentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_PRINCIPAL", owner)
+	t.Setenv("USER", owner)
 	const member = "test-candidate"
 	spawned := stubStewardLaunch(t, member)
 	store, err := openHostStewardStore()
@@ -40,103 +59,91 @@ func checkStewardAnswer(t *testing.T, c stewardAnswerCase, want bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rooms := filepath.Join(dir, "rooms.json")
-	original, _ := os.ReadFile(rooms)
+	selection, err := selectHostStewardAgent(member, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := newStewardStartCmd()
 	cmd.SetOut(io.Discard)
 	cmd.SetErr(io.Discard)
 	cmd.SetArgs([]string{"--agent", member, "--ask"})
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	if err := cmd.ExecuteContext(ctx); err != nil {
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	rs, err := ask.PendingNeeds()
-	if err != nil || len(rs) != 1 || *spawned != 0 {
-		t.Fatalf("expected one unanswered question and no launch, got %d, %v, %d", len(rs), err, *spawned)
+	pending, err := ask.PendingNeeds()
+	if err != nil || len(pending) != 1 || *spawned != 0 {
+		t.Fatalf("filing: requests=%d launches=%d err=%v", len(pending), *spawned, err)
 	}
-	if deliverStewardTestAnswer == nil {
-		t.Fatal("connect the authenticated answer test fixture to the host")
+	observed := before.Authority
+	binding := selection.Chosen.Binding
+	switch tc {
+	case "stale epoch":
+		observed.Epoch++
+	case "changed binding":
+		binding = "changed"
+	case "claim on held seat":
+		observed.Vacant = false
+	case "wrong member":
+		stubStewardLaunch(t, "different")
+	case "interrupted start":
+		preflightStewardAgent = func(string, *stewardSession, stewardStartOptions) error { return context.Canceled }
 	}
-	answerErr := deliverStewardTestAnswer(t, rs[0], c)
-	after, err := store.Status(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(rooms)
-	if !want {
-		if *spawned != 0 || after.Authority.Epoch != before.Authority.Epoch || !after.Authority.Vacant || !bytes.Equal(original, data) {
-			t.Fatal("refused answer changed state")
-		}
-		if c.Outcome == "stale epoch" && (answerErr == nil || !strings.Contains(strings.ToLower(answerErr.Error()), "epoch")) {
-			t.Errorf("expected a changed epoch explanation, got %v", answerErr)
-		}
-		return
-	}
-	if answerErr != nil || *spawned != 1 || after.Authority.Vacant || after.Authority.Epoch != before.Authority.Epoch+1 {
-		t.Fatalf("want exactly one launch and acquisition, got %d, %+v, %v", *spawned, after.Authority, answerErr)
-	}
-	var config struct {
-		Rooms []struct{ Name, Agent string }
-	}
-	if err := json.Unmarshal(data, &config); err != nil {
-		t.Fatal(err)
-	}
-	matched := false
-	for _, room := range config.Rooms {
-		if room.Name == "steward" && room.Agent == member {
-			matched = true
-		}
-	}
-	if !matched {
-		t.Error("service configuration disagrees with the approved member")
-	}
-	rep, err := store.Replay()
-	if err != nil {
-		t.Fatal(err)
-	}
-	grants := 0
-	for _, e := range rep.Entries {
-		b, err := json.Marshal(e)
-		if err != nil {
+	oldHost := meet.StewardHost
+	meet.StewardHost = pageStewardHost{status: meet.StewardStatus{Authority: &observed, Bindings: map[string]string{member: binding}}}
+	t.Cleanup(func() { meet.StewardHost = oldHost })
+	id := pending[0].ID
+	if tc == "CLI settlement" || tc == "restart after settlement" {
+		if _, err := ask.Decide(id, ask.Decision{Verdict: ask.VerdictAllow}, ask.DecideOpts{Via: ask.ViaHuman, Caller: ask.Caller{Human: owner}}); err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Contains(b, []byte(`"grant_id"`)) {
-			continue
-		}
-		grants++
-		for _, field := range []string{rs[0].ID, c.Origin, "claim", member} {
-			if !bytes.Contains(b, []byte(field)) {
-				t.Errorf("grant entry itself lacks %q", field)
+	}
+	sessions := websession.NewStore(time.Hour, nil)
+	handler, closeHandler, err := webconsole.Handler(webconsole.Options{Ctx: t.Context(), RequireLogin: true, Sessions: sessions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeHandler() })
+	body := `{"verdict":"allow","option":"allow"}`
+	subject := owner
+	switch tc {
+	case "no":
+		body = `{"verdict":"deny","option":"deny"}`
+	case "other option":
+		body = `{"verdict":"allow","option":"deny"}`
+	case "other person", "agent", "assistant", "delegate":
+		subject = "fixture-" + tc
+	case "signed out":
+		subject = ""
+	case "caller assertion", "mail", "free text", "rule", "agent chat event":
+		subject = ""
+		body = `{"verdict":"allow","by":"owner","via":"` + tc + `","reason":"yes"}`
+	}
+	if tc != "no stored answer" && tc != "CLI settlement" {
+		req := httptest.NewRequest(http.MethodPost, "/api/sprint/needs/"+id, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:5555"
+		req.Host = "localhost"
+		req.Header.Set("Content-Type", "application/json")
+		if subject != "" {
+			token, err := sessions.Mint(subject)
+			if err != nil {
+				t.Fatal(err)
 			}
+			req.AddCookie(&http.Cookie{Name: "bashy_console", Value: token})
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if (rec.Code == 200) != (tc == "no") {
+			t.Fatalf("unexpected response %d %s", rec.Code, rec.Body.String())
+		}
+		if tc == "stale epoch" && !strings.Contains(rec.Body.String(), "epoch") {
+			t.Fatal("missing changed epoch reason")
 		}
 	}
-	if grants != 1 {
-		t.Errorf("want one audited grant, got %d", grants)
+	after, err := store.Status(time.Now())
+	if err != nil || *spawned != 0 || after.Authority.Epoch != before.Authority.Epoch || !after.Authority.Vacant {
+		t.Fatalf("state changed %+v spawned %d err %v", after.Authority, *spawned, err)
 	}
-}
-
-func TestStewardAskOwnerDecision(t *testing.T) {
-	for _, channel := range []string{"agent", "assistant", "delegate", "mail", "free text", "rule", "caller assertion", "agent chat event", "unpaired phone", "phone without answer rights", "signed-out browser", "other person", "missing origin", "origin withdrawn before spend"} {
-		t.Run(channel, func(t *testing.T) { checkStewardAnswer(t, stewardAnswerCase{Channel: channel, Outcome: "yes"}, false) })
-	}
-	for _, channel := range []string{"owner sign-in", "owner signed-in chat control", "paired phone with answer rights"} {
-		t.Run(channel, func(t *testing.T) {
-			checkStewardAnswer(t, stewardAnswerCase{Channel: channel, Origin: "audit-device-42", Outcome: "yes"}, true)
-		})
-	}
-}
-func TestStewardAskNoChange(t *testing.T) {
-	for _, outcome := range []string{"no", "timeout", "expired", "other option", "no stored answer", "stale epoch", "changed binding", "wrong member", "different action", "claim on held seat", "decision withdrawn before spend"} {
-		t.Run(outcome, func(t *testing.T) {
-			checkStewardAnswer(t, stewardAnswerCase{Channel: "owner sign-in", Origin: "audit-session-17", Outcome: outcome}, false)
-		})
-	}
-}
-func TestStewardAskStartOnce(t *testing.T) {
-	for _, mode := range []string{"repeated delivery", "concurrent delivery"} {
-		t.Run(mode, func(t *testing.T) {
-			checkStewardAnswer(t, stewardAnswerCase{Channel: "paired phone with answer rights", Origin: "audit-phone-23", Outcome: "yes", Concurrent: mode == "concurrent delivery"}, true)
-		})
+	if _, err := os.Stat(filepath.Join(dir, "rooms.json")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected config write, stat %v", err)
 	}
 }
