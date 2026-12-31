@@ -215,7 +215,7 @@ func fileStewardQuestion(out io.Writer, opt stewardStartOptions) error {
 		}
 		action = fmt.Sprintf("replace the current steward incumbent %s", holder)
 	}
-	title := fmt.Sprintf("Allow %s (%s) to %s at epoch %d? Answer this on the page or your phone.", sel.Chosen.Name, sel.Chosen.Binding, action, view.Authority.Epoch)
+	title := fmt.Sprintf("Allow %s (%s) to %s at epoch %d? Answer this on this computer's page or a paired phone on the same network, not through dhnt.io.", sel.Chosen.Name, sel.Chosen.Binding, action, view.Authority.Epoch)
 	bound, err := json.Marshal(struct {
 		Type      string `json:"type"`
 		Member    string `json:"member"`
@@ -234,7 +234,7 @@ func fileStewardQuestion(out io.Writer, opt stewardStartOptions) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "Question %s filed. Answer this on the page or your phone.\n", request.ID)
+	_, err = fmt.Fprintf(out, "Question %s filed. Answer this on this computer's page or a paired phone on the same network, not through dhnt.io.\n", request.ID)
 	return err
 }
 
