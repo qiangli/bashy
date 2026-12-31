@@ -51,7 +51,7 @@ Everything below describes operating **this bashy reference build**. It is not a
 
 ## Operating the bashy reference
 - The contract drives the built `bashy` through `session`, a launcher the `build` step writes. `session KIND approve ARGS` runs `bashy approve ARGS` as the caller `KIND` names (the table in CONTRACT.md); it sets only the principal and, for an agent, `BASHY_AGENT`.
-- The queue, the delegation and the decisions are files in the ask store (`$BASHY_ASK_DIR`, else `$XDG_RUNTIME_DIR/bashy/ask`, else `~/.bashy/ask`), written owner-only. The implementation is `pkg/ask` (`need.go`, `approval.go`, `approve_cmd.go`) in the yoke module the reference pins; the board is `pkg/webconsole/panel_needs.go` and `artifact/board.js`; the sprint card block is `pkg/weave/weave_story_goal.go`.
+- The queue, the delegation and the decisions are files in the ask store (`$BASHY_ASK_DIR`, else `$BASHY_HOME/ask`, else `$XDG_RUNTIME_DIR/bashy/ask`, else `~/.bashy/ask`), written owner-only. The implementation is `pkg/ask` (`need.go`, `approval.go`, `approve_cmd.go`) in the yoke module the reference pins; the board is `pkg/webconsole/panel_needs.go` and `artifact/board.js`; the sprint card block is `pkg/weave/weave_story_goal.go`.
 - The board answers only for a caller the console signed in (a session cookie, minted for the host owner) or a cloud caller whose owner relationship outpost signed; a command line cannot present either, so the board is pinned by cited go tests (A-36 to A-38), and yoke's own browser tests (`go test -tags verifydom -run TestDOMSprintNeedsYou ./pkg/webconsole`) cover the page.
 
 ## Decisions
@@ -72,7 +72,7 @@ Gate 1 for this surface was settled on 2026-11-28 by the sprint 745 conductor un
 - Q3: should a shell answer by the human need an attended terminal (the ctty check `bashy ask` already uses), so a same-user process that clears its agent markers cannot answer as the human (KI-3)?
 
 ## Known issues
-- KI-1 [open] feature:needs-request on Linux with `XDG_RUNTIME_DIR` set, the ask store lives in a runtime directory that a logout or reboot clears, so an open request does not survive it -> set `BASHY_ASK_DIR` to a persistent directory on hosts where requests must survive a reboot
+- KI-1 [open] feature:needs-request on Linux with `XDG_RUNTIME_DIR` set and no `BASHY_HOME`, the ask store lives in a runtime directory that a logout or reboot clears, so an open request does not survive it -> set `BASHY_ASK_DIR` to a persistent directory on hosts where requests must survive a reboot
   retry: 1
   cause: proven (pkg/ask Dir prefers XDG_RUNTIME_DIR; the store is shared with value asks, which must not persist)
   expires: 2027-02-28

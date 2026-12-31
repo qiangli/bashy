@@ -753,3 +753,19 @@ $ session gotest github.com/qiangli/yoke/pkg/ask TestOwnPassAnswersUnderItsOwnNa
 PASS TestOwnPassAnswersUnderItsOwnName
 ```
 exit: 0
+
+### A-86
+The store follows `BASHY_HOME`; without it nothing changes. `approve list` names in one line the folder used before when requests are still open there, with the command that shows them; they are neither listed nor answered from here.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestStoreFollowsBashyHome
+PASS TestStoreFollowsBashyHome
+```
+exit: 0
+
+### A-87
+The page service and a shell with the same `BASHY_HOME` see one list.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardAndShellShareTheStoreOfBashyHome
+PASS TestBoardAndShellShareTheStoreOfBashyHome
+```
+exit: 0
