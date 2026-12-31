@@ -1,6 +1,8 @@
 // Copyright (c) 2026 qiangli
 // See LICENSE for licensing information
 
+//go:build unix
+
 package agentos
 
 import (
@@ -11,9 +13,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,9 +25,6 @@ import (
 func buildTestBashyBinary(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "bashy")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
 	cmd := exec.Command("go", "build", "-o", bin, "../../cmd/bashy")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build cmd/bashy: %v\n%s", err, out)
@@ -38,9 +37,6 @@ func buildTestBashyBinary(t *testing.T) string {
 // process masks an approval bypass.
 func runDetached(t *testing.T, bin string, args []string, env []string) (stdout, stderr string, exitCode int) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("detached double-fork parent test runs on Unix")
-	}
 	work := t.TempDir()
 	outFile := filepath.Join(work, "stdout")
 	errFile := filepath.Join(work, "stderr")
@@ -59,13 +55,17 @@ func runDetached(t *testing.T, bin string, args []string, env []string) (stdout,
 		quoted.WriteString(quoteSH(a))
 	}
 	inner := fmt.Sprintf(
-		`sleep 0.1; if [ "$PPID" != "1" ]; then echo "test setup error: expected detached ppid=1, got $PPID" >%s; echo 99 >%s; : >%s; exit 0; fi; %s >%s 2>%s; printf '%%s' "$?" >%s; : >%s`,
+		`sleep 0.1; parent=$(ps -o ppid= -p $$); if ! [ "$parent" -eq 1 ]; then echo "test setup error: expected detached ppid=1, got $parent" >%s; echo 99 >%s; : >%s; exit 0; fi; %s >%s 2>%s; printf '%%s' "$?" >%s; : >%s`,
 		quoteSH(errFile), quoteSH(codeFile), quoteSH(doneFile),
 		quoted.String(),
 		quoteSH(outFile), quoteSH(errFile), quoteSH(codeFile), quoteSH(doneFile),
 	)
 	script := fmt.Sprintf(`( /bin/sh -c %s </dev/null >/dev/null 2>&1 & )`, quoteSH(inner))
 	cmd := exec.Command("/bin/sh", "-c", script)
+	// The foreground page can leave a read (notably apps orders fetching
+	// sources) running past its budget. A refresh claim only covers the
+	// refresh. Track both trees until the last writer exits.
+	cmd.SysProcAttr = ownProcessGroupAttr()
 	cmd.Env = env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("detached launcher failed: %v\n%s", err, out)
@@ -73,13 +73,16 @@ func runDetached(t *testing.T, bin string, args []string, env []string) (stdout,
 
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := os.Stat(doneFile); err == nil {
+		if _, err := os.Stat(doneFile); err == nil && syscall.Kill(-cmd.Process.Pid, 0) == syscall.ESRCH {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	if _, err := os.Stat(doneFile); err != nil {
 		t.Fatalf("detached command timed out waiting for completion")
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, 0); err != syscall.ESRCH {
+		t.Fatalf("detached command still has children in group %d: %v", cmd.Process.Pid, err)
 	}
 	outBytes, _ := os.ReadFile(outFile)
 	errBytes, _ := os.ReadFile(errFile)
@@ -99,9 +102,6 @@ func runDetached(t *testing.T, bin string, args []string, env []string) (stdout,
 // `today answer ID allow` must be refused in part 1a alone and leave the
 // request pending.
 func TestGatewayTodayAnswerRefusedDetachedParent(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("detached double-fork parent test runs on Unix")
-	}
 	bin := buildTestBashyBinary(t)
 	home := t.TempDir()
 	bashyHome := filepath.Join(home, ".bashy")
@@ -163,6 +163,10 @@ func TestGatewayTodayAnswerRefusedDetachedParent(t *testing.T) {
 			args: []string{"--bashsharp", shippedEngine, "answer", req.ID, "allow"},
 		},
 		{
+			name: "direct_brief_subcommand",
+			args: []string{"brief", "answer", req.ID, "allow"},
+		},
+		{
 			name: "direct_today_subcommand",
 			args: []string{"today", "answer", req.ID, "allow"},
 		},
@@ -199,6 +203,21 @@ func TestGatewayTodayAnswerRefusedDetachedParent(t *testing.T) {
 	})
 }
 
+func TestGatewayBriefReads(t *testing.T) {
+	bin := buildTestBashyBinary(t)
+	home := t.TempDir()
+	env := []string{"HOME=" + home, "BASHY_HOME=" + filepath.Join(home, ".bashy"), "TMPDIR=" + t.TempDir(), "USER=owner", "PATH=/usr/bin:/bin", EnvGatewayCap + "=net,pure,read"}
+	out, stderr, code := runDetached(t, bin, nil, env)
+	if code != 0 || !strings.HasPrefix(out, "Run bashy brief for the page.\n") || !strings.Contains(out, "bashy -i") {
+		t.Fatalf("bare capped bashy: exit %d, stdout %q, stderr %q", code, out, stderr)
+	}
+	out, stderr, code = runDetached(t, bin, []string{"brief", "--json"}, env)
+	var doc struct{ Schema string }
+	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || doc.Schema != "dhnt.today/v1" {
+		t.Fatalf("brief --json: exit %d, stdout %q, stderr %q", code, out, stderr)
+	}
+}
+
 func todayCacheKey(args ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(args, "\x00")))
 	return hex.EncodeToString(sum[:12])
@@ -210,9 +229,6 @@ func todayCacheKey(args ...string) string {
 // without touching a caller-supplied GOCACHE, and delivers a late read to the
 // next capped `today --json` look.
 func TestGatewayTodayBackgroundRefreshArrives(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("detached double-fork parent test runs on Unix")
-	}
 	bin := buildTestBashyBinary(t)
 	home := t.TempDir()
 	bashyHome := filepath.Join(home, ".bashy")
@@ -305,20 +321,9 @@ func TestGatewayTodayBackgroundRefreshArrives(t *testing.T) {
 		t.Fatalf("capped today --group team --json did not include arrived approval:\n%s", lookOut)
 	}
 
-	// If `today --group team --json` spawned a follow-up background refresh
-	// (refresh-2.lock), wait for it to finish cleanly so it proves spawnRefresh
-	// also completes under the cap and leaves no writer racing TempDir cleanup.
+	// All descendants have exited. Any follow-up claim must be complete.
 	claim2 := filepath.Join(cacheDir, "refresh-2.lock")
-	if _, err := os.Stat(claim2); err == nil {
-		deadline := time.Now().Add(60 * time.Second)
-		for time.Now().Before(deadline) {
-			if data, rerr := os.ReadFile(claim2); rerr == nil && strings.TrimSpace(string(data)) == "done" {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		if data, rerr := os.ReadFile(claim2); rerr != nil || strings.TrimSpace(string(data)) != "done" {
-			t.Fatalf("background refresh spawned by today --json did not finish: data=%q err=%v", string(data), rerr)
-		}
+	if data, err := os.ReadFile(claim2); !os.IsNotExist(err) && (err != nil || strings.TrimSpace(string(data)) != "done") {
+		t.Fatalf("background refresh spawned by today --json did not finish: data=%q err=%v", data, err)
 	}
 }

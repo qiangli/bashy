@@ -57,7 +57,7 @@ the person to trust by hand — satisfying the story's hard constraint.
 
 **C. Leave Android at home a shortcut, and say so.**
 Already true today, costs nothing, and is honest: a browser-tab shortcut
-still opens Today, it is just not a standalone installed window. The
+still opens Brief in Bashy, it is just not a standalone installed window. The
 plain page in Phone access can say exactly this where it detects HTTP
 (Android only; iOS already gets the full installed experience either
 way).

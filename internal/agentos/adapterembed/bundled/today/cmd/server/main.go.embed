@@ -87,12 +87,12 @@ func viewHandler(cfg config, read func(context.Context) ([]byte, error)) http.Ha
 		w.Header().Set("Cache-Control", "no-store")
 		data, err := read(ctx)
 		if err != nil || !json.Valid(data) {
-			message := "Today returned invalid JSON."
+			message := "Brief returned invalid JSON."
 			if err != nil {
 				log.Printf("today: %v", err)
-				message = "Today could not read its sources (" + err.Error() + ")."
+				message = "Brief could not read its sources (" + err.Error() + ")."
 			}
-			next := "bashy today --json"
+			next := "bashy brief --json"
 			if cfg.group != "" {
 				next += " --group " + cfg.group
 			}

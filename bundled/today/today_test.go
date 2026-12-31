@@ -103,7 +103,7 @@ func TestDefaultPageRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := map[string]any{
-		"Stats": "cpu 12%", "Links": []map[string]string{{"Label": "All apps", "URL": "https://example.invalid/apps"}},
+		"Stats": "cpu 12% · quota left 37.3% · 2 decisions", "Links": []map[string]string{{"Label": "All apps", "URL": "https://example.invalid/apps"}},
 		"Limited": false, "CaughtUp": "You are caught up.", "Updating": []string{"inbox --json"},
 		"Sections": []map[string]any{{"Title": "Work", "Items": []map[string]any{{
 			"Title": "3 new todos", "Summary": "1 blocked.", "Next": "bashy todo list",
@@ -113,7 +113,7 @@ func TestDefaultPageRenders(t *testing.T) {
 	if err := tmpl.Execute(&out, doc); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<p class="stats">cpu 12%</p>`, `href="https://example.invalid/apps"`, ">All apps</a>", "<h2>Work</h2>", "3 new todos", "<code>bashy todo list</code>", "Still updating, shown from your last look: inbox --json"} {
+	for _, want := range []string{`<p class="stats">cpu 12% · quota left 37.3% · 2 decisions</p>`, `href="https://example.invalid/apps"`, ">All apps</a>", "<h2>Work</h2>", "3 new todos", "<code>bashy todo list</code>", "Still updating, shown from your last look: inbox --json"} {
 		if !bytes.Contains(out.Bytes(), []byte(want)) {
 			t.Fatalf("page missing %q:\n%s", want, out.String())
 		}

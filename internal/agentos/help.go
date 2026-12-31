@@ -47,6 +47,7 @@ Bash# (dhnt-lang): lines written directly above a function or a command
 	bashy --bashsharp FILE	run it; bashy help bashsharp shows an example
 
 Bashy front-door help:
+	bashy brief			show the Brief page (bashy today also works)
 	bashy help dryrun		show dry-run examples and JSON manifest fields
 	bashy help output		show Stage 1 output-reduction activation and recovery
 	bashy inspect context --json		show exact bashy path and agent capabilities
@@ -92,6 +93,14 @@ func findHelpTopic(name string) (helpTopic, bool) {
 	return helpTopic{}, false
 }
 
+// The CLI presents brief while the registry and MCP keep the today key.
+func helpCommandName(name string) string {
+	if name == "today" {
+		return "brief"
+	}
+	return name
+}
+
 func dispatchHelp(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		printGeneralHelp(os.Stdout)
@@ -130,6 +139,7 @@ func printGeneralHelp(w io.Writer) {
 Discovery entry: bashy commands --json  (every command, from config and registry records)
 
 Common agent entry points:
+  bashy brief
   bashy --dry-run -c 'rm -rf build'
   bashy inspect context --json
   BASHY_AGENTIC=1 bashy --dry-run script.sh
@@ -149,6 +159,7 @@ func printRegisteredSection(w io.Writer) {
 		fmt.Fprintln(w, "\nRegistered commands (active rings):")
 		for _, n := range idx.names {
 			rec := idx.byName[n]
+			n = helpCommandName(n)
 			if rec.Synopsis != "" {
 				fmt.Fprintf(w, "  %-20s %s\n", n, rec.Synopsis)
 			} else {
@@ -172,7 +183,7 @@ func printRegisteredSection(w io.Writer) {
 }
 
 func printRegisteredCommandHelp(w io.Writer, rec fleet.Command) {
-	fmt.Fprintf(w, "bashy %s — registered command (%s ring)\n", rec.Name, rec.Ring.String())
+	fmt.Fprintf(w, "bashy %s — registered command (%s ring)\n", helpCommandName(rec.Name), rec.Ring.String())
 	if rec.Synopsis != "" {
 		fmt.Fprintf(w, "  %s\n", rec.Synopsis)
 	}

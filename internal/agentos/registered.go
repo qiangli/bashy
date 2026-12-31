@@ -153,6 +153,19 @@ func registeredLookup(name string) (fleet.Command, bool) {
 	return registeredRuntime().Lookup(name)
 }
 
+// TodayAlias resolves a first-page alias only when no script or personal
+// command has that name. CLI and capped dispatch share this precedence.
+func TodayAlias(name string) bool {
+	if name != "brief" && name != "Today" {
+		return false
+	}
+	if _, err := os.Stat(name); err == nil {
+		return false
+	}
+	_, registered := registeredLookup(name)
+	return !registered
+}
+
 // registeredNames returns the visible registered command names, sorted.
 func registeredNames() []string {
 	if certProfile() {
@@ -272,7 +285,7 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	// A host without go still runs a Go-backed shipped tool (shipped.go).
-	cmd.Env = delegate.env(withManagedGo(append(os.Environ(), rec.Env...)))
+	cmd.Env = delegate.env(withManagedGo(withTodayStewardDir(append(os.Environ(), rec.Env...), rec.Name)))
 	carrier := propagation.MapCarrier{}
 	otel.GetTextMapPropagator().Inject(ctx, carrier)
 	if parent := carrier.Get("traceparent"); parent != "" {

@@ -520,6 +520,9 @@ func selfRepairDefaults(bashy, home, pin string, missing []string, out io.Writer
 	var done, failed, labels []string
 	for _, name := range missing {
 		label := strings.ToUpper(name[:1]) + name[1:]
+		if name == "today" {
+			label = "Brief"
+		}
 		if runErr == nil && !slices.Contains(still, name) {
 			done = append(done, label)
 			continue

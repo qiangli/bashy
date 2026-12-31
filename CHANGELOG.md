@@ -33,6 +33,13 @@ frozen release candidate before the tag.
 
 ### Changed
 
+- Bashy's first page is now Brief. Run `bashy brief` to open it in the terminal.
+  The previous command `bashy today` keeps its options and output format.
+
+- Bare `bashy` prints the last saved brief and exits. If your terminal window
+  starts plain `bashy`, change its command to `bashy -i` to open a shell.
+  Automations that run plain `bashy` with empty input now receive text on stdout.
+
 - A new computer no longer gets commands that use an outside company's service
   or product, or whose licences have not been reviewed: `song-suno`,
   `image-chatgpt`, `animate-kling`, `tavily`, `brave`, `serper`, `chrome`,
@@ -51,10 +58,10 @@ frozen release candidate before the tag.
   and takes writes and sockets from its own pages. This applies to installed
   sites at their next `site start`. `site stop` and `site status` now find it.
 - Bashy's own sprints and stories, which come with its source, are hidden from
-  the Sprint and Today pages and the sprint lists. The console setting "Bashy's
+  the Sprint and Brief pages and the sprint lists. The console setting "Bashy's
   own sprints" shows them.
-- The Sprint and Team pages link to Today only where it is set up; otherwise
-  they say to run `bashy today install`.
+- The Sprint and Team pages link to Brief only where it is set up; otherwise
+  they say to run `bashy brief install`.
 - `bashy app refresh-file` updates one shipped file of an installed app.
 - Table and the site chat template can be installed from a release, without a
   source checkout.

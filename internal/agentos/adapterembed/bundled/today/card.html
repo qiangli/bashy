@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Today</title><style>body{font:15px system-ui,sans-serif;margin:16px;color:#202328}section{margin:18px 0}article{padding:9px 0;border-bottom:1px solid #ddd}article.needs-box{border:1px solid #bbb;border-radius:8px;padding:12px}p{margin:5px 0}button{margin:4px;padding:6px 10px}</style></head><body><h1>Today</h1><main id="page"></main><p id="status" role="status"></p><script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Brief</title><style>body{font:15px system-ui,sans-serif;margin:16px;color:#202328}section{margin:18px 0}article{padding:9px 0;border-bottom:1px solid #ddd}article.needs-box{border:1px solid #bbb;border-radius:8px;padding:12px}p{margin:5px 0}button{margin:4px;padding:6px 10px}</style></head><body><h1>Brief</h1><main id="page"></main><p id="status" role="status"></p><script>
 'use strict';
 let seq = 0;
 const pending = new Map();
@@ -51,7 +51,7 @@ function render(doc) {
       }
       for (const answer of item.answers || []) {
         const local = /^bashy approve (allow|deny) /.exec(answer.command);
-        const cross = /^bashy today answer \S+ (allow|deny)$/.exec(answer.command);
+        const cross = /^bashy (?:brief|today) answer \S+ (allow|deny)$/.exec(answer.command);
         const match = local || cross;
         if (!match || !(item.id.startsWith('approve:') || item.id.startsWith('xapprove:'))) continue;
         const id = item.id.slice(item.id.indexOf(':') + 1);
@@ -110,7 +110,7 @@ window.addEventListener('message', event => {
 
 async function initialize() {
   await rpc('ui/initialize', {
-    appInfo: {name: 'Today', version: '1'},
+    appInfo: {name: 'Bashy', version: '1'},
     appCapabilities: {},
     protocolVersion: '2026-01-26'
   });

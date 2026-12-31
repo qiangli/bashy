@@ -975,7 +975,7 @@ func CheckGatewayProcessStart(argv0 string, args []string, stderr io.Writer) (in
 		if script, ok := dashCScript(args); ok {
 			return checkScriptStart(g, script, stderr)
 		}
-		if args[0] == "today" {
+		if args[0] == "today" || TodayAlias(args[0]) {
 			return runGatewayTodayProcessStart(g, args[1:], stderr)
 		}
 		if isTodayCall(append([]string{"bashy"}, args...)) {

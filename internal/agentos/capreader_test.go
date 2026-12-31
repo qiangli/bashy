@@ -1065,5 +1065,18 @@ func TestGatewayTodayAllowedUnderCap(t *testing.T) {
 				t.Fatalf("BASHY_TODAY_REFRESH_CLAIM leaked into non-refresh --json call: %q", kv)
 			}
 		}
+		for _, name := range []string{"brief", "Today"} {
+			stderr.Reset()
+			cap = stagedCapture{}
+			code, handled = CheckGatewayProcessStart(ownBin, []string{name, "--json"}, &stderr)
+			if !handled || code != 0 || !cap.called {
+				t.Errorf("%s --json did not reach embedded page: (%d, %v), stderr=%q", name, code, handled, stderr.String())
+			}
+			stderr.Reset()
+			code, handled = CheckGatewayProcessStart(ownBin, []string{name, "answer", "ID", "allow"}, &stderr)
+			if !handled || code != capDeniedStatus || !strings.Contains(stderr.String(), "propose_answer") {
+				t.Errorf("%s answer: (%d, %v), stderr=%q", name, code, handled, stderr.String())
+			}
+		}
 	})
 }

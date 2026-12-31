@@ -13,4 +13,4 @@ ENV SHELL=/usr/local/bin/bashy
 WORKDIR /workspace
 
 ENTRYPOINT ["/usr/local/bin/bashy"]
-
+CMD ["-i"]

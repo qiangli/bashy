@@ -580,6 +580,7 @@ func writeShimWithAgentEnv(path, bashy, agentEnv, prefs string) error {
 	if prefs != "" {
 		body += fleet.EnvBashyPrefs + "=" + q(prefs) + " export " + fleet.EnvBashyPrefs + "\n"
 	}
+	body += "if [ \"$#\" -eq 0 ]; then if [ -t 0 ]; then set -- -i; else set -- -s; fi; fi\n"
 	body += "exec " + q(bashy) + " \"$@\"\n"
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err

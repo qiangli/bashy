@@ -392,9 +392,11 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 		}
 	}
 	if !slices.ContainsFunc(strings.Split(f.calls(), "\n"), func(call string) bool {
-		return strings.HasPrefix(call, "commands add today ") && strings.HasSuffix(call, "--set ui=card.html")
+		return strings.HasPrefix(call, "commands add today ") &&
+			strings.Contains(call, "show me my brief") && strings.Contains(call, "show me today") &&
+			strings.HasSuffix(call, "--set ui=card.html")
 	}) {
-		t.Error("Today registration missing its view")
+		t.Error("Today registration missing a Brief prompt or its view")
 	}
 	card, err := os.ReadFile(filepath.Join(f.reg, "commands", "card.html"))
 	if err != nil || string(card) != "<main>Today</main>" {

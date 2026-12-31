@@ -1131,3 +1131,23 @@ func TestSprintReadyAdapterUsesInstalledCommit(t *testing.T) {
 		}
 	}
 }
+
+func TestTodayStewardDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("BASHY_STEWARD_DIR", "")
+	dir, err := stewardStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withTodayStewardDir(nil, "today"); len(got) != 1 || got[0] != "BASHY_STEWARD_DIR="+dir {
+		t.Fatalf("wrong snapshot location: %v", got)
+	}
+	if got := withTodayStewardDir([]string{"BASHY_STEWARD_DIR=custom"}, "today"); len(got) != 1 || got[0] != "BASHY_STEWARD_DIR=custom" {
+		t.Fatal("overrode explicit directory")
+	}
+	if got := withTodayStewardDir(nil, "other"); len(got) != 0 {
+		t.Fatal("unexpected export")
+	}
+}

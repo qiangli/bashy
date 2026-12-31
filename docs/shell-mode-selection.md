@@ -4,14 +4,25 @@ Bashy uses the name and startup options of the shell invocation to choose one
 of two compatibility modes. This is part of the public shell contract, not a
 test-harness convention.
 
+## Starting Bashy
+
+With no arguments, `bashy` shows a saved personal summary at a terminal or
+when standard input is empty at EOF. It waits for a pipe to send commands or
+close. Run `bashy brief` (also `bashy today`) for a fresh look.
+
+Set your terminal command to `bashy -i` for an interactive shell. Use
+`bashy -s` to read commands from standard input even when it may be empty.
+Login shells, scripts, explicit options, the names `bash` and `sh`, and the
+POSIX environment settings below keep their shell behavior.
+
 ## Modes
 
 | Invocation | Initial mode |
 | --- | --- |
-| `bash`, `bashy`, or another name | GNU Bash 5.3-compatible mode |
+| `bash`, `bashy -i`, or another shell name | GNU Bash 5.3-compatible mode |
 | `sh`, `/path/to/sh`, or login `-sh` | POSIX `sh` mode |
 
-Plain `bash`/`bashy` keeps GNU Bash syntax and behavior enabled. Invoking the
+In shell mode, `bash` and `bashy` keep GNU Bash syntax and behavior enabled. Invoking the
 same executable with basename `sh` selects the historical POSIX shell
 interface, as GNU Bash does.
 

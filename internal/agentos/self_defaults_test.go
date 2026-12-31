@@ -325,7 +325,7 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 		t.Errorf("a repair from the embedded copy that fails: calls %q, out %q", calls, out)
 	}
 	out, calls = install(func() { writeApp(t, home, "today") })
-	if len(calls) != 1 || !strings.HasPrefix(calls[0], "--bashsharp ") || !strings.HasSuffix(calls[0], "/"+selfDefaultsScript+" apply --embedded --only today") || out != "Today was missing and is set up now.\n" {
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "--bashsharp ") || !strings.HasSuffix(calls[0], "/"+selfDefaultsScript+" apply --embedded --only today") || out != "Brief was missing and is set up now.\n" {
 		t.Errorf("repair: calls %q, out %q", calls, out)
 	}
 	if !refreshed {
@@ -346,7 +346,7 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 	}
 	out, calls = install(nil)
 	if len(calls) != 1 || calls[0] != "bashy-defaults apply --only today" ||
-		strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "WARNING defaults: missing: Today. bashy is installed and works; this is not set up yet. To try again: ") || !strings.HasSuffix(out, "bashy-defaults apply --only today\n") {
+		strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "WARNING defaults: missing: Brief. bashy is installed and works; this is not set up yet. To try again: ") || !strings.HasSuffix(out, "bashy-defaults apply --only today\n") {
 		t.Errorf("a repair that fails: calls %q, out %q", calls, out)
 	}
 
@@ -365,7 +365,7 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, "schedule.json")); err != nil {
 		t.Fatal(err)
 	}
-	if out, calls = install(func() { writeApp(t, home, "today") }); len(calls) != 1 || !strings.HasSuffix(calls[0], " --only today") || out != "Today was missing and is set up now.\n" {
+	if out, calls = install(func() { writeApp(t, home, "today") }); len(calls) != 1 || !strings.HasSuffix(calls[0], " --only today") || out != "Brief was missing and is set up now.\n" {
 		t.Errorf("no scheduled jobs: calls %q, out %q", calls, out)
 	}
 	// An app named today that is the person's own has no such jobs.

@@ -80,3 +80,4 @@ RUN set -eux; \
 USER 10001:10001
 WORKDIR /work
 ENTRYPOINT ["/bashy"]
+CMD ["-i"]

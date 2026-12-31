@@ -348,7 +348,7 @@ func todayCallArgs(argv []string) ([]string, bool) {
 	if isTodayCall(argv) {
 		return argv[3:], true
 	}
-	if len(argv) >= 2 && argv[1] == "today" {
+	if len(argv) >= 2 && (argv[1] == "today" || TodayAlias(argv[1])) {
 		return argv[2:], true
 	}
 	return nil, false

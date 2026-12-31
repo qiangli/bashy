@@ -33,7 +33,7 @@ bashy --bashsharp "$(bashy src path bashy)/bundled/defaults/bashy-defaults.bsh" 
   default kb pages. What went well is one line with the number of commands;
   `--verbose` lists them, and why others were left out. When a registration or an
   app setup failed, the last line names it and the file `defaults-incomplete`
-  in the bashy home makes the next install apply again. It also installs the personal Today and Tasks shaped apps
+  in the bashy home makes the next install apply again. It also installs the personal Brief page and Tasks board
   when their app registrations are missing. A command you registered yourself under the same name
   (pointing elsewhere) is kept; `--force` replaces it. A registration whose
   script no longer exists is repaired from the pin.
@@ -202,7 +202,7 @@ team-triage|examples/team-triage/team-triage.bsh|read,write,exec
 planning|examples/planning/planning.bsh|read,exec||||||Go through what needs you, the open sprints and the backlog with a person.
 backup-pull|examples/backup-pull/backup-pull.bsh|read,write,exec,net
 apps|bundled/apps/apps.bsh|read,write,exec,net||||||Discover candidates, register permitted routes, and list shapeable apps.
-today|bundled/today/today.bsh|read,write,exec,net,persist||||||Catch up across approvals, people, work, following, and apps.
+today|bundled/today/today.bsh|read,write,exec,net,persist||||||For “show me my brief” or “show me today”, open Brief in Bashy to catch up across approvals, people, work, following, and apps.
 tasks|bundled/board/tasks/tasks.bsh|read,write,exec||||||Read and manage a personal or team task list.
 artisan|examples/artisan/artisan.bsh|read,write,exec,net||||||Install and manage the artisan starter: work, offers and followers.
 storefront|examples/storefront/storefront.bsh|read,write,exec,net||||||Install and manage the storefront starter: catalog, pickup orders and bookings.
@@ -446,7 +446,7 @@ cmd_apply() {
             if [ -n "$only" ] && [ -f "$command_dir/card.html" ]; then
                 : # it can hold the person's edits
             elif ! mkdir -p -- "$command_dir" || ! cp -- "$src/bundled/today/card.html" "$command_dir/card.html"; then
-                echo "$PROG: today: cannot install its view, skipped" >&2
+                echo "$PROG: brief: cannot install its view, skipped" >&2
                 add_failed "today (registration)"
                 skipped=$((skipped + 1)); skipped_names=${skipped_names:+$skipped_names, }today
                 continue

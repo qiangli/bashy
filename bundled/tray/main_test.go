@@ -267,7 +267,7 @@ func TestStewardMenuItemAndTrayNeverStopsTheSteward(t *testing.T) {
 
 // Today opens the daily page of the apps console, and comes first in the menu.
 func TestTodayMenuItem(t *testing.T) {
-	if todayMenuTitle != "Today · this computer" || todayURL != "http://127.0.0.1:22749/today/" {
+	if todayMenuTitle != "Brief · this computer" || todayURL != "http://127.0.0.1:22749/today/" {
 		t.Fatalf("today item = %q %q", todayMenuTitle, todayURL)
 	}
 	if err := validURL(todayURL); err != nil {
@@ -299,7 +299,7 @@ func TestTodayTrayLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	items, err := loadConfig(p)
-	if err != nil || len(items) != 3 || items[0].Label != "Today · cloud" || items[1].Label != "Today · this computer" || items[2].Label != "My work" {
+	if err != nil || len(items) != 3 || items[0].Label != "Brief · cloud" || items[1].Label != "Brief · this computer" || items[2].Label != "My work" {
 		t.Fatal(items, err)
 	}
 }

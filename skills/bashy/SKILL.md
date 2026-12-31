@@ -8,6 +8,12 @@ compatibility: requires the bashy binary (an agentic host shell); all verbs also
 
 bashy is a conformant Bash 5.3 drop-in and an agentic shell. Its pure-Go userland and agent-native verbs run in-process and behave the same on Linux, macOS and Windows, because they do not depend on platform tools. The extensions are additive, so valid bash keeps its usual meaning.
 
+At a terminal or with empty input, bare `bashy` shows the last saved personal
+summary when available. Run `bashy brief` (also `bashy today`) for a fresh look.
+Use `bashy -i` for an interactive shell, `bashy -c 'command'` for a command,
+or `bashy -s` for a script on standard input. Pipes carrying commands and
+POSIX shell startup settings still select the shell.
+
 ## How to discover what exists
 
 - `bashy skill list` lists the skills verified for this host. Skills are gated by the host environment, so the list shows only what can run here. `bashy skill show NAME` reads one skill in full.

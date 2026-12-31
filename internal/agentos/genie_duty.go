@@ -108,18 +108,18 @@ func genieCommand(r execlog.Record) genieSignal {
 		return genieSignal{}
 	}
 	switch argv[0] {
-	case "today":
+	case "today", "brief", "Today":
 		if len(argv) == 1 || len(argv) == 2 && (argv[1] == "--json" || argv[1] == "--html" || argv[1] == "open") {
-			return genieSignal{"today", "today-compact", "opened Today"}
+			return genieSignal{"today", "today-compact", "opened Brief"}
 		}
 		if len(argv) > 2 && argv[1] == "ask" {
-			return genieSignal{"today", "today-details", "asked Today for details"}
+			return genieSignal{"today", "today-details", "asked Brief for details"}
 		}
 	case "shape":
 		if len(argv) > 3 && argv[1] == "wish" && argv[2] == "today" && !slices.ContainsFunc(argv, func(arg string) bool { return strings.HasPrefix(arg, "--source") }) {
 			request := strings.ToLower(strings.Join(argv[3:], " "))
 			if strings.Contains(request, "summar") || strings.Contains(request, "detail") {
-				return genieSignal{"today", "today-details", "asked Today for details"}
+				return genieSignal{"today", "today-details", "asked Brief for details"}
 			}
 		}
 	case "fetch", "search", "read":
@@ -220,7 +220,7 @@ func genieTick(ctx context.Context, home, principal string, now time.Time, d gen
 			break
 		}
 		s := best[app]
-		change := map[string]string{"today-compact": "Compact Today view", "today-details": "Detailed Today view"}[s.idea]
+		change := map[string]string{"today-compact": "Compact Brief view", "today-details": "Detailed Brief view"}[s.idea]
 		if change == "" {
 			change = "A local reading app"
 		}

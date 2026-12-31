@@ -1735,12 +1735,13 @@ PASS TestContentPagesUseAppsBackground
 exit: 0
 
 ### A-179
-Browser. Every page has the same top bar: the header, Needs you and the stats. The bar and the content have the same place and width on every page. Needs you turned on shows on every page, also when nothing waits; on Today the list of requests takes its place while one does, and its heading says urgent as the box does. Two settings on the Apps page show or hide Needs you and the stats. Each tab keeps its own choice, from page to page and after a reload, so pages open side by side do not change each other; a new tab starts with the last choice made anywhere. The same holds for which side of the chat is closed. The settings icon in the header of the other pages has the same two and leads to all settings. A chat icon stands in the header while the chat is closed or on another page; it brings the chat back, with Sprint or Team beside it when asked from there. A phone does the same, with the chat below that page and in view; closing the chat leaves the page. On Today it brings back the view from before the chat was closed. The setting alone decides, also when only the chat is open. When Needs you is hidden and a request waits, the header shows a bell with the count, and it opens the list. When the requests cannot be read, the bell says so. With nothing waiting there is no bell. A page held beside the chat has no top bar of its own; Sprint keeps its gauges, which are its content. Each part is written only for a visitor who may read its record.
+Browser. Every page has the same top bar: the header, Needs you and the stats. The bar and the content have the same place and width on every page. Needs you turned on shows on every page, also when nothing waits; on Today the list of requests takes its place while one does, and its heading says urgent as the box does. Two settings on the Apps page show or hide Needs you and the stats. Each tab keeps its own choice, from page to page and after a reload, so pages open side by side do not change each other; a new tab starts with the last choice made anywhere. The same holds for which side of the chat is closed. The settings icon in the header of the other pages has the same two and leads to all settings. A chat icon stands in the header while the chat is closed or on another page; it brings the chat back, with Sprint or Team beside it when asked from there. A phone does the same, with the chat below that page and in view; closing the chat leaves the page. On Today it brings back the view from before the chat was closed. The setting alone decides, also when only the chat is open. When Needs you is hidden and a request waits, the header shows a bell with the count, and it opens the list. When the requests cannot be read, the bell says so. With nothing waiting there is no bell. A page held beside the chat has no top bar of its own. Sprint omits the duplicate gauge rows but retains their detail panels. The general stats link quota left to Vendors and decisions to the waiting requests. They use the last fresh Sprint readings, including the quota window selected by the board. An unavailable reading stays unknown. Without a recent page snapshot the Today record stays as before. The stats remain readable on a phone and do not delay page startup. Each part is written only for a visitor who may read its record.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTopBarNeedsAndStats && session gotest github.com/qiangli/yoke/pkg/webconsole TestTopBarOnlyForReaders && session gotest github.com/qiangli/yoke/pkg/webconsole TestTabsKeepTheirOwnView
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTopBarNeedsAndStats && session gotest github.com/qiangli/yoke/pkg/webconsole TestTopBarOnlyForReaders && session gotest github.com/qiangli/yoke/pkg/webconsole TestTabsKeepTheirOwnView && session gotest github.com/qiangli/yoke/pkg/webconsole TestSprintStatsDetails
 PASS TestTopBarNeedsAndStats
 PASS TestTopBarOnlyForReaders
 PASS TestTabsKeepTheirOwnView
+PASS TestSprintStatsDetails
 ```
 exit: 0
 
@@ -2083,7 +2084,7 @@ PASS TestTodayCaughtUpOmitsOpenQuestions
 exit: 0
 
 ### A-216
-Under a gateway cap, `today` accepts only the reading forms of the first page (none, `--json`, `--html`, `--group`, `--topic`, `--host`, `refresh`) and refuses `answer`, `install`, `push`, `seen`, and any unknown word or flag with a sentence naming the right way — keeping a risky pending request unanswered even with a detached parent and wide cap. It selects built-in adapters for its reads regardless of caller settings. It runs only from the program's own embedded `bundled/today` tree staged into a new private per-call folder (including background `today refresh` so late reads arrive in the cache), ignoring the caller's path content and passing only a short environment keep-list (`HOME`, `USERPROFILE`, `BASHY_HOME`, `XDG_*`, `TMPDIR`, `LANG`, `LC_*`, `TZ`, `USER`, Windows runtime variables; proxy and certificate variables only on the gateway's own service path) while dropping everything else (including `GOCACHE`, Go/C toolchain overrides, and any unknown caller variable); fake files, symlinks, caller-controlled copies, swapped files, tampered siblings (`recover.bsh`, `cmd/server/main.go`, `site.json`), and caller-planted environment variables never run or take effect.
+Under a gateway cap, both `brief` and `today` accept only the reading forms of the first page (none, `--json`, `--html`, `--group`, `--topic`, `--host`, `refresh`) and refuse `answer`, `install`, `push`, `seen`, and any unknown word or flag with a sentence naming the right way — keeping a risky pending request unanswered even with a detached parent and wide cap. It selects built-in adapters for its reads regardless of caller settings. It runs only from the program's own embedded `bundled/today` tree staged into a new private per-call folder (including background `today refresh` so late reads arrive in the cache), ignoring the caller's path content and passing only a short environment keep-list (`HOME`, `USERPROFILE`, `BASHY_HOME`, `XDG_*`, `TMPDIR`, `LANG`, `LC_*`, `TZ`, `USER`, Windows runtime variables; proxy and certificate variables only on the gateway's own service path) while dropping everything else (including `GOCACHE`, Go/C toolchain overrides, and any unknown caller variable); fake files, symlinks, caller-controlled copies, swapped files, tampered siblings (`recover.bsh`, `cmd/server/main.go`, `site.json`), and caller-planted environment variables never run or take effect.
 ```console
 $ session gotest ./internal/agentos TestGatewayTodayAllowedUnderCap
 PASS TestGatewayTodayAllowedUnderCap
@@ -2095,5 +2096,91 @@ The closed `today_answer` channel inspects and confirms a needs request only fro
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestTodayAnswerClosedChannel
 PASS TestTodayAnswerClosedChannel
+```
+exit: 0
+
+## Command line
+
+- Bare `bashy` at a terminal prints a short summary of the last saved personal feed.
+- Empty standard input at EOF without a terminal prints the same brief.
+- The today JSON retains its previous data strings byte for byte.
+- The first page counter recognizes brief, today and Today.
+- The reopen button says Show brief.
+- The owner’s local agent reads the saved personal look.
+- A caller without the full personal view sees a line directing it to bashy brief and the two help lines.
+- Only a full personal view can replace the saved look.
+- A shared cache file or directory produces a repair hint instead of the saved look.
+- The saved look gives its local save time and the command for a fresh look.
+- The output fits within ten lines.
+- POSIX startup settings keep the shell even at EOF.
+- The brief suggests `bashy -i` for terminal windows.
+- One line tells agents where to learn more.
+- The brief exits with status 0.
+- Reading the brief makes no network requests.
+- Without a saved look the brief still responds within about a second.
+- Invoking as `bash` keeps its shell behavior.
+- Invoking as `sh` keeps its shell behavior.
+- A leading dash in the invocation name preserves login behavior.
+- `-l` preserves login behavior.
+- `-c` still executes its command.
+- `-i` starts the interactive shell.
+- A script filename, including brief or Today, still runs the script.
+- A registered command named brief takes precedence over the page alias; today still opens the page.
+- Redirected commands still execute.
+- Piped commands still execute, including a delayed first write.
+
+### A-218
+A detached capped caller cannot answer a request through either page name.
+```console
+$ session gotest ./internal/agentos TestGatewayTodayAnswerRefusedDetachedParent
+PASS TestGatewayTodayAnswerRefusedDetachedParent
+```
+exit: 0
+
+### A-219
+A capped caller can read `brief --json`. Bare Bashy prints the brief guidance and exits without showing personal data.
+```console
+$ session gotest ./internal/agentos TestGatewayBriefReads
+PASS TestGatewayBriefReads
+```
+exit: 0
+
+### A-220
+Bare Bashy reads the saved brief and preserves shell inputs.
+```console
+$ session gotest ./cmd/bashy TestBareBrief
+PASS TestBareBrief
+```
+exit: 0
+
+### A-221
+Bashy's first page is Brief. The commands bashy brief and bashy today reach the same page with the same options and output format.
+```console
+$ session gotest ./cmd/bashy TestBriefCommands
+PASS TestBriefCommands
+```
+exit: 0
+
+### A-222
+The saved look follows personal view access and cache permissions.
+```console
+$ session gotest ./cmd/bashy TestBriefScope
+PASS TestBriefScope
+```
+exit: 0
+
+### A-223
+POSIX startup requests still reach the shell.
+```console
+$ session gotest ./cmd/bashy TestBriefPOSIX
+PASS TestBriefPOSIX
+```
+exit: 0
+
+### A-224
+A script or registered command named brief keeps precedence over the page alias.
+```console
+$ session gotest ./cmd/bashy TestBriefNamePrecedence
+PASS TestBriefNamePrecedence
 ```
 exit: 0

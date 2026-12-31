@@ -60,15 +60,15 @@ func TestGenieIdeaTick(t *testing.T) {
 	}
 	appendRecord("today", "--json")
 	tick(0)
-	for range 2 {
-		appendRecord("bashy", "today", "--json")
+	for _, name := range []string{"brief", "Today"} {
+		appendRecord("bashy", name, "--json")
 	}
 	for range 3 {
 		appendRecord("today", "ask", "private question")
 	}
 	tick(1)
 	w := wishes[0]
-	if w.Source.Kind != "genie" || w.Source.Ref != "today-compact" || !strings.Contains(w.Request, "opened Today 3 times") || !strings.Contains(w.Request, w.Evidence) {
+	if w.Source.Kind != "genie" || w.Source.Ref != "today-compact" || !strings.Contains(w.Request, "opened Brief 3 times") || !strings.Contains(w.Request, w.Evidence) {
 		t.Fatal(w)
 	}
 	store, _ := state.OpenAt(home, "today", owner)

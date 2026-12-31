@@ -151,7 +151,7 @@ func HelpCommonOptionsFooter(commandPath string, declared map[string]bool) strin
 		}
 		parts = append(parts, o.Option+"="+st)
 	}
-	line := "Common options for " + commandPath + ": " + strings.Join(parts, " ") + "."
+	line := "Common options for " + helpCommandName(commandPath) + ": " + strings.Join(parts, " ") + "."
 	if missing {
 		line += " Missing options exit 2 here; for a foreign command or a missing option use `bashy adapt --OPTION -- CMD`."
 	}

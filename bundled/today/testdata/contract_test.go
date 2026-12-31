@@ -335,7 +335,60 @@ func sameShape(t *testing.T, actual, fixture any) {
 	}
 }
 
+func TestBriefCache(t *testing.T) {
+	t.Setenv("USER", "alice")
+	t.Setenv("BASHY_PRINCIPAL", "alice")
+	t.Setenv("BASHY_AGENT", "owner")
+	var doc document
+	raw, err := os.ReadFile("today.json")
+	if err != nil || json.Unmarshal(raw, &doc) != nil {
+		t.Fatal("missing fixture")
+	}
+	doc.Sections[2].Items = append(doc.Sections[2].Items, item{ID: "sprint:status", Title: "Sprints", Summary: "1 on the clock."})
+	dir := filepath.Join(t.TempDir(), "cache")
+	path := filepath.Join(dir, "brief.json")
+	for _, tc := range []struct{ key, value string }{
+		{"BASHY_GATEWAY_CAP", "pure"},
+		{"BASHY_APP_BOUNDARY", "today"},
+		{"BASHY_GATEWAY_CALLER", "peer:alice"},
+		{"BASHY_HOSTED", "1"},
+		{"BASHY_PRINCIPAL", "mallory"},
+		{"BASHY_PRINCIPAL", "dhnt:agent/worker"},
+		{"BASHY_AGENT", "worker"},
+	} {
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			saveBrief(dir, doc)
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Error("restricted save")
+				os.Remove(path)
+			}
+		})
+	}
+	saveBrief(dir, doc)
+	data, err := os.ReadFile(path)
+	text := string(data)
+	if err != nil || strings.Count(text, "Needs you") != 1 || !strings.Contains(text, "Needs you: 1") || strings.Contains(text, "AMBER") || !strings.Contains(text, "1 on the clock") || !strings.Contains(text, "2 new orders") {
+		t.Errorf("saved %s %v", text, err)
+	}
+	if runtime.GOOS != "windows" {
+		for _, target := range []string{path, dir} {
+			if err := os.Chmod(target, 0755); err != nil {
+				t.Fatal(err)
+			}
+			saveBrief(dir, document{Stats: "replacement"})
+			if data, err := os.ReadFile(path); err != nil || string(data) != text {
+				t.Errorf("overwrote in open cache %s", target)
+			}
+			if err := os.Chmod(target, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestContract(t *testing.T) {
+	t.Setenv("BASHY_PRINCIPAL", "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -358,6 +411,11 @@ func TestContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	sameShape(t, actual, sample)
+	saved, err := os.ReadFile(filepath.Join(home, ".bashy", "apps", "today", "cache", "brief.json"))
+	var lines []string
+	if err != nil || json.Unmarshal(saved, &lines) != nil || len(lines) > 7 || !strings.Contains(strings.Join(lines, " "), "Needs you") {
+		t.Fatalf("saved brief %s: %v", saved, err)
+	}
 	var doc document
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
@@ -525,7 +583,7 @@ func TestTodayAnswer(t *testing.T) {
 
 	var out bytes.Buffer
 	err := run([]string{"answer", "missing", "deny", "--json"}, &out, calls, now)
-	if err == nil || !strings.Contains(err.Error(), "not on the current page") || !strings.Contains(err.Error(), "bashy today") || len(applied) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "not on the current page") || !strings.Contains(err.Error(), "bashy brief") || len(applied) != 0 {
 		t.Fatalf("missing approval: err=%v, applied=%v", err, applied)
 	}
 	if err := run([]string{"answer", "req-1", "allow", "--json"}, &out, calls, now); err != nil {
@@ -987,7 +1045,7 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 			}
 			// Only the addressee may answer: A's own attempt is refused.
 			if err := answer(homeA, "p-owner-a", "req-x", decision); err == nil ||
-				!strings.Contains(err.Error(), "addressed to p-owner-b") || !strings.Contains(err.Error(), "bashy today") || len(applied) != 0 {
+				!strings.Contains(err.Error(), "addressed to p-owner-b") || !strings.Contains(err.Error(), "bashy brief") || len(applied) != 0 {
 				t.Fatalf("requester answering for the addressee: err=%v applied=%v", err, applied)
 			}
 			bDoc := look(homeB, "p-owner-b")
@@ -1002,7 +1060,7 @@ func TestCrossOwnerApprovalRoute(t *testing.T) {
 			}
 			// Once only: a second answer is refused and names the fix.
 			if err := answer(homeB, "p-owner-b", "req-x", decision); err == nil ||
-				!strings.Contains(err.Error(), "bashy today") {
+				!strings.Contains(err.Error(), "bashy brief") {
 				t.Fatalf("second answer was not refused: %v", err)
 			}
 			if bAfter := look(homeB, "p-owner-b"); has(bAfter, "needs_you:summary") {
@@ -1285,7 +1343,7 @@ func TestScheduledPushSkipsWhenWaiterFresh(t *testing.T) {
 	if err := run([]string{"push", "--scheduled"}, &out, scheduledRender(rendered), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "skipped: the request waiter keeps today current\n" || *rendered || *requests != 0 {
+	if out.String() != "skipped: the request waiter keeps Brief current\n" || *rendered || *requests != 0 {
 		t.Fatalf("skip: out=%q rendered=%v requests=%d", out.String(), *rendered, *requests)
 	}
 }
@@ -2628,5 +2686,49 @@ func TestRecoveryHelperWaitDelay(t *testing.T) {
 		stopChild()
 		<-done
 		t.Fatal("helper waited for descendant holding stdout")
+	}
+}
+
+func TestTodayBadFlagNamesToday(t *testing.T) {
+	if os.Getenv("TEST_TODAY_BAD_FLAG") == "1" {
+		os.Args = []string{"today", "--bogus"}
+		main()
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestTodayBadFlagNamesToday$")
+	cmd.Env = append(os.Environ(), "TEST_TODAY_BAD_FLAG=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "today: flag provided but not defined: -bogus") {
+		t.Fatalf("bad flag: %v %q", err, out)
+	}
+}
+
+func TestTodayGaugeSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("BASHY_HOME", "")
+	t.Setenv("BASHY_STEWARD_DIR", dir)
+	now := time.Date(2026, 12, 8, 16, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ stamp, page, fuel, decisions, want string }{
+		{"2026-12-08T15:59:40Z", "2026-12-08T15:59:40Z", "37.25", "2", " · quota left 37.3% · 2 decisions"},
+		{"2026-12-08T15:59:40Z", "2026-12-08T15:59:40Z", "null", "0", " · 0 decisions"},
+		{"2026-12-08T15:59:40Z", "2026-12-08T15:59:40Z", "0", "null", " · quota left 0%"},
+		{"2026-12-08T14:59:40Z", "2026-12-08T15:59:40Z", "94", "8", ""},
+		{"2026-12-08T15:59:40Z", "2026-12-08T14:59:40Z", "94", "8", ""},
+		{"2026-12-08T15:59:40Z", "0001-01-01T00:00:00Z", "94", "8", ""},
+	} {
+		raw := fmt.Sprintf(`{"schema":"bashy-gauges-v1","generated_at":%q,"page_at":%q,"gauges":[{"id":"fuel","value":%s},{"id":"decisions","value":%s}]}`, tc.stamp, tc.page, tc.fuel, tc.decisions)
+		if err := os.WriteFile(filepath.Join(dir, "gauges.json"), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := run(nil, &out, fake, now); err != nil {
+			t.Fatal(err)
+		}
+		line, _, _ := strings.Cut(out.String(), "\n")
+		if !strings.HasSuffix(line, "disk 70%"+tc.want) {
+			t.Errorf("stats %q, want suffix %q", line, tc.want)
+		}
 	}
 }

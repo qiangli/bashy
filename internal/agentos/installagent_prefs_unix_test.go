@@ -3,6 +3,7 @@
 package agentos
 
 import (
+	"github.com/creack/pty"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,5 +83,34 @@ func TestInstallAgentMalformedPrefsFailsClosed(t *testing.T) {
 	}
 	if _, err := os.Stat(claudeSettingsPath(false)); err == nil {
 		t.Fatal("settings written despite malformed prefs")
+	}
+}
+
+func TestShellShimEmptyArgs(t *testing.T) {
+	dir := t.TempDir()
+	target, shim := filepath.Join(dir, "bashy"), filepath.Join(dir, "bash")
+	if err := os.WriteFile(target, []byte("#!/bin/sh\necho \"$*\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeShimWithAgentEnv(shim, target, "worker", ""); err != nil {
+		t.Fatal(err)
+	}
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer slave.Close()
+	for _, tt := range []struct {
+		in   *os.File
+		want string
+	}{{slave, "-i"}, {nil, "-s"}} {
+		cmd := exec.Command(shim)
+		if tt.in != nil {
+			cmd.Stdin = tt.in
+		}
+		if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != tt.want {
+			t.Errorf("got %q, %v want %s", out, err, tt.want)
+		}
 	}
 }

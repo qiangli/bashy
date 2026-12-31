@@ -1,14 +1,14 @@
-# Plan: Today shows the person's side of every starter
+# Plan: Brief shows the person's side of every starter
 
 Todo `a85c5fce` (owner, 2026-12-09). The educator's student, the job seeker
 and the buyer are roles a person has, not separate starters. They belong in
-that person's Today.
+that person's Brief.
 
 ## Gap
 
-Today already counts the person's open pickup orders: `bashy apps order`
+Brief already counts the person's open pickup orders: `bashy apps order`
 saves each `dhnt.order/v1` receipt to `$BASHY_HOME/apps/orders/<id>.json`,
-`bashy apps orders` lists the open ones, and Today's `orders:summary` row
+`bashy apps orders` lists the open ones, and Brief's `orders:summary` row
 counts them. The starters' own visitor verbs return the same receipt schema,
 but they only print it. Nothing on the person's host remembers what they
 sent:
@@ -35,8 +35,8 @@ sent:
    `slot`. "Open" now means "not final": `closed`, `cancelled`, `declined`
    and `done` are final; `open`, `going` and `confirmed` stay listed.
    `bashy apps order close ID` closes any of them.
-4. **Today** keeps its one `orders:summary` row (count + link to `bashy apps
-   orders`). Today is an executive summary; the details are one command away
+4. **Brief** keeps its one `orders:summary` row (count + link to `bashy apps
+   orders`). Brief is an executive summary; the details are one command away
    and shaped by the person. The noun stays "open order" for the pickup-only
    case and becomes "open item" when other kinds are present. No hosted
    schema: everything stays on the person's host.
@@ -47,7 +47,7 @@ sent:
   professional confirms or declines, the person's copy changes only when
   they or their agent rerun the verb or close it. A later receipt-status
   endpoint can be shaped in.
-- No new starter, no Today section per kind, no browser-form capture (a
+- No new starter, no Brief section per kind, no browser-form capture (a
   browser visitor keeps the receipt the page shows).
 
 ## Acceptance
@@ -57,4 +57,4 @@ sent:
 - Storefront server test: the booking API returns the same receipt id on retry.
 - `examples/apps` test: `shoppingOrders` lists `going`/`confirmed` rows,
   drops `cancelled`/`declined`/`done`, and keeps `slot`.
-- Today contract test still green; a mixed-kind case reads "open item(s)".
+- Brief contract test still green; a mixed-kind case reads "open item(s)".

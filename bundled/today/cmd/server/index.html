@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Today</title>
+<title>Brief</title>
 <style>
   /* The console's own font, sizes and colours, so the feed reads as one page
      with the chat beside it. */
@@ -53,8 +53,8 @@
     <a data-app="sprint" href="../sprint/" hidden>Sprints</a>
     <a href="../">Apps</a>
   </nav>
-  <h1>Today</h1>
-  <p id="status" role="status">Loading today…</p>
+  <h1>Brief</h1>
+  <p id="status" role="status">Loading Brief…</p>
   <p id="stats"></p>
   <bashy-stats compact></bashy-stats>
   <div id="sections"></div>
@@ -112,10 +112,10 @@
     const [data, personal, inherited] = await Promise.all([
       read('./data.json'), read('./view.json'), team
     ]);
-    if (data.schema !== 'dhnt.today/v1') throw Error('Unexpected today format. Run bashy today --json.');
-    const view = {heading: 'Today', show_summaries: true, ...inherited, ...personal};
+    if (data.schema !== 'dhnt.today/v1') throw Error('Unexpected Brief format. Run bashy brief --json.');
+    const view = {heading: 'Brief', show_summaries: true, ...inherited, ...personal};
     document.querySelector('h1').textContent = view.heading;
-    document.documentElement.classList.toggle('plain', view.heading === 'Today');
+    document.documentElement.classList.toggle('plain', view.heading === 'Brief');
     document.title = view.heading;
     status.textContent = data.limited ? data.limited_reason : '';
     if (!framed) showStats(data.stats || '', false);

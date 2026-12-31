@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -1342,9 +1343,54 @@ func workCounts(call func(...string) ([]byte, error)) []string {
 	return parts
 }
 
+// Read only the last board snapshot. The board already selected the quota
+// window and counted decisions. Only a recent page reading opts in.
+// Allow two one-minute refresh cycles for jitter.
+func gaugeStats(now time.Time) []string {
+	dir := os.Getenv("BASHY_STEWARD_DIR")
+	if dir == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "gauges.json"))
+	var snap struct {
+		Schema      string
+		GeneratedAt time.Time `json:"generated_at"`
+		PageAt      time.Time `json:"page_at"`
+		Gauges      []struct {
+			ID    string
+			Value *float64
+		}
+	}
+	if err != nil || json.Unmarshal(data, &snap) != nil || snap.Schema != "bashy-gauges-v1" {
+		return nil
+	}
+	fresh := func(at time.Time) bool { return !at.After(now) && now.Sub(at) <= 2*time.Minute }
+	if !fresh(snap.GeneratedAt) || !fresh(snap.PageAt) {
+		return nil
+	}
+	var parts []string
+	for _, g := range snap.Gauges {
+		if g.Value == nil {
+			continue
+		}
+		v := *g.Value
+		switch g.ID {
+		case "fuel":
+			if v >= 0 && v <= 100 {
+				parts = append(parts, fmt.Sprintf("quota left %g%%", math.Round(v*10)/10))
+			}
+		case "decisions":
+			if v >= 0 && v == float64(int(v)) {
+				parts = append(parts, plural(int(v), "decision"))
+			}
+		}
+	}
+	return parts
+}
+
 // Only personal views include machine information. Each optional read can
 // contribute independently, including when its sibling has no cached answer.
-func machineStats(reads *fastReads) string {
+func machineStats(reads *fastReads, now time.Time) string {
 	parts := workCounts(reads.call)
 	// Reuse the section decoder for both the peer graph stream and older
 	// arrays. An unavailable optional source must not mark sections limited.
@@ -1406,6 +1452,7 @@ func machineStats(reads *fastReads) string {
 			add("disk", disk.Used)
 		}
 	}
+	parts = append(parts, gaugeStats(now)...)
 	return strings.Join(parts, " · ")
 }
 
@@ -1517,13 +1564,13 @@ func (c *composer) applyAnswer(w io.Writer, id, decision string, asJSON bool) er
 				}
 				for _, a := range answers {
 					if a.ID == id {
-						msg := fmt.Sprintf("today would refuse a second answer for approval %q: %s already answered it. Run bashy today to refresh the page", id, a.By)
+						msg := fmt.Sprintf("Bashy would refuse a second answer for approval %q: %s already answered it. Run bashy brief to refresh the page", id, a.By)
 						c.errs = append(c.errs, msg)
 						return errors.New(msg)
 					}
 				}
 				if req.To != self {
-					msg := fmt.Sprintf("today would refuse an answer for approval %q: it is addressed to %s, not %s. Run bashy today on %s's machine so they can answer it", id, req.To, self, req.To)
+					msg := fmt.Sprintf("Bashy would refuse an answer for approval %q: it is addressed to %s, not %s. Run bashy brief on %s's machine so they can answer it", id, req.To, self, req.To)
 					c.errs = append(c.errs, msg)
 					return errors.New(msg)
 				}
@@ -1531,17 +1578,17 @@ func (c *composer) applyAnswer(w io.Writer, id, decision string, asJSON bool) er
 					ID: id, From: self, To: req.From, Decision: decision, By: self,
 				})
 				if _, err := c.exec("chat", "send", req.From, line); err != nil {
-					return fmt.Errorf("answer for approval %q could not be sent to %s: %w. Run bashy chat send %s to retry, then bashy today answer %s %s", id, req.From, err, quote(req.From), quote(id), decision)
+					return fmt.Errorf("answer for approval %q could not be sent to %s: %w. Run bashy chat send %s to retry, then bashy brief answer %s %s", id, req.From, err, quote(req.From), quote(id), decision)
 				}
 				if asJSON {
 					if err := json.NewEncoder(w).Encode(map[string]string{"id": id, "decision": decision, "output": "answer sent to " + req.From}); err != nil {
-						return fmt.Errorf("cannot print the recorded answer: %w. Run bashy today", err)
+						return fmt.Errorf("cannot print the recorded answer: %w. Run bashy brief", err)
 					}
 					return nil
 				}
 				_, err := fmt.Fprintf(w, "Answer sent to %s.\n", req.From)
 				if err != nil {
-					return fmt.Errorf("cannot print the recorded answer: %w. Run bashy today", err)
+					return fmt.Errorf("cannot print the recorded answer: %w. Run bashy brief", err)
 				}
 				return nil
 			}
@@ -1561,14 +1608,14 @@ func (c *composer) applyAnswer(w io.Writer, id, decision string, asJSON bool) er
 				continue
 			}
 			if to := addressee(readField[record](r, "need")); to != "" && to != self {
-				msg := fmt.Sprintf("today would refuse an answer for approval %q: it is addressed to %s, not %s. Wait for their answer, or run bashy approve show %s to see who holds it", id, to, self, quote(id))
+				msg := fmt.Sprintf("Bashy would refuse an answer for approval %q: it is addressed to %s, not %s. Wait for their answer, or run bashy approve show %s to see who holds it", id, to, self, quote(id))
 				c.errs = append(c.errs, msg)
 				return errors.New(msg)
 			}
 		}
 		output, err := c.run(args...)
 		if err != nil {
-			return fmt.Errorf("approval %q failed: %w. Run bashy today to refresh the available answers", id, err)
+			return fmt.Errorf("approval %q failed: %w. Run bashy brief to refresh the available answers", id, err)
 		}
 		if asJSON {
 			if err := json.NewEncoder(w).Encode(map[string]string{"id": id, "decision": decision, "output": string(output)}); err != nil {
@@ -1584,7 +1631,7 @@ func (c *composer) applyAnswer(w io.Writer, id, decision string, asJSON bool) er
 	if len(c.errs) != 0 {
 		return errors.New(strings.Join(c.errs, "\n"))
 	}
-	return fmt.Errorf("answer %s for approval %q is not on the current page. Run bashy today to see available answers", decision, id)
+	return fmt.Errorf("answer %s for approval %q is not on the current page. Run bashy brief to see available answers", decision, id)
 }
 
 // Read only the activated revision. The checkout itself stays on the base
@@ -1594,12 +1641,7 @@ func activeView(home, app string, calls func(...string) ([]byte, error)) []byte 
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		return nil
 	}
-	var principal string
-	for _, key := range []string{"BASHY_PRINCIPAL", "USER", "LOGNAME", "USERNAME"} {
-		if principal = strings.TrimSpace(os.Getenv(key)); principal != "" {
-			break
-		}
-	}
+	principal := cmp.Or(strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL")), localViewUser())
 	raw, err := calls("shape", "status", app, "--user", principal, "--json")
 	var status struct{ Active string }
 	if err != nil || json.Unmarshal(raw, &status) != nil || len(status.Active) != 40 {
@@ -1631,6 +1673,101 @@ func viewLinks(raw []byte) []footerLink {
 		links = append(links, link)
 	}
 	return links
+}
+
+// The standalone Today runner and the offline reader must agree on the
+// personal view. Use Today's owner reader and its local view identity.
+func personalBrief() bool {
+	for _, key := range []string{"BASHY_GATEWAY_CAP", "BASHY_APP_BOUNDARY", "BASHY_GATEWAY_CALLER", "BASHY_HOSTED"} {
+		if _, set := os.LookupEnv(key); set {
+			return false
+		}
+	}
+	if agent := os.Getenv("BASHY_AGENT"); agent != "" && agent != "owner" {
+		return false
+	}
+	principal := strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL"))
+	return principal == "" || principal == localViewUser()
+}
+
+func localViewUser() string {
+	for _, key := range []string{"USER", "LOGNAME", "USERNAME"} {
+		if local := strings.TrimSpace(os.Getenv(key)); local != "" {
+			return local
+		}
+	}
+	return ""
+}
+
+// Missing paths can be created privately. Never follow cache symlinks.
+func privateBriefPath(path string, dir bool) bool {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return os.IsNotExist(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
+		return false
+	}
+	if dir {
+		return info.IsDir()
+	}
+	return info.Mode().IsRegular()
+}
+
+// Save only the short display lines, never action payloads or chat bodies.
+func saveBrief(cacheDir string, doc document) {
+	path := filepath.Join(cacheDir, "brief.json")
+	if !personalBrief() || !privateBriefPath(cacheDir, true) || !privateBriefPath(path, false) {
+		return
+	}
+	var lines []string
+	add := func(text string) {
+		if text == "" || len(lines) >= 7 {
+			return
+		}
+		r := []rune(text)
+		if len(r) > 160 {
+			r = append(r[:159], '…')
+		}
+		lines = append(lines, string(r))
+	}
+	add(doc.Stats)
+	if doc.Limited || len(doc.Updating) > 0 {
+		add("Some sources were unavailable or still updating.")
+	}
+	for _, section := range doc.Sections {
+		var titles []string
+		label := section.Title + " — "
+		for _, item := range section.Items {
+			title := item.Title
+			switch {
+			case item.ID == "needs_you:summary":
+				count, _, _ := strings.Cut(title, ",")
+				if !strings.HasPrefix(count, "Needs you: ") {
+					count, _, _ = strings.Cut(item.Summary, ",")
+					count += " · " + title
+				}
+				label = ""
+				title = count
+			case item.ID == "sprint:status":
+				// Keep the sprint visible even when the rest of Work is long.
+				add(strings.TrimSpace(title + " " + item.Summary))
+				continue
+			case section.ID == "apps" && item.Summary != "":
+				title += " — " + item.Summary
+			}
+			titles = append(titles, title)
+		}
+		if len(titles) > 0 {
+			add(label + strings.Join(titles, " · "))
+		}
+	}
+	if len(doc.Sections) == 0 && !doc.Limited && len(doc.Updating) == 0 {
+		add(doc.CaughtUp)
+	}
+	if data, err := json.Marshal(lines); err == nil {
+		_ = saveState(path, string(data))
+	}
 }
 
 func terminal(w io.Writer, doc document) {
@@ -1666,7 +1803,7 @@ func terminal(w io.Writer, doc document) {
 		fmt.Fprintln(w, doc.LimitedReason)
 	}
 	if len(doc.Updating) > 0 {
-		fmt.Fprintf(w, "Still updating (shown from the last look): %s. Run bashy today again in a few seconds.\n", strings.Join(doc.Updating, ", "))
+		fmt.Fprintf(w, "Still updating (shown from the last look): %s. Run bashy brief again in a few seconds.\n", strings.Join(doc.Updating, ", "))
 	}
 	if doc.CaughtUp != "" {
 		fmt.Fprintln(w, doc.CaughtUp)
@@ -1705,7 +1842,7 @@ var errRecoveryBlocked = errors.New("recovery path is blocked")
 // to read existing entries; recovery itself performs the secure copy.
 func recoveryFile(root, relative string) (string, os.FileInfo, error) {
 	if !filepath.IsLocal(relative) {
-		return "", nil, errors.New("invalid Today recovery record")
+		return "", nil, errors.New("invalid Brief recovery record")
 	}
 	path := root
 	rootInfo, err := os.Lstat(root)
@@ -1744,7 +1881,7 @@ func readRecoveryMark(old, current string) ([]string, bool, error) {
 		return nil, false, nil
 	}
 	if info.IsDir() {
-		return []string{fmt.Sprintf("Today recovery record %s is a folder; move it away and retry.", marker)}, true, nil
+		return []string{fmt.Sprintf("Brief recovery record %s is a folder; move it away and retry.", marker)}, true, nil
 	}
 	if !info.Mode().IsRegular() {
 		return nil, false, nil
@@ -1778,9 +1915,9 @@ func readRecoveryMark(old, current string) ([]string, bool, error) {
 				return nil, true, err
 			}
 			if pair.Reason == "owner" {
-				notices = append(notices, fmt.Sprintf("Earlier Today data at %s belongs to another user and was not copied to %s.", a, b))
+				notices = append(notices, fmt.Sprintf("Earlier Brief data at %s belongs to another user and was not copied to %s.", a, b))
 			} else {
-				notices = append(notices, fmt.Sprintf("Earlier Today data at %s was not copied to %s; it was left unchanged.", a, b))
+				notices = append(notices, fmt.Sprintf("Earlier Brief data at %s was not copied to %s; it was left unchanged.", a, b))
 			}
 			continue
 		}
@@ -1837,7 +1974,7 @@ func readRecoveryMark(old, current string) ([]string, bool, error) {
 			} else if bi.ModTime().After(ai.ModTime()) {
 				newer = b + " is newer"
 			}
-			notices = append(notices, fmt.Sprintf("Today found both %s and %s; %s; both were left unchanged. Keep the copy you want and remove or rename the other.", a, b, newer))
+			notices = append(notices, fmt.Sprintf("Brief found both %s and %s; %s; both were left unchanged. Keep the copy you want and remove or rename the other.", a, b, newer))
 		} else {
 			notices = append(notices, recoveryConflictNotice(a, b))
 		}
@@ -1867,20 +2004,20 @@ func runRecoveryHelper(binary, helper, legacy, base, relative string) error {
 	defer cancel()
 	_, err := recoveryHelperRun(ctx, binary, "--bashsharp", helper, legacy, base, relative)
 	if ctx.Err() != nil {
-		return fmt.Errorf("Today recovery: %w", ctx.Err())
+		return fmt.Errorf("Brief recovery: %w", ctx.Err())
 	}
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-			return fmt.Errorf("Today recovery: %s", strings.TrimSpace(string(exit.Stderr)))
+			return fmt.Errorf("Brief recovery: %s", strings.TrimSpace(string(exit.Stderr)))
 		}
-		return fmt.Errorf("Today recovery: %w", err)
+		return fmt.Errorf("Brief recovery: %w", err)
 	}
 	return nil
 }
 
 func recoveryConflictNotice(a, b string) string {
-	return fmt.Sprintf("Earlier Today data at %s conflicts with %s; both were left unchanged. Keep the copy you want and remove or rename the other.", a, b)
+	return fmt.Sprintf("Earlier Brief data at %s conflicts with %s; both were left unchanged. Keep the copy you want and remove or rename the other.", a, b)
 }
 
 var recoveryCall = recoverWindowsToday
@@ -1913,7 +2050,7 @@ func recoverWindowsToday(userHome, home string) ([]string, error) {
 		return nil, err
 	}
 	if !valid {
-		return nil, errors.New("Today recovery did not write a valid record")
+		return nil, errors.New("Brief recovery did not write a valid record")
 	}
 	return notices, nil
 }
@@ -1976,7 +2113,7 @@ func saveState(path, value string) error {
 
 var groupName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-const usage = "Usage: bashy today [--group GROUP | --topic TOPIC] [--json | --html] | bashy today push [--html] [--scheduled | --heartbeat] | bashy today answer ID allow|deny [--json] | bashy today seen | bashy today install [--group GROUP [--host HOST] | --defaults-from GROUP] [--base]"
+const usage = "Usage: bashy brief [--group GROUP | --topic TOPIC] [--json | --html] | bashy brief push [--html] [--scheduled | --heartbeat] | bashy brief answer ID allow|deny [--json] | bashy brief seen | bashy brief install [--group GROUP [--host HOST] | --defaults-from GROUP] [--base]"
 
 type pairing struct {
 	Cloudbox struct {
@@ -1988,7 +2125,7 @@ type pairing struct {
 var pushHTTPClient = &http.Client{Timeout: 30 * time.Second}
 var pushSleep = time.Sleep
 
-var errNotPaired = errors.New("this machine has no outpost pairing. Run bashy outpost check, then retry bashy today push")
+var errNotPaired = errors.New("this machine has no outpost pairing. Run bashy outpost check, then retry bashy brief push")
 
 func pairedHub(userHome string) (string, string, error) {
 	roots := []string{}
@@ -2031,7 +2168,7 @@ func pairedHub(userHome string) (string, string, error) {
 const pushStaleAfter = 20 * time.Minute
 
 // pushHealth is a Needs-you item when the person's assistants (Duet, Dots,
-// any reader of the hub copy) are looking at an old today: the last
+// any reader of the hub copy) are looking at an older copy of Brief: the last
 // successful push is older than pushStaleAfter, or there has been none.
 func pushHealth(home string, now time.Time) []item {
 	if home == "" {
@@ -2133,15 +2270,15 @@ func pushToday(home, userHome string, html, heartbeat bool, calls func(...string
 	}
 	body, err := calls("today", format)
 	if err != nil {
-		return "", fmt.Errorf("today could not render %s: %w. Run bashy today %s to repair the render", format, err, format)
+		return "", fmt.Errorf("Bashy could not render Brief as %s: %w. Run bashy brief %s to repair the render", format, err, format)
 	}
 	if len(body) == 0 {
-		return "", fmt.Errorf("today rendered an empty %s page. Run bashy today %s to inspect it", contentType, format)
+		return "", fmt.Errorf("Bashy rendered an empty %s page. Run bashy brief %s to inspect it", contentType, format)
 	}
 	if !html {
 		var compact bytes.Buffer
 		if err := json.Compact(&compact, body); err != nil {
-			return "", fmt.Errorf("today rendered invalid JSON: %w. Run bashy today --json to inspect it", err)
+			return "", fmt.Errorf("Bashy rendered invalid JSON: %w. Run bashy brief --json to inspect it", err)
 		}
 		body = compact.Bytes()
 	}
@@ -2164,7 +2301,7 @@ func pushToday(home, userHome string, html, heartbeat bool, calls func(...string
 	}
 	payload, err := json.Marshal(map[string]any{"content_type": contentType, "body": rawBody, "digest": digest})
 	if err != nil {
-		return "", fmt.Errorf("cannot encode the today push: %w. Retry bashy today push", err)
+		return "", fmt.Errorf("cannot encode the Brief push: %w. Retry bashy brief push", err)
 	}
 	endpoint := base + "/api/v1/content/today"
 	for attempt := 0; attempt < 2; attempt++ {
@@ -2176,17 +2313,17 @@ func pushToday(home, userHome string, html, heartbeat bool, calls func(...string
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := pushHTTPClient.Do(req)
 		if err != nil {
-			return "", fmt.Errorf("the paired hub is unavailable: %w. Check the network and run bashy today push again", err)
+			return "", fmt.Errorf("the paired hub is unavailable: %w. Check the network and run bashy brief push again", err)
 		}
 		response, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		closeErr := resp.Body.Close()
 		if readErr != nil || closeErr != nil {
-			return "", fmt.Errorf("cannot read the hub response: %v. Check the network and retry bashy today push", errors.Join(readErr, closeErr))
+			return "", fmt.Errorf("cannot read the hub response: %v. Check the network and retry bashy brief push", errors.Join(readErr, closeErr))
 		}
 		if resp.StatusCode == http.StatusTooManyRequests && attempt == 0 {
 			delay, err := time.ParseDuration(strings.TrimSpace(resp.Header.Get("Retry-After")) + "s")
 			if err != nil || delay <= 0 {
-				return "", errors.New("the hub rate limit omitted a valid Retry-After. Wait one minute, then retry bashy today push")
+				return "", errors.New("the hub rate limit omitted a valid Retry-After. Wait one minute, then retry bashy brief push")
 			}
 			pushSleep(delay)
 			continue
@@ -2199,20 +2336,20 @@ func pushToday(home, userHome string, html, heartbeat bool, calls func(...string
 			}
 			if json.Unmarshal(response, &refusal) == nil && refusal.Code == "insufficient_scope" {
 				if slices.Contains(refusal.Granted, "host") && !slices.Contains(refusal.Granted, refusal.Required) && len(refusal.Granted) == 1 {
-					return "", fmt.Errorf("the hub refused the push: it does not yet accept this outpost's pair-once host token for today (the token holds host; the hub asked for %s). The fix is on the hub side and arrives with its next release; nothing on this machine changes it. Until then today is read on this machine with bashy today, and chat still arrives every minute. Retry with bashy today push after the hub update", refusal.Required)
+					return "", fmt.Errorf("the hub refused the push: it does not yet accept this outpost's pair-once host token for today (the token holds host; the hub asked for %s). The fix is on the hub side and arrives with its next release; nothing on this machine changes it. Until then run bashy brief on this machine, and chat still arrives every minute. Retry with bashy brief push after the hub update", refusal.Required)
 				}
-				return "", fmt.Errorf("the hub refused the push: this outpost's hub token was issued before the %s scope existed (it holds %s). The account owner catches it up once: sign in to %s, open Outposts and choose Refresh scopes (or re-pair this machine with outpost pair); then run bashy today push", refusal.Required, strings.Join(refusal.Granted, ","), base)
+				return "", fmt.Errorf("the hub refused the push: this outpost's hub token was issued before the %s scope existed (it holds %s). The account owner catches it up once: sign in to %s, open Outposts and choose Refresh scopes (or re-pair this machine with outpost pair); then run bashy brief push", refusal.Required, strings.Join(refusal.Granted, ","), base)
 			}
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return "", fmt.Errorf("hub push failed (%s): %s. Run bashy outpost check, then retry bashy today push", resp.Status, strings.TrimSpace(string(response)))
+			return "", fmt.Errorf("hub push failed (%s): %s. Run bashy outpost check, then retry bashy brief push", resp.Status, strings.TrimSpace(string(response)))
 		}
 		if err := saveState(state, stable); err != nil {
-			return "", fmt.Errorf("the hub accepted today but its digest could not be saved: %w. Check %s permissions before retrying", err, state)
+			return "", fmt.Errorf("the hub accepted Brief but its digest could not be saved: %w. Check %s permissions before retrying", err, state)
 		}
 		return "pushed " + digest, nil
 	}
-	return "", errors.New("the hub kept rate limiting today. Wait for Retry-After, then retry bashy today push")
+	return "", errors.New("the hub kept rate limiting Brief updates. Wait for Retry-After, then retry bashy brief push")
 }
 
 func install(home, userHome, group, host string, baseOnly bool, calls func(...string) ([]byte, error)) error {
@@ -2250,7 +2387,7 @@ func install(home, userHome, group, host string, baseOnly bool, calls func(...st
 		return fmt.Errorf("app %q already has another source. Run bashy app show %s to inspect it", name, quote(name))
 	}
 	if baseOnly {
-		return fmt.Errorf("app %q is not registered, so it has no base to refresh. Run bashy today install first", name)
+		return fmt.Errorf("app %q is not registered, so it has no base to refresh. Run bashy brief install first", name)
 	}
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		staged, err := stageApp(dir, home, userHome, group, host)
@@ -2264,7 +2401,7 @@ func install(home, userHome, group, host string, baseOnly bool, calls func(...st
 	} else if err != nil {
 		return err
 	}
-	_, err := calls("app", "add", name, "--type", "shaped", "--source", path, "--label", "Today")
+	_, err := calls("app", "add", name, "--type", "shaped", "--source", path, "--label", "Brief")
 	return err
 }
 
@@ -2282,7 +2419,7 @@ func isolateSchedule(home, userHome string) error {
 	}
 	if filepath.Clean(home) == filepath.Join(userHome, ".bashy") {
 		if bin := bashyBinary(); filepath.IsAbs(bin) && underTemp(bin) {
-			return fmt.Errorf("today install would schedule the push with %s, a binary in a temporary directory: the person's real push stops when it is deleted. Run bashy today install with the installed bashy, or set BASHY_HOME to the sandbox home for a test", bin)
+			return fmt.Errorf("brief install would schedule the push with %s, a binary in a temporary directory: the person's real push stops when it is deleted. Run bashy brief install with the installed bashy, or set BASHY_HOME to the sandbox home for a test", bin)
 		}
 		return nil
 	}
@@ -2318,13 +2455,13 @@ func isPushJob(name string) bool {
 func scheduledJobs(calls func(...string) ([]byte, error)) ([]scheduledJob, error) {
 	data, err := calls("schedule", "list", "--json")
 	if err != nil {
-		return nil, fmt.Errorf("cannot list scheduled jobs: %w. Run bashy schedule list --json to see the cause, then retry bashy today install after the suggested fix", err)
+		return nil, fmt.Errorf("cannot list scheduled jobs: %w. Run bashy schedule list --json to see the cause, then retry bashy brief install after the suggested fix", err)
 	}
 	var list struct {
 		Jobs []scheduledJob `json:"jobs"`
 	}
 	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, fmt.Errorf("the scheduler returned invalid JSON: %w. Run bashy schedule list --json, repair it, then retry bashy today install", err)
+		return nil, fmt.Errorf("the scheduler returned invalid JSON: %w. Run bashy schedule list --json, repair it, then retry bashy brief install", err)
 	}
 	return list.Jobs, nil
 }
@@ -2339,7 +2476,7 @@ func removePushSchedule(calls func(...string) ([]byte, error)) error {
 			continue
 		}
 		if _, err := calls("schedule", "rm", job.ID); err != nil {
-			return fmt.Errorf("cannot replace scheduled job %s: %w. Run bashy schedule rm %s, then retry bashy today install", job.Name, err, quote(job.ID))
+			return fmt.Errorf("cannot replace scheduled job %s: %w. Run bashy schedule rm %s, then retry bashy brief install", job.Name, err, quote(job.ID))
 		}
 	}
 	return nil
@@ -2362,7 +2499,7 @@ func startScheduler(calls func(...string) ([]byte, error)) string {
 		err = json.Unmarshal(data, &unit)
 	}
 	if err != nil {
-		return fmt.Sprintf("Today's scheduled jobs do not run yet: %v. To start them: %s", err, turnOn)
+		return fmt.Sprintf("Brief's scheduled jobs do not run yet: %v. To start them: %s", err, turnOn)
 	}
 	if unit.Enabled || unit.Ring != 0 {
 		return ""
@@ -2379,16 +2516,16 @@ func startScheduler(calls func(...string) ([]byte, error)) string {
 	}
 	off := func(names string, err error) string {
 		if err != nil {
-			return fmt.Sprintf("Today's scheduled jobs do not run yet: %v", err)
+			return fmt.Sprintf("Brief's scheduled jobs do not run yet: %v", err)
 		}
-		return fmt.Sprintf("Today's scheduled jobs do not run yet: turning the scheduler on would also start %s. To start all of them: %s", names, turnOn)
+		return fmt.Sprintf("Brief's scheduled jobs do not run yet: turning the scheduler on would also start %s. To start all of them: %s", names, turnOn)
 	}
 	names, err := others()
 	if names != "" || err != nil {
 		return off(names, err)
 	}
 	if _, err := calls("service", "enable", "schedule"); err != nil {
-		return fmt.Sprintf("Today's scheduled jobs do not run yet: %v. To start them: %s", err, turnOn)
+		return fmt.Sprintf("Brief's scheduled jobs do not run yet: %v. To start them: %s", err, turnOn)
 	}
 	// A job added in between: back to the state before. The service looks for
 	// due jobs a minute after its start, so none has run.
@@ -2407,13 +2544,13 @@ func registerPushSchedule(calls func(...string) ([]byte, error)) error {
 	}
 	bin := bashyBinary()
 	if _, err := calls("schedule", "add", "--every", "1m", "--name", "today-push", "--", bin, "today", "push", "--scheduled"); err != nil {
-		return fmt.Errorf("cannot schedule the one-minute today push: %w. Run bashy schedule add --every 1m --name today-push -- bashy today push --scheduled", err)
+		return fmt.Errorf("cannot schedule the one-minute Brief push: %w. Run bashy schedule add --every 1m --name today-push -- bashy brief push --scheduled", err)
 	}
 	if _, err := calls("schedule", "add", "--every", "1m", "--name", "today-views", "--", bin, "ui", "push", "--default", "--scheduled"); err != nil {
 		return fmt.Errorf("cannot schedule the one-minute hub views push: %w. Run bashy schedule add --every 1m --name today-views -- bashy ui push --default --scheduled", err)
 	}
 	if _, err := calls("schedule", "add", "--every", "15m", "--name", "today-heartbeat", "--", bin, "today", "push", "--heartbeat"); err != nil {
-		return fmt.Errorf("cannot schedule the today heartbeat: %w. Run bashy schedule add --every 15m --name today-heartbeat -- bashy today push --heartbeat", err)
+		return fmt.Errorf("cannot schedule the Brief heartbeat: %w. Run bashy schedule add --every 15m --name today-heartbeat -- bashy brief push --heartbeat", err)
 	}
 	return nil
 }
@@ -2490,6 +2627,7 @@ func stageApp(dir, home, userHome, group, host string) (staged string, err error
 }
 
 func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now time.Time) error {
+	started := time.Now()
 	mode := "show"
 	var id, decision string
 	if len(args) > 0 && (args[0] == "install" || args[0] == "seen" || args[0] == "refresh" || args[0] == "push") {
@@ -2497,7 +2635,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	}
 	if len(args) > 0 && args[0] == "answer" {
 		if len(args) < 3 || args[1] == "" || (args[2] != "allow" && args[2] != "deny") {
-			return errors.New("answer requires an approval ID and allow or deny. Run bashy today --help")
+			return errors.New("answer requires an approval ID and allow or deny. Run bashy brief --help")
 		}
 		mode, id, decision, args = "answer", args[1], args[2], args[3:]
 	}
@@ -2506,7 +2644,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	asJSON := flags.Bool("json", false, "emit JSON")
 	asHTML := flags.Bool("html", false, "render the app's page.html")
 	heartbeat := flags.Bool("heartbeat", false, "send an unchanged digest (scheduler use)")
-	scheduled := flags.Bool("scheduled", false, "skip when the request waiter keeps today current (scheduler use)")
+	scheduled := flags.Bool("scheduled", false, "skip when the request waiter keeps Brief current (scheduler use)")
 	baseOnly := flags.Bool("base", false, "with install: only refresh a registered app's base from the shipped starter")
 	topic := flags.String("topic", "", "show only feed posts with this label")
 	group := flags.String("group", "", "team audience")
@@ -2516,7 +2654,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		fmt.Fprintln(w, usage)
 		return nil
 	} else if err != nil {
-		return fmt.Errorf("%w. Run bashy today --help", err)
+		return fmt.Errorf("%w. Run bashy brief --help", err)
 	}
 	if flags.NArg() != 0 || (*topic != "" && (*group != "" || mode != "show")) || (*group != "" && (!groupName.MatchString(*group) || *group == "today")) ||
 		(*defaults != "" && (!groupName.MatchString(*defaults) || *defaults == "today" || *group != "")) ||
@@ -2524,11 +2662,11 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		(*defaults != "" && mode != "install") || (*asJSON && mode != "show" && mode != "answer") ||
 		(mode == "refresh" && *host != "") || (*asHTML && (*asJSON || (mode != "show" && mode != "push"))) ||
 		(mode == "answer" && *group != "") || (*heartbeat && mode != "push") || (*scheduled && mode != "push") || (mode == "push" && (*group != "" || *asJSON)) {
-		return errors.New("invalid arguments. Run bashy today --help")
+		return errors.New("invalid arguments. Run bashy brief --help")
 	}
 	userHome, err := os.UserHomeDir()
 	if err != nil {
-		return fmt.Errorf("%w. Set HOME and run bashy today", err)
+		return fmt.Errorf("%w. Set HOME and run bashy brief", err)
 	}
 	home := os.Getenv("BASHY_HOME")
 	if home == "" {
@@ -2536,25 +2674,25 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	}
 	home, err = filepath.Abs(home)
 	if err != nil {
-		return fmt.Errorf("%w. Set BASHY_HOME to an absolute path and run bashy today", err)
+		return fmt.Errorf("%w. Set BASHY_HOME to an absolute path and run bashy brief", err)
 	}
 	notices, err := recoveryCall(userHome, home)
 	if err != nil {
-		notices = []string{fmt.Sprintf("Today could not recover earlier data: %v. It will try again next time.", err)}
+		notices = []string{fmt.Sprintf("Brief could not recover earlier data: %v. It will try again next time.", err)}
 		if mode == "seen" {
 			fmt.Fprintln(os.Stderr, notices[0])
 		}
 	}
 	if mode == "install" {
 		if err := install(home, userHome, *group, *host, *baseOnly, calls); err != nil {
-			return fmt.Errorf("%w. Check the registration with bashy app list or retry bashy today install", err)
+			return fmt.Errorf("%w. Check the registration with bashy app list or retry bashy brief install", err)
 		}
 		if *baseOnly {
 			return nil
 		}
 		if *defaults != "" {
 			if err := saveState(filepath.Join(home, "apps", "today", "defaults-from"), *defaults); err != nil {
-				return fmt.Errorf("%w. Check permissions and retry bashy today install --defaults-from %s", err, *defaults)
+				return fmt.Errorf("%w. Check permissions and retry bashy brief install --defaults-from %s", err, *defaults)
 			}
 		}
 		if *group == "" && *defaults == "" {
@@ -2573,12 +2711,12 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		for _, notice := range notices {
 			fmt.Fprintln(w, notice)
 		}
-		fmt.Fprintln(w, "Open the app with bashy app.")
+		fmt.Fprintln(w, "Open Brief in Bashy with bashy app.")
 		return nil
 	}
 	if mode == "push" {
 		if *scheduled && !*heartbeat && scheduledShouldSkip(home, userHome, now) {
-			_, err := fmt.Fprintln(w, "skipped: the request waiter keeps today current")
+			_, err := fmt.Fprintln(w, "skipped: the request waiter keeps Brief current")
 			return err
 		}
 		if *scheduled || *heartbeat {
@@ -2592,7 +2730,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 				if err := removePushSchedule(calls); err != nil {
 					return err
 				}
-				_, err := fmt.Fprintln(w, "Today is removed on this computer: its scheduled jobs are gone too")
+				_, err := fmt.Fprintln(w, "Brief is removed on this computer: its scheduled jobs are gone too")
 				return err
 			}
 		}
@@ -2610,7 +2748,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	mark := filepath.Join(markDir, "last_seen")
 	if mode == "seen" {
 		if err := saveState(mark, now.Format(time.RFC3339Nano)); err != nil {
-			return fmt.Errorf("%w. Check permissions and run bashy today seen", err)
+			return fmt.Errorf("%w. Check permissions and run bashy brief seen", err)
 		}
 		_, err := fmt.Fprintln(w, now.Format(time.RFC3339Nano))
 		return err
@@ -2621,10 +2759,10 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 	case err == nil:
 		since, err = time.Parse(time.RFC3339Nano, strings.TrimSpace(string(b)))
 		if err != nil {
-			return fmt.Errorf("invalid last_seen in %s. Run bashy today seen to reset it", mark)
+			return fmt.Errorf("invalid last_seen in %s. Run bashy brief seen to reset it", mark)
 		}
 	case !os.IsNotExist(err):
-		return fmt.Errorf("%w. Check permissions and run bashy today", err)
+		return fmt.Errorf("%w. Check permissions and run bashy brief", err)
 	}
 	if mode == "answer" {
 		c := composer{run: calls, exec: calls, since: since, self: selfID(calls)}
@@ -2698,7 +2836,7 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		doc.CaughtUp = ""
 	}
 	if *group == "" {
-		doc.Stats = machineStats(reads)
+		doc.Stats = machineStats(reads, now.Add(time.Since(started)))
 	}
 	if c.self != "" {
 		doc.Owner = c.self
@@ -2725,6 +2863,9 @@ func run(args []string, w io.Writer, calls func(...string) ([]byte, error), now 
 		doc.CaughtUp = ""
 		startRefresh(cacheDir, *group)
 	}
+	if *group == "" && *topic == "" && reader == "owner" {
+		saveBrief(cacheDir, doc)
+	}
 	if *asJSON {
 		return json.NewEncoder(w).Encode(doc)
 	}
@@ -2743,7 +2884,7 @@ func page(w io.Writer, doc document) error {
 	dir := os.Getenv("BASHY_TODAY_TEMPLATE_DIR")
 	path := filepath.Join(dir, "page.html")
 	if dir == "" {
-		return errors.New("no today app folder. Run bashy today from its registration (bashy commands show today)")
+		return errors.New("no app folder for Brief. Run bashy brief from its registration (bashy commands show today)")
 	}
 	tmpl, err := template.ParseFiles(path)
 	if err != nil {
