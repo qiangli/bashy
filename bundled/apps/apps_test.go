@@ -46,7 +46,9 @@ func builtBashy(t *testing.T) string {
 		builtBin = filepath.Join(dir, "bashy")
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "go", "build", "-o", builtBin, "./cmd/bashy")
+		// The tests answer as the person, which a normal build refuses without
+		// a terminal window above the command.
+		cmd := exec.CommandContext(ctx, "go", "build", "-tags", "bashy_ask_fake", "-o", builtBin, "./cmd/bashy")
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "GOWORK=off")
 		if out, e := cmd.CombinedOutput(); e != nil {
