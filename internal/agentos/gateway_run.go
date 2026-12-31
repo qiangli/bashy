@@ -216,13 +216,14 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 	if auditEnabled() {
 		p.audit = mcpAuditFor(actor)
 	}
-	if (argv[0] == "todo" || argv[0] == "sprint") && bus.DirectConductorParent() {
-		var record bus.GatewayRecord
-		if json.NewDecoder(io.LimitReader(os.Stdin, 4096)).Decode(&record) == nil {
+	if f := takeGatewayRecordPipe(); f != nil && (argv[0] == "todo" || argv[0] == "sprint") {
+		if record, ok := bus.ProveGatewayParent(f, bus.DirectConductorParent()); ok {
 			if display := gatewayDisplayRecord(record.Owner, record.Client); display.Owner != "" {
 				ctx = context.WithValue(ctx, gatewayRecordKey{}, display)
 			}
 		}
+	} else if f != nil {
+		f.Close()
 	}
 	if *caller != "" {
 		ctx = WithGatewayCaller(ctx, *caller)

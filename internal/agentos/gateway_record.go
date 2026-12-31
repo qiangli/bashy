@@ -1,8 +1,6 @@
 package agentos
 
 import (
-	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -35,44 +33,24 @@ func gatewayDisplayRecord(owner, client string) bus.GatewayRecord {
 	return bus.GatewayRecord{Owner: owner, Client: label}
 }
 
-// The server writes one bounded record before starting the verb. The
-// descriptor is private to that child and closed before any agent launch.
-func gatewayRecordPipe(record bus.GatewayRecord) (*os.File, error) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	err = json.NewEncoder(w).Encode(record)
-	w.Close()
-	if err != nil {
-		r.Close()
-		return nil, err
-	}
-	return r, nil
-}
+const gatewayRecordMarker = bus.GatewayRecordFDEnv
 
-const gatewayRecordMarker = "BASHY_GATEWAY_RECORD_FD"
-
-// Go refuses ExtraFiles on Windows (syscall/exec_windows.go: EWINDOWS) and
-// DirectMCPParent has no Windows processCommand, so Windows sends neither the
-// record pipe nor its marker; the capped child records assistant via gateway.
-func attachGatewayRecord(goos string, cmd *exec.Cmd, record bus.GatewayRecord) (func(), error) {
+// The server offers one record on a socket it makes for this child; the
+// child checks it back at this process (bus.ProveGatewayParent). Go refuses
+// ExtraFiles on Windows (syscall/exec_windows.go: EWINDOWS) and DirectMCPParent
+// has no Windows processCommand, so Windows sends neither the socket nor its
+// marker; the capped child records assistant via gateway.
+func attachGatewayRecord(goos string, cmd *exec.Cmd, record bus.GatewayRecord) (*bus.GatewayRecordOffer, error) {
 	if goos == "windows" {
-		return func() {}, nil
+		return nil, nil
 	}
-	r, err := gatewayRecordPipe(record)
-	if err != nil {
-		return nil, err
-	}
-	cmd.ExtraFiles = []*os.File{r}
-	cmd.Env = append(cmd.Env, gatewayRecordMarker+"=3")
-	return func() { _ = r.Close() }, nil
+	return bus.OfferGatewayRecord(cmd, record)
 }
 
 func takeGatewayRecordPipe() *os.File {
 	marker := os.Getenv(gatewayRecordMarker)
 	os.Unsetenv(gatewayRecordMarker)
-	if marker != "3" || !isRecordPipeFD(3) {
+	if marker != "3" || !isRecordFD(3) {
 		return nil
 	}
 	return os.NewFile(3, "gateway record")
@@ -83,15 +61,9 @@ func readGatewayRecord() error {
 	if f == nil {
 		return nil
 	}
-	defer f.Close()
-	if !bus.DirectMCPParent() && !bus.DirectGatewayRunParent() {
-		return nil
+	if record, ok := bus.ProveGatewayParent(f, bus.DirectMCPParent() || bus.DirectGatewayRunParent()); ok {
+		bus.SetGatewayRecord(record.Owner, record.Client)
 	}
-	var record bus.GatewayRecord
-	if err := json.NewDecoder(io.LimitReader(f, 4096)).Decode(&record); err != nil {
-		return err
-	}
-	bus.SetGatewayRecord(record.Owner, record.Client)
 	return nil
 }
 

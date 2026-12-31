@@ -3,6 +3,7 @@ package agentos
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -16,6 +17,22 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/qiangli/yoke/pkg/bus"
 )
+
+// gatewayRecordPipe is what a local program can hand a child: a record on a
+// pipe, with no proof from the parent.
+func gatewayRecordPipe(record bus.GatewayRecord) (*os.File, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	err = json.NewEncoder(w).Encode(record)
+	w.Close()
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	return r, nil
+}
 
 func TestGatewayRecordCaller(t *testing.T) {
 	mcpFixtureConfig(t)
@@ -161,11 +178,10 @@ func TestLocalMCPRecordIsolation(t *testing.T) {
 func TestGatewayRecordWindowsBranch(t *testing.T) {
 	rec := bus.GatewayRecord{Owner: "owner@example.test", Client: "Duet"}
 	winCmd := &exec.Cmd{Env: []string{"BASHY_GATEWAY_CAP=net,pure,read,write"}}
-	cleanup, err := attachGatewayRecord("windows", winCmd, rec)
-	if err != nil {
-		t.Fatal(err)
+	offer, err := attachGatewayRecord("windows", winCmd, rec)
+	if err != nil || offer != nil {
+		t.Fatal(offer, err)
 	}
-	cleanup()
 	if len(winCmd.ExtraFiles) != 0 {
 		t.Fatalf("windows attached ExtraFiles: %d", len(winCmd.ExtraFiles))
 	}

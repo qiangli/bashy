@@ -34,12 +34,12 @@ func mcpVerbExecForOS(goos string, ctx context.Context, argv []string, stdin, di
 	if _, gateway := ctx.Value(gatewayPlanKey{}).(*gatewayPlan); gateway {
 		cmd.Env = append(append(gatewayChildEnv(nil), gatewayCapEnv(ctx)...), "PATH=", adapterInprocEnv+"=1")
 	}
+	var offer *bus.GatewayRecordOffer
 	if record, ok := ctx.Value(gatewayRecordKey{}).(bus.GatewayRecord); ok && len(argv) > 1 && (argv[1] == "todo" || argv[1] == "sprint") {
-		cleanup, err := attachGatewayRecord(goos, cmd, record)
-		if err != nil {
+		var err error
+		if offer, err = attachGatewayRecord(goos, cmd, record); err != nil {
 			return "", err.Error(), 126
 		}
-		defer cleanup()
 	}
 	if seat, _ := ctx.Value(gatewaySeatKey{}).(string); seat != "" {
 		cmd.Env = append(cmd.Env, "BASHY_PRINCIPAL=dhnt:agent/"+seat, "BASHY_INSTANCE=", "BASHY_INSTANCE_UUID=", "BASHY_AGENT="+seat)
@@ -58,7 +58,7 @@ func mcpVerbExecForOS(goos string, ctx context.Context, argv []string, stdin, di
 	if gatewayGitConfineRoot(ctx) != "" {
 		cmd.Stdout, cmd.Stderr = capWriter{&out}, capWriter{&errout}
 	}
-	if err := cmd.Run(); err != nil {
+	if err := offer.Run(cmd); err != nil {
 		if cmd.ProcessState == nil {
 			return out.String(), errout.String() + err.Error(), 126
 		}

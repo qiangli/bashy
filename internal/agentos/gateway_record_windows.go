@@ -2,4 +2,4 @@
 
 package agentos
 
-func isRecordPipeFD(int) bool { return false }
+func isRecordFD(int) bool { return false }
