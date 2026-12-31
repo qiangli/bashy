@@ -28,7 +28,7 @@ status: draft
 
 4. **Ring isolation and lifecycle (changed, superseded, deleted, forgotten).**
    - Private stores (agent ring, host store) and repo stores share `$BASHY_HOME/index/documents.db` (`kb` collection), keyed by resolved absolute path (and principal for agent rings). Vector search filters by store before taking the first `k`; no result crosses from one ring or principal to another.
-   - Changed pages are re-embedded and excess tail chunks trimmed; deleted pages are removed on sync and never returned.
+   - Changed pages are re-embedded; deleted pages are removed on sync and never returned.
    - Superseded pages stay on disk (`status: superseded`) and are excluded unless `--all`.
    - Forgotten pages (`kb forget --reason ...`) are hidden (`--all` included) and their vectors are physically deleted from `documents.db` without loading the model.
 
@@ -42,5 +42,5 @@ status: draft
 - **A-02 (bounded sync & lock contention):** When syncing exceeds the ~2s budget or another process holds the index lock, `kb search --mode auto` returns results promptly without error and reports `stale_pages` (the count of out-of-date pages).
 - **A-03 (ring isolation & independent model config):** Host, repo, and agent rings in the same `$BASHY_HOME/index/documents.db` filter by store before top-k and never leak across rings or principals; `bashy search index model X` leaves `kb search` unchanged.
 - **A-04 (forgotten vector deletion):** Forgetting a previously indexed page removes it from search results and deletes every vector entry for that page from `documents.db` without needing the model.
-- **A-05 (changed, deleted, superseded, rule_key):** Updating a page re-embeds it and trims excess chunks; deleting removes it; superseding hides it unless `--all`; pages with `rule_key` are skipped.
+- **A-05 (changed, deleted, superseded, rule_key):** Updating a page re-embeds it; deleting removes it; superseding hides it unless `--all`; pages with `rule_key` are skipped.
 - **A-06 (real MCP call):** Calling `kb_search` through a real MCP client/server session with `mode` returns the same structured JSON envelope as `kb search --json`.
