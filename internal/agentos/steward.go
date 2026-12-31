@@ -50,12 +50,14 @@ type stewardStartOptions struct {
 	Tool            string
 	Band            int
 
-	Foreground bool
-	Force      bool
-	NoSeat     bool
-	KeepSeat   bool
-	appClaim   func(string) error
-	NoNote     bool
+	Foreground         bool
+	Force              bool
+	NoSeat             bool
+	KeepSeat           bool
+	appClaim           func(string) error
+	conditionalAcquire func(stewardCandidate) (uint64, error)
+	childEpoch         uint64
+	NoNote             bool
 
 	AllowPremium bool
 	Yolo         bool
@@ -299,6 +301,10 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		return err
 	}
 
+	if opt.conditionalAcquire != nil && (opt.NoSeat || opt.Foreground || opt.appClaim != nil) {
+		return fmt.Errorf("steward: conditional acquisition requires a detached seat start")
+	}
+
 	// ─── is one already running? ───────────────────────────────────────────
 	live, stale, err := liveStewardSession()
 	if err != nil {
@@ -311,6 +317,9 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		live = nil
 	}
 	if live != nil {
+		if opt.conditionalAcquire != nil {
+			return fmt.Errorf("steward: %s already has a running session", live.Agent)
+		}
 		same, err := sameStewardAgent(live.Agent, opt)
 		if err != nil {
 			return err
@@ -381,16 +390,25 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 
 	// ─── the seat ──────────────────────────────────────────────────────────
 	if !opt.NoSeat {
-		if opt.appClaim != nil {
-			if err := opt.appClaim(sel.Chosen.Name); err != nil {
-				return err
+		var epoch uint64
+		if opt.conditionalAcquire != nil {
+			epoch, err = opt.conditionalAcquire(sel.Chosen)
+			if err == nil && epoch == 0 {
+				err = fmt.Errorf("steward: conditional acquisition returned an empty epoch")
 			}
+			opt.childEpoch = epoch
+		} else {
+			if opt.appClaim != nil {
+				if err := opt.appClaim(sel.Chosen.Name); err != nil {
+					return err
+				}
+			}
+			acquire := acquireHostStewardSeat
+			if opt.appClaim != nil {
+				acquire = acquireAppStewardSeat
+			}
+			epoch, err = acquire(errW, sel.Chosen.Name)
 		}
-		acquire := acquireHostStewardSeat
-		if opt.appClaim != nil {
-			acquire = acquireAppStewardSeat
-		}
-		epoch, err := acquire(errW, sel.Chosen.Name)
 		if err != nil {
 			return err
 		}
@@ -553,6 +571,9 @@ func spawnStewardSupervisor(opt stewardStartOptions, logPath string) (int, error
 	)
 
 	cmd := exec.Command(exe, args...)
+	if opt.childEpoch != 0 {
+		cmd.Env = stewardSupervisorEnv(os.Environ(), opt.childEpoch)
+	}
 	// A daemon has nowhere to write: its parent is about to exit and its stdout
 	// is a terminal that will close. Without this, everything the supervisor
 	// reports — including why it kept dying — vanishes.
@@ -574,6 +595,17 @@ func spawnStewardSupervisor(opt stewardStartOptions, logPath string) (int, error
 	// Release, never Wait: this process exits and the supervisor must outlive it.
 	_ = cmd.Process.Release()
 	return pid, nil
+}
+
+// stewardSupervisorEnv gives only the detached child the acquired tenure.
+func stewardSupervisorEnv(env []string, epoch uint64) []string {
+	result := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, steward.EpochEnv+"=") {
+			result = append(result, entry)
+		}
+	}
+	return append(result, fmt.Sprintf("%s=%d", steward.EpochEnv, epoch))
 }
 
 // ─── stop ─────────────────────────────────────────────────────────────────────
