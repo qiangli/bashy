@@ -481,7 +481,7 @@ arch=$("$BASHY" sandbox image inspect --format '{{.Architecture}}' "$image")
 artifacts=$(mktemp -d "$PWD/.team-chain-e2e.XXXXXX")
 trap 'rm -rf "$artifacts"' EXIT
 chmod 755 "$artifacts"
-env GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -o "$artifacts/bashy" ./cmd/bashy
+env GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -tags bashy_ask_fake -o "$artifacts/bashy" ./cmd/bashy
 env GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go test -c -tags e2e -o "$artifacts/agentos.test" ./internal/agentos
 "$BASHY" sandbox run --rm --pull=never --network=none \
   --volume "$artifacts:/team-chain:ro" --entrypoint /team-chain/agentos.test \
