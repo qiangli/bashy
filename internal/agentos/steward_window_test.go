@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -84,6 +85,9 @@ func TestStewardAppStartTakesTheSeatInProcess(t *testing.T) {
 	}
 	if after.Authority.Vacant || after.Authority.Epoch <= before.Authority.Epoch {
 		t.Fatalf("seat not taken: before %+v after %+v", before.Authority, after.Authority)
+	}
+	if after.Authority.Holder.Name != "codex-app" {
+		t.Fatalf("window holder = %q, want codex-app", after.Authority.Holder.Name)
 	}
 	if *spawned != 1 || !strings.Contains(msg, "running on") {
 		t.Fatalf("spawned=%d msg=%q, want the supervisor started", *spawned, msg)
@@ -490,5 +494,104 @@ func TestConditionalStewardHostFailsClosed(t *testing.T) {
 	}, "")
 	if err == nil || !strings.Contains(err.Error(), "cannot enforce") {
 		t.Fatalf("conditional operation should explain its refusal: %v", err)
+	}
+}
+
+func TestStewardWindowHolder(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	t.Setenv(steward.EpochEnv, "")
+	stubStewardLaunch(t, "codex-app")
+	if _, err := stewardAppStart("codex", "0", false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	st, err := openHostStewardStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := st.Status(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_AGENT", "codex-app")
+	t.Setenv("BASHY_EPISODE", "holder-new-episode")
+	holder := steward.Self()
+	if _, err := st.Decide(holder, view.Authority.Epoch, "fixture", "decision", "reason", nil, time.Now()); err != nil {
+		t.Fatalf("holder decide: %v", err)
+	}
+	t.Setenv("BASHY_AGENT", "other-agent")
+	t.Setenv("BASHY_EPISODE", "other-episode")
+	if _, err := st.Decide(steward.Self(), view.Authority.Epoch, "fixture", "decision", "reason", nil, time.Now()); err == nil {
+		t.Fatal("other agent wrote to journal")
+	}
+	if _, err := st.Decide(holder, view.Authority.Epoch+1, "fixture", "decision", "reason", nil, time.Now()); err == nil {
+		t.Fatal("wrong epoch wrote to journal")
+	}
+	oldSeat, oldRun := loadDirectorStewardSeat, runDirectorPassCommand
+	t.Cleanup(func() { loadDirectorStewardSeat, runDirectorPassCommand = oldSeat, oldRun })
+	loadDirectorStewardSeat = func() (steward.View, error) { return st.Status(time.Now()) }
+	ran := false
+	runDirectorPassCommand = func(_ context.Context, env []string, reader string) (string, error) {
+		ran = reader == "codex-app" && envValue(env, "BASHY_AGENT") == "codex-app"
+		return "ok", nil
+	}
+	if _, err := invokeDirectorInboxPass(t.Context(), "codex-app"); err != nil || !ran {
+		t.Fatalf("director pass: ran=%v err=%v", ran, err)
+	}
+	sess, err := loadStewardSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.Epoch++
+	if _, err := stewardDirectorPassEnv(nil, sess, "codex-app"); err == nil {
+		t.Fatal("wrong epoch ran director pass")
+	}
+	st, err = openHostStewardStore(steward.WithVerifier(stewardAppVerifier{typed: strconv.FormatUint(view.Authority.Epoch, 10)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	successor := steward.Self()
+	grant, err := st.Authorize(t.Context(), steward.GrantRequest{Action: steward.ActionTakeover, Grantee: successor, Actor: "operator", Reason: "fixture takeover", Attended: true}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Takeover(t.Context(), successor, steward.SeatRequest{GrantID: grant.ID, Attended: true, Intent: "fixture takeover"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Decide(holder, view.Authority.Epoch, "fixture", "old decision", "reason", nil, time.Now()); err == nil {
+		t.Fatal("old epoch wrote after takeover")
+	}
+}
+
+func TestStewardWindowRefusesLegacyKeptSeat(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	t.Setenv(steward.EpochEnv, "")
+	spawned := stubStewardLaunch(t, "codex-app")
+	st, err := openHostStewardStore(steward.WithVerifier(stewardAppVerifier{typed: "0"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := steward.Self()
+	holder.Name = "session-legacy"
+	g, err := st.Authorize(t.Context(), steward.GrantRequest{Action: steward.ActionClaim, Grantee: holder, Actor: "operator", Reason: "fixture", Attended: true}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := st.Claim(t.Context(), holder, steward.SeatRequest{GrantID: g.ID, Attended: true, Intent: "fixture"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStewardJSONAtomic(filepath.Join(st.Dir(), "kept-seat.json"), keptStewardSeat{Epoch: view.Authority.Epoch, Agent: "codex-app", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = stewardAppStart("codex", "", false, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "session-legacy") || !strings.Contains(err.Error(), "bashy steward release") || *spawned != 0 {
+		t.Fatalf("legacy kept seat: launches=%d err=%v", *spawned, err)
+	}
+	if _, err := acquireStewardSeat(io.Discard, "codex-app"); err == nil {
+		t.Fatal("CLI reused legacy kept seat")
 	}
 }

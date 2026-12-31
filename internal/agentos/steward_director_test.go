@@ -130,7 +130,7 @@ func TestStewardDirectorPassRefusesSessionThatDoesNotHoldSeat(t *testing.T) {
 	if err == nil {
 		t.Fatal("director pass ran for a session identity that does not hold the seat")
 	}
-	for _, want := range []string{sessionAgent, "actual-holder", "epoch 23", "bashy steward stop", "bashy steward start --agent actual-holder"} {
+	for _, want := range []string{sessionAgent, "actual-holder", "epoch 23", "bashy steward stop", "bashy steward start --agent recorded-steward"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal %q lacks %q", err, want)
 		}

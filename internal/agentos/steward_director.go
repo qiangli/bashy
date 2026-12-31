@@ -82,7 +82,7 @@ func stewardDirectorPassEnv(environ []string, sess *stewardSession, reader strin
 	holder := view.Authority.Holder
 	instance := stewardHolderInstance(holder)
 	if instance == "" && !strings.EqualFold(strings.TrimSpace(holder.Name), agent) {
-		return nil, fmt.Errorf("director pass: steward session names %s, but epoch %d is held by %s — stop the mismatched session with `bashy steward stop`, then run `bashy steward start --agent %s`", agent, sess.Epoch, strings.TrimSpace(holder.Name), strings.TrimSpace(holder.Name))
+		return nil, fmt.Errorf("director pass: steward session names %s, but epoch %d is held by %s — stop the mismatched session with `bashy steward stop`, then run `bashy steward start --agent %s`", agent, sess.Epoch, strings.TrimSpace(holder.Name), agent)
 	}
 
 	env := clearDirectorIdentityEnv(environ)

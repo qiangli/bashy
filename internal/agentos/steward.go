@@ -803,7 +803,7 @@ func acquireStewardSeatFor(errW io.Writer, agent string, holderIsAgent bool) (ui
 	mismatch := holderIsAgent && !view.Authority.Vacant && stewardHolderInstance(holder) == "" &&
 		!strings.EqualFold(strings.TrimSpace(holder.Name), strings.TrimSpace(agent))
 	// A seat kept for restart is reused by the agent it was kept for.
-	if steward.SeatKept(st.Dir(), view) && (!holderIsAgent || keptStewardSeatAgent(st.Dir(), agent)) {
+	if steward.SeatKept(st.Dir(), view) && (!holderIsAgent || (!mismatch && keptStewardSeatAgent(st.Dir(), agent))) {
 		return view.Authority.Epoch, steward.ExportEpoch(view.Authority.Epoch)
 	}
 	if mismatch {
