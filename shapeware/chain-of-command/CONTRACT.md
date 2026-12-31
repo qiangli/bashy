@@ -1754,3 +1754,11 @@ PASS TestTeamSort
 PASS TestTeamPageKnownMemberAndNoTokens
 ```
 exit: 0
+
+### A-190
+An attended Steward window start grants and claims the seat for the named member, with the person as actor and the existing confirmation and separate takeover rules. A kept seat may be reused only for that same holder; a session-named incumbent is not silently reused and the person is told to release it before starting again. The named holder can write its journal and run the director pass only at its current epoch; another agent and an old epoch remain fenced. A mismatch names the member to start, never the session holder as an agent.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardWindowHolder
+PASS TestStewardWindowHolder
+```
+exit: 0
