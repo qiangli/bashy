@@ -20,9 +20,14 @@ func TestAgentRosterTeamVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"member":"Lark"`, `"activity":"waiting_owner"`, `"sessions":["old","new"]`, `"reach":"Moss"`, `"todo":"12"`, `"sprint":4`, `"task":"Plant flowers"`, `"reports_to":"conductor:4"`} {
+	for _, key := range []string{`"member":"Lark"`, `"activity":"waiting_owner"`, `"sessions":["old","new"]`, `"reach":"old"`, `"todo":"12"`, `"sprint":4`, `"task":"Plant flowers"`, `"reports_to":"conductor:4"`} {
 		if !strings.Contains(string(b), key) {
 			t.Fatalf("missing %s in %s", key, b)
 		}
+	}
+	// Only a background-only member needs the starter as contact.
+	rows = withMemberActivity([]agentAssignment{{session: "new", Source: "room", Health: "healthy"}}, team.GroupWork([]team.Member{newer}))
+	if len(rows) != 1 || rows[0].Reach != "Moss" {
+		t.Fatalf("one-shot contact: %+v", rows)
 	}
 }

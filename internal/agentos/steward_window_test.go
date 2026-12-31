@@ -564,7 +564,7 @@ func TestStewardWindowHolder(t *testing.T) {
 	}
 }
 
-func TestStewardWindowRefusesLegacyKeptSeat(t *testing.T) {
+func TestStewardWindowKeptTakeover(t *testing.T) {
 	isolatedStewardFleet(t)
 	hermeticStewardEnv(t)
 	privateStewardRegistry(t)
@@ -587,11 +587,25 @@ func TestStewardWindowRefusesLegacyKeptSeat(t *testing.T) {
 	if err := writeStewardJSONAtomic(filepath.Join(st.Dir(), "kept-seat.json"), keptStewardSeat{Epoch: view.Authority.Epoch, Agent: "codex-app", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = stewardAppStart("codex", "", false, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "session-legacy") || !strings.Contains(err.Error(), "bashy steward release") || *spawned != 0 {
-		t.Fatalf("legacy kept seat: launches=%d err=%v", *spawned, err)
+	if stewardWindowStatus().SeatKept {
+		t.Fatal("page would hide number for a legacy holder")
 	}
 	if _, err := acquireStewardSeat(io.Discard, "codex-app"); err == nil {
 		t.Fatal("CLI reused legacy kept seat")
+	}
+	if _, err := stewardAppStart("codex", "", true, io.Discard); err == nil || !strings.Contains(err.Error(), "press Start") {
+		t.Fatalf("auto start: %v", err)
+	}
+	for _, bad := range []string{"", "999"} {
+		if _, err := stewardAppStart("codex", bad, false, io.Discard); err == nil || *spawned != 0 {
+			t.Fatalf("bad number %q: launches=%d err=%v", bad, *spawned, err)
+		}
+	}
+	if _, err := stewardAppStart("codex", strconv.FormatUint(view.Authority.Epoch, 10), false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	after, err := st.Status(time.Now())
+	if err != nil || *spawned != 1 || after.Authority.Holder.Name != "codex-app" || after.Authority.Epoch <= view.Authority.Epoch {
+		t.Fatalf("takeover: %+v, launches=%d, err=%v", after.Authority, *spawned, err)
 	}
 }

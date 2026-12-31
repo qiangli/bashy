@@ -39,7 +39,7 @@ func stewardWindowStatus() meet.StewardStatus {
 			}
 			out.Epoch = view.Authority.Epoch
 			out.Authority = &view.Authority
-			out.SeatKept = steward.SeatKept(st.Dir(), view)
+			out.SeatKept = steward.SeatKept(st.Dir(), view) && keptStewardSeatAgent(st.Dir(), view.Authority.Holder.Name)
 			if !view.Heartbeat.IsZero() {
 				out.Heartbeat = view.Heartbeat.UTC().Format(time.RFC3339)
 			}
@@ -192,6 +192,18 @@ func (stewardAutoStartVerifier) VerifyCapability(_ context.Context, c steward.Ca
 		Why: "auto-start: this host's user opened the Steward app and the steward was off without a deliberate stop"}, nil
 }
 
+// A kept seat saves confirmation only for the member who holds it.
+// Check both before dispatch and again at the actual start.
+func stewardWindowReuse(dir string, view steward.View, name string, auto bool) (bool, error) {
+	if steward.SeatKept(dir, view) && strings.EqualFold(strings.TrimSpace(view.Authority.Holder.Name), strings.TrimSpace(name)) {
+		return true, nil
+	}
+	if auto && !view.Authority.Vacant && !strings.EqualFold(strings.TrimSpace(view.Authority.Holder.Name), strings.TrimSpace(name)) {
+		return false, fmt.Errorf("another holder has the steward seat; press Start and type the seat number to take it over")
+	}
+	return false, nil
+}
+
 // stewardAppStartCheck validates a Start from the app without changing
 // anything: the agent resolves, and the typed epoch matches the seat. It is
 // what lets the app report a mistake at once, before the slow start.
@@ -207,7 +219,7 @@ func stewardAppStartCheck(agent, confirm string, auto bool) (string, string, err
 		// the automatic pick.
 		agent, _ = configuredStewardAgent()
 	}
-	sel, err := selectStewardAgent(strings.TrimSpace(agent), "", 0)
+	sel, err := selectHostStewardAgent(strings.TrimSpace(agent), "", 0)
 	if err != nil {
 		return "", "", fmt.Errorf("%s", strings.TrimPrefix(err.Error(), "steward start: "))
 	}
@@ -219,7 +231,11 @@ func stewardAppStartCheck(agent, confirm string, auto bool) (string, string, err
 	if err != nil {
 		return "", "", err
 	}
-	if !auto && !steward.SeatKept(st.Dir(), view) && strings.TrimSpace(confirm) != fmt.Sprint(view.Authority.Epoch) {
+	reuse, err := stewardWindowReuse(st.Dir(), view, sel.Chosen.Name, auto)
+	if err != nil {
+		return "", "", err
+	}
+	if !auto && !reuse && strings.TrimSpace(confirm) != fmt.Sprint(view.Authority.Epoch) {
 		return "", "", fmt.Errorf("type the seat's epoch (%d) to confirm taking the seat", view.Authority.Epoch)
 	}
 	return sel.Chosen.Name, "", nil
@@ -246,14 +262,11 @@ func stewardAppStart(agent, confirm string, auto bool, out io.Writer) (string, e
 		if err != nil {
 			return err
 		}
-		if steward.SeatKept(st.Dir(), view) {
-			if !strings.EqualFold(strings.TrimSpace(view.Authority.Holder.Name), name) {
-				return fmt.Errorf("kept seat at epoch %d is held by %s, not %s; run `bashy steward release`, then start again", view.Authority.Epoch, view.Authority.Holder.Name, name)
-			}
-			return nil
+		if reuse, err := stewardWindowReuse(st.Dir(), view, name, auto); err != nil || reuse {
+			return err
 		}
 		action := steward.ActionClaim
-		if !view.Authority.Vacant && !view.Claimable {
+		if !view.Authority.Vacant && (!view.Claimable || steward.SeatKept(st.Dir(), view)) {
 			action = steward.ActionTakeover
 		}
 		actor := os.Getenv("USER")
