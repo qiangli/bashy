@@ -2196,3 +2196,30 @@ PASS TestWaitFoundWhileACountdownRuns
 PASS TestWaitScreenDrawsWhatIsSeen
 ```
 exit: 0
+
+### A-226
+A permission question of an open Claude Code session also reaches its owner away from the terminal: one request in Needs you with the command as it will run, Yes for this one time, and No. The page types nothing in the terminal (A-191, A-192 and A-194 stand); the CLI itself receives the answer. Hidden characters are spelled out and keys are masked. A command not shown in full can only be refused there.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestPermissionHookAnswers
+$ session gotest github.com/qiangli/yoke/pkg/ask TestPermissionHookShowsWhatItAsks
+$ session gotest github.com/qiangli/yoke/pkg/agentlaunch TestQuestionHookArgs
+PASS TestQuestionHookArgs
+```
+exit: 0
+
+### A-227
+Only the person answers that request, never an agent. No answer in time and an answer given first in the terminal are not a yes, and leave nothing in Needs you.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestPermissionHookRefusesAnAgent
+$ session gotest github.com/qiangli/yoke/pkg/ask TestPermissionHookSilenceIsNoAnswer
+PASS TestPermissionHookSilenceIsNoAnswer
+```
+exit: 0
+
+### A-228
+A question handed over this way is listed once, not again from the screen. Another open request of the same session hides no question.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitHandedOverQuestionShowsOnce
+PASS TestTodayWaitHandedOverQuestionShowsOnce
+```
+exit: 0
