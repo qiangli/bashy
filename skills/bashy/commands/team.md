@@ -28,7 +28,8 @@ Nobody reads a question you print.
 The steward and the assistant decide technical questions themselves. Only an
 exceeded budget, a security concern, or a go the chain reserves for the
 person (a deploy, for one) travels further up. See the kb page
-`working-rules-for-agents-who-decides-what`, rule 2.
+`working-rules-for-agents-who-decides-what`, rule 2. The assistant's own job
+is the page `personal-assistant-job-description`.
 
 ## Read the chain
 
