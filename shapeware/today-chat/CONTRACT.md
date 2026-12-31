@@ -2208,9 +2208,10 @@ PASS TestQuestionHookArgs
 exit: 0
 
 ### A-227
-Only the person answers that request, never an agent. No answer in time and an answer given first in the terminal are not a yes, and leave nothing in Needs you.
+Only the person answers that request, never an agent: at the computer, or signed in as the owner through dhnt.io. A member, a wrong signature and an unsigned request decide nothing. No answer in time and an answer given first in the terminal are not a yes, and leave nothing in Needs you.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/ask TestPermissionHookRefusesAnAgent
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTerminalQuestionAnsweredThroughTheRelay
 $ session gotest github.com/qiangli/yoke/pkg/ask TestPermissionHookSilenceIsNoAnswer
 PASS TestPermissionHookSilenceIsNoAnswer
 ```
