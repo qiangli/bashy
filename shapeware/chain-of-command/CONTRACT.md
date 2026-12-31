@@ -1588,9 +1588,9 @@ PASS TestGatewaySprintLeaseStaysLocal
 exit: 0
 
 ### A-170
-`team setup` previews a proposed chain of command from the active fleet without writing anything: a supervisor, a manager and a builder, each with its level, where that level came from, and why that member was chosen. When no measured level is known it falls back to the best available member with a warning, never a refusal. The steward seat is advice only — it names the strongest available candidate and the exact step a person takes to claim it — and never changes the steward registry itself. The preview carries a plan id that identifies this exact proposal.
+Preview is read-only and proposes supervisor, manager, builder and assistant from the active fleet, with level provenance and fallback warnings. Steward is advice only: a person uses the printed `bashy steward start --agent AGENT` and attended authorization prompts. The plan identifies the proposal. MCP may preview.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewFullFleet && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewSingleAgentFleetReuses && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewUnknownLevelAgent && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewL3OnlyFleetFallsBackWithDistinctSeats && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewNoActiveMemberLeavesSeatsVacant && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewEmptyFleet && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewCLIJSON
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewFullFleet && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewSingleAgentFleetReuses && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewUnknownLevelAgent && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewL3OnlyFleetFallsBackWithDistinctSeats && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewNoActiveMemberLeavesSeatsVacant && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewEmptyFleet && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewCLIJSON && session gotest github.com/qiangli/yoke/pkg/team TestSetupStandingEvidenceAndRanking
 PASS TestSetupPreviewFullFleet
 PASS TestSetupPreviewSingleAgentFleetReuses
 PASS TestSetupPreviewUnknownLevelAgent
@@ -1598,48 +1598,61 @@ PASS TestSetupPreviewL3OnlyFleetFallsBackWithDistinctSeats
 PASS TestSetupPreviewNoActiveMemberLeavesSeatsVacant
 PASS TestSetupPreviewEmptyFleet
 PASS TestSetupPreviewCLIJSON
+PASS TestSetupStandingEvidenceAndRanking
 ```
 exit: 0
 
 ### A-171
-Applying a team setup proposal requires a human's approval of the exact plan id a current preview just showed; the fleet is rechecked at apply time and a plan id from a stale preview is refused before anything is written. Applying seats the supervisor, manager and builder beneath the steward through the same reporting-role path every other change uses, then seats the assistant through the existing assistant-assignment path. Re-applying an unchanged proposal writes nothing and reports so rather than repeating the change. An actor without authority to make these changes is refused and nothing is written.
+A verified person in a plain terminal may apply the exact current plan; a plan id alone is not authorization. Agents, MCP and gateway requests cannot apply, undo or run benchmarks. State and proposal are revalidated; stale plans and unauthorized callers are refused before writes. Reapplying an unchanged proposal is idempotent.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyCreatesChainAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyIsIdempotent && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyStalePlanIDRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyUnauthorizedActorRefusedWithoutWrites
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyCreatesChainAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyIsIdempotent && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyStalePlanIDRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyUnauthorizedActorRefusedWithoutWrites && session gotest github.com/qiangli/yoke/pkg/team TestSetupPersonCommandRefusesAndPreviewRemainsAvailable && session gotest github.com/qiangli/yoke/pkg/team TestSetupPlanRejectsChangedPriorRole && session gotest github.com/qiangli/yoke/pkg/team TestSetupPlanBindsModel && session gotest github.com/qiangli/yoke/pkg/team TestSetupRejectsIncompatibleFlags
 PASS TestSetupApplyCreatesChainAndAssistant
 PASS TestSetupApplyIsIdempotent
 PASS TestSetupApplyStalePlanIDRefused
 PASS TestSetupApplyUnauthorizedActorRefusedWithoutWrites
+PASS TestSetupPersonCommandRefusesAndPreviewRemainsAvailable
+PASS TestSetupPlanRejectsChangedPriorRole
+PASS TestSetupPlanBindsModel
+PASS TestSetupRejectsIncompatibleFlags
 ```
 exit: 0
 
 ### A-172
-A team setup apply that fails partway still records an undo for exactly the roles it did change, leaving the rest of the chain of command untouched. Undoing a team setup apply restores every role it created or changed, including the assistant it changed, and cannot be used twice. An undo that finds a role changed since the apply, or a new role now depending on one it would remove, refuses that one role rather than reverting state it does not recognize.
+Apply validates and saves the touched roles, assistant and undo record atomically. Mutation or save failure leaves the roster unchanged. Undo atomically restores prior roles and the former assistant, including unset; changed roles or new dependents cause the entire undo to be refused without mutation. An undo cannot be used twice.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyPartialFailureStillRecordsUndoForWhatSucceeded && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRestoresFreshlyCreatedRolesAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRejectsReuse && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoSkipsManuallyChangedRole && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRefusesWhenDependentRoleAdded
-PASS TestSetupApplyPartialFailureStillRecordsUndoForWhatSucceeded
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplySaveFailureLeavesRosterUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyMutationFailureLeavesRosterUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoSaveFailureLeavesRosterAndRecordUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRestoresFreshlyCreatedRolesAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRestoresPriorAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRejectsReuse && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoSkipsManuallyChangedRole && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRefusesWhenDependentRoleAdded && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRejectsAgentBeforeWrite
+PASS TestSetupApplySaveFailureLeavesRosterUnchanged
+PASS TestSetupApplyMutationFailureLeavesRosterUnchanged
+PASS TestSetupUndoSaveFailureLeavesRosterAndRecordUnchanged
 PASS TestSetupUndoRestoresFreshlyCreatedRolesAndAssistant
+PASS TestSetupUndoRestoresPriorAssistant
 PASS TestSetupUndoRejectsReuse
 PASS TestSetupUndoSkipsManuallyChangedRole
 PASS TestSetupUndoRefusesWhenDependentRoleAdded
+PASS TestSetupUndoRejectsAgentBeforeWrite
 ```
 exit: 0
 
 ### A-173
-`team setup --benchmark AGENT` previews, with units and where each number comes from, before anything runs: tokens, money and duration, reported as not known rather than guessed when there is no history to estimate from, and a warning naming every certificate pack that is not calibrated for that agent. Applying the benchmark is a separate, explicit confirmation of the same plan id, runs only the calibrated packs, and is refused outright when none of this host's packs are calibrated — an uncalibrated run never earns a certificate.
+Benchmark preview reports costs and provenance from comparable local history, or not known when incomplete, and warns about uncalibrated packs. Floor is a calibrated baseline but certify does not support it; steer is the only supported calibrated pack. A verified person must separately confirm the current plan to run it. No supported calibrated pack means refusal.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkPreviewWarnsUncalibratedPacksAndCostNotKnown && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkUnknownAgentRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkApplyRefusesWithoutCalibratedPacks && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkApplyRunsOnlyCalibratedPacksViaFakeRunner && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkApplyStalePlanIDRefused
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkPreviewWarnsUncalibratedPacksAndCostNotKnown && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkUnknownAgentRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkApplyRefusesWithoutCalibratedPacks && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkApplyRunsOnlyCalibratedPacksViaFakeRunner && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkApplyStalePlanIDRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkDeniesUnverifiedWithoutRunner && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkBindsCostPacksAndQueriesOnce && session gotest github.com/qiangli/yoke/pkg/team TestBenchmarkHistoryComparableAndIncomplete && session gotest github.com/qiangli/yoke/pkg/team TestBenchmarkCommandTreeAndJSONWithFakeExecutable
 PASS TestSetupBenchmarkPreviewWarnsUncalibratedPacksAndCostNotKnown
 PASS TestSetupBenchmarkUnknownAgentRefused
 PASS TestSetupBenchmarkApplyRefusesWithoutCalibratedPacks
 PASS TestSetupBenchmarkApplyRunsOnlyCalibratedPacksViaFakeRunner
 PASS TestSetupBenchmarkApplyStalePlanIDRefused
+PASS TestSetupBenchmarkDeniesUnverifiedWithoutRunner
+PASS TestSetupBenchmarkBindsCostPacksAndQueriesOnce
+PASS TestBenchmarkHistoryComparableAndIncomplete
+PASS TestBenchmarkCommandTreeAndJSONWithFakeExecutable
 ```
 exit: 0
 
 ### A-174
-`team setup --leaderboard FILE` reads an offline public-benchmark file restricted to LiveBench and Epoch AI, refusing any row missing its source link or date and any board it does not recognize. It estimates a level for a member not already measured by bracketing that member's score between known reference models on the same board: the lower of the bracket, L1 outright when the member scores below every known reference with a warning that the bracket is incomplete, and the lower of two boards that disagree. It never overwrites a level this host already measured or shipped.
+Offline LiveBench public and Epoch AI internal rows require attribution, date, licence, comparable release, metric, harness and effort, and valid normalized scores. Only trusted measured or shipped references bracket an unknown model. The conservative lower level is used; below all references warns and floors at L1, and absent references stay unknown. Local measurements and shipped levels are preserved. Evidence and brackets appear in text and JSON.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardBracketsBetweenKnownReferences && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardBelowAllReferencesIsL1 && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardAboveAllReferencesWarnsIncomplete && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardDisagreementAcrossBoardsTakesLower && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardRejectsUnclearedHost && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardRequiresAttribution && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardNeverReplacesKnownModel
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardBracketsBetweenKnownReferences && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardBelowAllReferencesIsL1 && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardAboveAllReferencesWarnsIncomplete && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardDisagreementAcrossBoardsTakesLower && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardRejectsUnclearedHost && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardRequiresAttribution && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardNeverReplacesKnownModel && session gotest github.com/qiangli/yoke/pkg/team TestLeaderboardRefusalsAndComparability && session gotest github.com/qiangli/yoke/pkg/team TestLeaderboardEvidenceTextAndJSON && session gotest github.com/qiangli/yoke/pkg/team TestSetupSeatsUseOfflineEvidenceAndRevalidate
 PASS TestSetupLeaderboardBracketsBetweenKnownReferences
 PASS TestSetupLeaderboardBelowAllReferencesIsL1
 PASS TestSetupLeaderboardAboveAllReferencesWarnsIncomplete
@@ -1647,5 +1660,8 @@ PASS TestSetupLeaderboardDisagreementAcrossBoardsTakesLower
 PASS TestSetupLeaderboardRejectsUnclearedHost
 PASS TestSetupLeaderboardRequiresAttribution
 PASS TestSetupLeaderboardNeverReplacesKnownModel
+PASS TestLeaderboardRefusalsAndComparability
+PASS TestLeaderboardEvidenceTextAndJSON
+PASS TestSetupSeatsUseOfflineEvidenceAndRevalidate
 ```
 exit: 0
