@@ -187,9 +187,10 @@ func gatewayLeaseTokenRefusal(dir string, argv []string) string {
 }
 
 // gatewayExcludePatterns extracts the directory-exclusion patterns a
-// traversal command actually honors: grep/egrep/fgrep --exclude-dir, tar
-// --exclude, and find's -path pattern paired with -prune (the pattern only
-// prunes when -prune is present somewhere in the command).
+// traversal command honors without an expression parser: grep/egrep/fgrep
+// --exclude-dir and tar --exclude. A find traversal that reaches the sprint
+// store is always refused; the hint tells the caller to point find at the
+// wanted sub-folder directly instead.
 func gatewayExcludePatterns(argv []string) []string {
 	if len(argv) == 0 {
 		return nil
@@ -219,23 +220,6 @@ func gatewayExcludePatterns(argv []string) []string {
 				i++
 			}
 		}
-	case "find":
-		hasPrune := false
-		for _, a := range argv[1:] {
-			if a == "-prune" {
-				hasPrune = true
-				break
-			}
-		}
-		if !hasPrune {
-			break
-		}
-		for i := 1; i < len(argv); i++ {
-			if argv[i] == "-path" && i+1 < len(argv) {
-				pats = append(pats, argv[i+1])
-				i++
-			}
-		}
 	}
 	return pats
 }
@@ -244,7 +228,7 @@ func gatewayExcludePatterns(argv []string) []string {
 // sprint store from a traversal rooted above it: the pattern must match
 // either the store (or an intervening directory between the root and the
 // store) by path, or that directory's bare name — the same two forms
-// grep --exclude-dir, find -path/-prune and tar --exclude accept.
+// grep --exclude-dir and tar --exclude accept.
 func chainExcludedByPattern(pattern, workDir string, chain []string) bool {
 	pattern = strings.TrimSpace(pattern)
 	if pattern == "" || len(chain) == 0 {
@@ -276,7 +260,9 @@ func chainExcludedByPattern(pattern, workDir string, chain []string) bool {
 // search the wanted sub-folder directly, or leave the store's folder out
 // with a flag the tool supports. It never names a token file — chain[0] is
 // the directory an exclude flag would actually need to name, the first one
-// below the refused root that leads down to the store.
+// below the refused root that leads down to the store. find has no exclude
+// flag this gateway honors (see gatewayExcludePatterns), so the hint only
+// ever tells a find caller to point at the sub-folder directly.
 func gatewayLeaseTokenHint(chain []string, realStore string) string {
 	excludeName := ""
 	if len(chain) > 0 {
@@ -288,8 +274,10 @@ func gatewayLeaseTokenHint(chain []string, realStore string) string {
 	return gatewayLeaseTokenRefusalMsg +
 		"Search the sub-folder you want instead, or leave " + excludeName +
 		" out of this one so the traversal never reaches the store (`grep -r --exclude-dir=" + excludeName +
-		"`, `find ... -path ... -prune`, `tar --exclude=" + excludeName +
-		"`); such a call runs once that folder is really left out.\n"
+		"`, `tar --exclude=" + excludeName +
+		"`); such a call runs once that folder is really left out. find has no " +
+		"flag this gateway honors for that — point find at the sub-folder you " +
+		"want instead.\n"
 }
 
 // storeChainFrom lists the directories from an immediate child of root down

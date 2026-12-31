@@ -259,9 +259,12 @@ func TestGatewayLeaseTokenTraversalRefusalNamesWayOn(t *testing.T) {
 		t.Fatalf("ancestor traversal was not refused: %s", raw)
 	}
 	if !strings.Contains(raw, "--exclude-dir="+excludeName) ||
-		!strings.Contains(raw, "-path ... -prune") ||
 		!strings.Contains(raw, "--exclude="+excludeName) {
 		t.Fatalf("refusal did not name the way on: %s", raw)
+	}
+	// find has no let-through, so the hint must not advertise one.
+	if strings.Contains(raw, "-path") || strings.Contains(raw, "-prune") {
+		t.Fatalf("refusal still advertises a find let-through: %s", raw)
 	}
 	if strings.Contains(raw, tokenName) || strings.Contains(raw, tokenVal) {
 		t.Fatalf("refusal leaked the token file or value: %s", raw)
@@ -296,10 +299,17 @@ func TestGatewayLeaseTokenTraversalRefusalNamesWayOn(t *testing.T) {
 		return out.String() + errout.String(), code
 	}
 
-	// Green: find with a real -path ... -prune leaves the store out.
+	// Still red: find gets no directory-exclusion rule over an ancestor of
+	// the sprint store, whether -prune is paired with the store path or with
+	// another clause.
 	combined, code := run("find", []string{".", "-path", storeDir, "-prune", "-o", "-name", "data.txt", "-print"})
-	if strings.Contains(combined, "sprint lease token files") {
-		t.Fatalf("hinted find was refused: code=%d %q", code, combined)
+	if code == 0 || !strings.Contains(combined, "sprint lease token files") {
+		t.Fatalf("find -path/-prune on the store was not refused: code=%d %q", code, combined)
+	}
+
+	combined, code = run("find", []string{".", "-name", "node_modules", "-prune", "-o", "-path", storeDir, "-print"})
+	if code == 0 || !strings.Contains(combined, "sprint lease token files") {
+		t.Fatalf("find with -prune and -o store clause was not refused: code=%d %q", code, combined)
 	}
 
 	// Still red: the same -path value without -prune never actually prunes
