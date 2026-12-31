@@ -1626,3 +1626,28 @@ PASS TestTeamSort
 PASS TestTeamPageKnownMemberAndNoTokens
 ```
 exit: 0
+
+### A-185
+Every page that shows an agent says with the same mark who it is: its role now and its level. The role is an icon, a colour and a word: personal assistant, steward (also for a deputy), sprint manager or worker. An agent with several roles shows the highest; its card lists all. On `/team/` the row of a role shows that role. The owner and an empty role have no mark; a member without a role and one with a role added by hand show a level only. The level is the one `bashy agent list` gives, always with its text L1 to L5 and as many chevrons. It is called an estimate unless it was measured or derived from checked work; an agent that calls stronger help shows X and "with help". An unknown level, also of a role holder outside the team, reads "Level not known", never as low. A manager below L4 gets one note and keeps the role. Both are worked out on each read, never stored, and give no right. The mark carries display names only, and no sprint title or task, so a phone may read it. A session of no registered agent shows display names only, never its ID, a path or a credential. Its level is the member's only while it runs the member's own model.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestBadgeLevels && session gotest github.com/qiangli/yoke/pkg/team TestBadgeRoles && session gotest github.com/qiangli/yoke/pkg/fleet TestLabelsShowTheListedLevel && session gotest github.com/qiangli/yoke/pkg/meet TestTodaySeatRoles && session gotest github.com/qiangli/yoke/pkg/team TestHostRoles && session gotest github.com/qiangli/yoke/pkg/meet TestWindowLevelSource && session gotest github.com/qiangli/yoke/pkg/board TestStrangerLabel
+PASS TestBadgeLevels
+PASS TestBadgeRoles
+PASS TestLabelsShowTheListedLevel
+PASS TestTodaySeatRoles
+PASS TestHostRoles
+PASS TestWindowLevelSource
+PASS TestStrangerLabel
+```
+exit: 0
+
+### A-186
+Browser. The mark stands on the Team page (roles, assignments, members, the list to choose from), beside the open chat and in its list, on a sprint's card and in the list of sessions. A click, the mouse or the keyboard opens its card: what to expect, what to take care of, what it runs on and how its work was accepted so far, "not known yet" without a record. Escape or a click elsewhere closes it. The card stays when the list is read again, moves with its mark and is never cut off, on a phone and in dark mode too. Inside another button the mark is no second button; the same text is its tooltip. The card never opens because the page moved under a resting pointer, so it does not cover a button the person is about to press. When the list is read again an open card says what is known now, in the same row. In the head of a narrow chat the role is its icon and an estimate is a ~, and an unknown level keeps its words. Where the shared parts are not loaded, as through dhnt.io, the same role, level and source stand in plain words.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestAgentBadgeOnTeamPage && session gotest github.com/qiangli/yoke/pkg/webconsole TestAgentBadgeInChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestAgentBadgeOnSprintPage && session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneTeamBrowser
+PASS TestAgentBadgeOnTeamPage
+PASS TestAgentBadgeInChat
+PASS TestAgentBadgeOnSprintPage
+PASS TestPhoneTeamBrowser
+```
+exit: 0
