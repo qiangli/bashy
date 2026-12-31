@@ -151,8 +151,12 @@ func shellOutputStoreForEnv(env []string) (*reduce.Store, error) {
 	return reduce.NewStore(filepath.Join(root, "exec", "output")), nil
 }
 
+// shellOutputRedactor masks output of the shell at the machine, and says so:
+// lines of base64 without a key header keep their text here.
 func shellOutputRedactor(env []string) *secrets.Redactor {
-	return secrets.EnvValueRedactor(env)
+	r := secrets.EnvValueRedactor(env)
+	r.SetLocal(true)
+	return r
 }
 
 type shellOutputReducer struct {
@@ -600,7 +604,7 @@ func (r *shellOutputReducer) prepare(full []byte) []byte {
 // values lie, and splicing around them could leak the tail of one.
 func (r *shellOutputReducer) redact(body []byte) []byte {
 	masked := r.redactor.Redact(body)
-	shapes := secrets.DetectCredentialShapes(body)
+	shapes := secrets.DetectLocalCredentialShapes(body)
 	if !hasMidWordShape(body, shapes) {
 		return masked
 	}
@@ -619,7 +623,7 @@ func (r *shellOutputReducer) redact(body []byte) []byte {
 				}
 			}
 		}
-		shapes = secrets.DetectCredentialShapes(shielded)
+		shapes = secrets.DetectLocalCredentialShapes(shielded)
 	}
 	sort.Slice(shapes, func(i, j int) bool { return shapes[i].Offset < shapes[j].Offset })
 	out := make([]byte, 0, len(body))

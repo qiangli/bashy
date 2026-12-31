@@ -282,7 +282,9 @@ func (p *gatewayPlan) run(ctx context.Context, in yokemcp.RunToolInput) (yokemcp
 	if err != nil && !errors.As(err, &status) {
 		return yokemcp.RunToolOutput{}, err
 	}
-	return yokemcp.RunToolOutput{Stdout: out.String(), Stderr: errout.String(), ExitCode: int(status)}, nil
+	// Every answer leaves the machine here, live or pulled, whatever command
+	// made it: both streams are masked as for a reader away.
+	return yokemcp.RunToolOutput{Stdout: gatewayAwayMask(out.String()), Stderr: gatewayAwayMask(errout.String()), ExitCode: int(status)}, nil
 }
 
 // dispatch terminates the gateway ExecHandler ring. There is deliberately
