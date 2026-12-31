@@ -141,7 +141,7 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 			var gitMsg string
 			if leaseMsg := gatewayLeaseTokenRefusal(in.Dir, argv); leaseMsg != "" {
 				gitMsg = leaseMsg
-			} else if gatewayGitMerge(argv) {
+			} else if gatewayGitMerge(in.Dir, argv) {
 				gitMsg = gatewayGitMergeAdvice + "\n"
 			} else if argv[0] == "git" && p.table.Override("git") == "" {
 				gitMsg = gatewayGitEnvRefusal(in.Env)

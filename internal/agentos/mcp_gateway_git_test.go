@@ -138,7 +138,7 @@ printf '%s\007\n' '` + gitTestToken + `' >&2
 	}
 	for i, tc := range []struct{ args, dir, refusal string }{
 		{"status", root, ""}, {"diff", root, ""}, {"log", root, ""}, {"show", root, ""},
-		{"status -z", root, "Omit -z"}, {"diff HEAD --ext-diff", root, "--ext-diff"}, {"-C . log", root, "-C"}, {"push", root, "push"}, {"merge color", root, `bashy sprint comment N "OK, merge run REPO#ID"`}, {"status", t.TempDir(), "outside an allowed workspace"},
+		{"status -z", root, "Omit -z"}, {"diff HEAD --ext-diff", root, "--ext-diff"}, {"-C . log", root, "-C"}, {"push --dry-run", root, "push"}, {"push", root, gatewayGitMergeAdvice}, {"merge color", root, gatewayGitMergeAdvice}, {"status", t.TempDir(), "outside an allowed workspace"},
 	} {
 		key := fmt.Sprintf("git-%d", i)
 		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{key, key}), "run_tool", map[string]any{"name": "git", "args": strings.Fields(tc.args), "dir": tc.dir})
@@ -264,23 +264,116 @@ func TestGatewayDateChild(t *testing.T) {
 }
 
 func TestGatewayGitMovingForms(t *testing.T) {
-	for _, args := range [][]string{
-		{"--no-pager", "merge", "color"}, {"-c", "core.pager=cat", "merge", "color"}, {"-C", ".", "merge", "color"},
-		{"pull"}, {"rebase", "topic"}, {"cherry-pick", "HEAD"}, {"reset", "--hard", "HEAD"}, {"am", "patch"}, {"update-ref", "refs/heads/main", "HEAD"}, {"branch", "-f", "main", "HEAD"}, {"push", ".", "HEAD:main"},
-	} {
-		argv := append([]string{"git"}, args...)
-		if !gatewayGitMerge(argv) {
-			t.Errorf("not gated: %q", args)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	repo := func(config string) string {
+		dir := t.TempDir()
+		for _, sub := range []string{"objects", "refs/heads"} {
+			if err := os.MkdirAll(filepath.Join(dir, ".git", sub), 0700); err != nil {
+				t.Fatal(err)
+			}
 		}
-		var output strings.Builder
-		code := dispatchGateway(t.Context(), append([]string{"plan", "--"}, argv...), &output, &output)
-		if code != 126 || strings.TrimSpace(output.String()) != gatewayGitMergeAdvice {
-			t.Errorf("plan %q: %d %s", args, code, output.String())
+		for name, body := range map[string]string{"HEAD": "ref: refs/heads/main\n", "config": "[core]\n\trepositoryformatversion = 0\n" + config} {
+			if err := os.WriteFile(filepath.Join(dir, ".git", name), []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	const away = "[remote \"origin\"]\n\turl = https://example.org/repo.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[remote \"box\"]\n\turl = git@example.org:team/repo.git\n"
+	dir := repo(away + "[remote \"near\"]\n\turl = ../other\n[remote \"file\"]\n\turl = file:///tmp/repo\n[remote \"both\"]\n\turl = https://example.org/repo.git\n\tpushurl = /tmp/repo\n")
+	tests := []struct {
+		args    string
+		request bool
+	}{
+		{"branch", false}, {"branch -a", false}, {"branch -r", false}, {"branch -v", false}, {"branch -vv", false},
+		{"branch --list", false}, {"branch --list feature*", false}, {"branch --contains", false}, {"branch --contains HEAD", false},
+		{"branch --no-contains=HEAD", false}, {"branch --merged", false}, {"branch --no-merged HEAD", false}, {"branch --points-at HEAD", false},
+		{"branch --show-current", false}, {"branch --format=%(refname)", false}, {"branch --sort -committerdate", true}, {"branch --sort=refname", false},
+		{"stash list", false}, {"stash show", false}, {"remote -v", false}, {"tag -l", false}, {"worktree list", false}, {"reflog show", false},
+		{"status", false}, {"diff", false}, {"log", false}, {"show", false}, {"-C . log", false}, {"--no-pager log", false},
+		{"merge topic", true}, {"pull", true}, {"rebase topic", true}, {"cherry-pick HEAD", true}, {"reset --hard HEAD", true},
+		{"am patch", true}, {"update-ref refs/heads/main HEAD", true}, {"branch topic", true}, {"branch -f main HEAD", true},
+		{"branch -d topic", true}, {"branch -D topic", true}, {"branch -m old new", true}, {"branch -M old new", true},
+		{"branch -c old new", true}, {"branch -C old new", true}, {"branch --delete topic", true}, {"branch --move old new", true},
+		{"branch --copy old new", true}, {"branch --set-upstream-to origin/main", true}, {"branch --unset-upstream", true},
+		{"branch --edit-description", true}, {"branch --unknown", true}, {"branch --list --unknown", true}, {"stash pop", true},
+		{"stash drop", true}, {"remote remove origin", true}, {"tag -d v1", true}, {"worktree remove x", true}, {"reflog delete HEAD", true},
+		{"-c alias.x=merge x topic", true}, {"-C . merge topic", true}, {"--no-pager merge topic", true}, {"--git-dir .git merge topic", true}, {"-p merge topic", true},
+		{"--unknown branch", true}, {"-c core.pager=cat log", true}, {"-ccore.fsmonitor=x status", true}, {"--config-env=alias.x=X x", true},
+
+		// Push: a destination on this computer is a request, another computer keeps the normal rule.
+		{"push origin main", false}, {"push box main", false}, {"push -u origin main", false}, {"push --force-with-lease origin main", false},
+		{"push https://example.org/repo main", false}, {"push ssh://git@example.org/repo main", false}, {"push git@example.org:team/repo.git main", false},
+		{"-C . push origin main", false}, {"--no-pager push origin main", false},
+		{"push --dry-run . main", false}, {"push -n near main", false},
+		{"push . HEAD:main", true}, {"push ../repo HEAD:main", true}, {"push /tmp/repo HEAD:main", true}, {"push file:///tmp/repo HEAD:main", true},
+		{"push FILE:///tmp/repo main", true}, {"push file:/tmp/repo main", true}, {"push C:/repo main", true}, {"push ext::sh main", true},
+		{"push near main", true}, {"push file main", true}, {"push both main", true}, {"push unknown main", true}, {"push", true},
+		{"push --receive-pack=x origin main", true}, {"push --repo=near", true}, {"push --exec x origin", true}, {"push -- origin main", true},
+		{"--git-dir .git push origin main", true}, {"--work-tree=. push origin main", true}, {"-c remote.origin.url=/tmp/repo push origin main", true},
+		{"-C elsewhere push origin main", true},
+
+		// Reading options: the known ones pass, anything else is a request.
+		{"stash list --oneline", false}, {"stash list -3", false}, {"stash show --stat", false}, {"stash show --patch stash@{0}", false},
+		{"worktree list --porcelain", false}, {"worktree list -v", false}, {"worktree list --porcelain -z", false},
+		{"reflog", false}, {"reflog show --oneline", false}, {"reflog show main", false},
+		{"fetch", false}, {"fetch origin", false}, {"fetch --all", false}, {"fetch --tags origin", false}, {"fetch --dry-run origin main", false},
+		{"fetch https://example.org/repo.git main", false}, {"fetch origin main:refs/remotes/origin/main", false}, {"-C . fetch origin", false},
+		{"stash", true}, {"stash list --output=x", true}, {"stash list --ext-diff", true}, {"stash show --textconv", true}, {"stash show --output=x", true},
+		{"stash list -p", true}, {"stash push", true}, {"stash clear", true},
+		{"worktree list --expire now", true}, {"worktree list --unknown", true}, {"worktree prune", true}, {"worktree", true},
+		{"reflog show --output=x", true}, {"reflog expire --all", true}, {"reflog main", true},
+		{"fetch origin main:main", true}, {"fetch origin +refs/heads/*:refs/heads/*", true}, {"fetch . topic:main", true}, {"fetch origin main:refs/tags/v1", true},
+		{"fetch --prune origin", true}, {"fetch --force origin", true}, {"fetch -f origin", true}, {"fetch --upload-pack=x origin", true},
+		{"fetch --update-head-ok origin", true}, {"fetch --refmap=x origin", true}, {"fetch --unknown", true}, {"fetch -- origin", true},
+		{"--git-dir .git fetch origin", true},
+	}
+	for _, tc := range tests {
+		argv := append([]string{"git"}, strings.Fields(tc.args)...)
+		if got := gatewayGitMerge(dir, argv); got != tc.request {
+			t.Errorf("%s: request=%v, want %v", tc.args, got, tc.request)
 		}
 	}
-	for _, args := range [][]string{{"status"}, {"-C", ".", "log"}, {"branch", "--list"}, {"branch", "--list", "feature*"}, {"push", "--dry-run", ".", "main"}} {
-		if gatewayGitMerge(append([]string{"git"}, args...)) {
-			t.Errorf("unexpected gate: %q", args)
-		}
+
+	// What the configuration says decides, and what cannot be read is a request.
+	bare := []string{"git", "push"}
+	named := []string{"git", "push", "origin", "main"}
+	fetch := []string{"git", "fetch", "origin"}
+	for _, tc := range []struct {
+		name, config, global, env string
+		argv                      []string
+		request                   bool
+	}{
+		{name: "no destination", config: away, argv: bare, request: true},
+		{name: "rewritten here", config: away + "[url \"/tmp/repo/\"]\n\tinsteadOf = https://example.org/\n", argv: named, request: true},
+		{name: "push rewritten here", config: away, global: "[url \"file:///tmp/\"]\n\tpushInsteadOf = https://example.org/\n", argv: named, request: true},
+		{name: "rewritten away", config: away, global: "[url \"git@example.org:\"]\n\tinsteadOf = https://example.org/\n", argv: named},
+		{name: "global remote here", global: "[remote \"origin\"]\n\tpushurl = ../other\n", config: away, argv: named, request: true},
+		{name: "include", config: away + "[include]\n\tpath = more\n", argv: named, request: true},
+		{name: "global include", config: away, global: "[includeIf \"gitdir:/\"]\n\tpath = more\n", argv: named, request: true},
+		{name: "worktree file", config: away + "[extensions]\n\tworktreeConfig = true\n", argv: named, request: true},
+		{name: "helper", config: away + "[remote \"origin\"]\n\tvcs = x\n", argv: named, request: true},
+		{name: "environment directory", config: away, env: "GIT_DIR", argv: named, request: true},
+		{name: "environment value", config: away, env: "GIT_CONFIG_COUNT", argv: named, request: true},
+		{name: "fetch away", config: away, argv: fetch},
+		{name: "fetch mirror", config: "[remote \"origin\"]\n\turl = https://example.org/repo.git\n\tfetch = +refs/heads/*:refs/heads/*\n", argv: fetch, request: true},
+		{name: "fetch include", config: away + "[include]\n\tpath = more\n", argv: fetch, request: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(tc.global), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.env != "" {
+				t.Setenv(tc.env, "1")
+			}
+			if got := gatewayGitMerge(repo(tc.config), tc.argv); got != tc.request {
+				t.Errorf("request=%v, want %v", got, tc.request)
+			}
+		})
+	}
+	if !gatewayGitMerge(t.TempDir(), named) || !gatewayGitMerge(t.TempDir(), fetch) {
+		t.Error("outside a repository the destination is not readable")
 	}
 }

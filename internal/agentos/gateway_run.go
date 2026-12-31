@@ -154,7 +154,7 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprint(stderr, leaseMsg)
 		return 126
 	}
-	if gatewayGitMerge(argv) {
+	if gatewayGitMerge(dir, argv) {
 		fmt.Fprintln(stderr, gatewayGitMergeAdvice)
 		return 126
 	}
