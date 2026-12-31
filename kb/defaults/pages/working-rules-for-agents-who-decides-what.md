@@ -188,6 +188,7 @@ questions follow this path.
     agent -> its manager (the sprint conductor) -> the steward -> the assistant -> the person
 
 What the assistant is responsible for: `personal-assistant-job-description`.
+Which level of agent gets which job: `which-level-does-which-job`.
 
 **Every agent has a boss** (owner, 2026-12-30): assigned (its sprint's
 manager, or one chosen for it), implied (the agent that gave it the work,

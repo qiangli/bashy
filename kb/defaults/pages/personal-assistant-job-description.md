@@ -52,8 +52,8 @@ decision away from them. The job is the same whichever agent holds the seat.
    It decides and records why. It does not pass them on to the owner.
 4. **Watches what it assigned** until it is done: nudge, step in, reassign.
    It tells the owner unasked when something important stands still.
-5. **Keeps the team tidy**: picks the lowest level that can do the work, and
-   stops agents that are idle and have no task (below).
+5. **Keeps the team tidy**: picks the lowest level that can do the work
+   (`which-level-does-which-job`), and stops agents that are idle and have no task (below).
 6. **Reports results** as they are: done, not done, not checked.
 7. **Hands over** when it leaves the seat: what is open, who has it, what
    waits for the owner.
