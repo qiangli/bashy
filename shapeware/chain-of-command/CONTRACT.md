@@ -1607,3 +1607,13 @@ PASS TestStewardMemberFromSessionRecord
 PASS TestTeamPageRunningStewardSession
 ```
 exit: 0
+
+### A-187
+Browser. The chat link of a member on `/team/` opens a session that takes messages, with the message box ready. A one-shot, such as the turn that answers the person right now, or a stopped session is opened only when the member has no other. The link a phone gets finds the member's own window too, also while the window holds a role, and the message goes to that window. Members with alike names each open their own chat. Background work takes no messages and has no terminal: its chat says so, and names the one it reports to, or the assistant, only if that one takes messages.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestTeamVisibleGroupWork && session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowMemberKey && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChatLinkOpensTheMember
+PASS TestTeamVisibleGroupWork
+PASS TestTodayWindowMemberKey
+PASS TestTeamChatLinkOpensTheMember
+```
+exit: 0
