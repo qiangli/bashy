@@ -164,11 +164,32 @@ func TestConditionalStewardHostRoomConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			change := meet.StewardConditionalChange{Agent: "member", Binding: sel.Chosen.Binding, Action: "claim the vacant steward seat", Authority: before.Authority, Origin: "page-sign-in:audit-id", RequestID: "request", Owner: owner, ExpiresAt: time.Now().Add(time.Minute)}
-			if tc == "stale" {
-				change.Authority.Epoch++
+			if tc == "stale" || tc == "occupied" {
+				// Change the real store after the question was captured. A stale
+				// vacant question must not acquire either a held or a new vacancy.
+				setup, e := openHostStewardStore(steward.WithVerifier(stewardAppVerifier{typed: "0"}))
+				if e != nil {
+					t.Fatal(e)
+				}
+				holder := steward.Self()
+				holder.Name = "other-member"
+				grant, e := setup.Authorize(t.Context(), steward.GrantRequest{Action: steward.ActionClaim, Grantee: holder, Actor: "operator", Reason: "fixture seat", Attended: true}, time.Now())
+				if e != nil {
+					t.Fatal(e)
+				}
+				view, e := setup.Claim(t.Context(), holder, steward.SeatRequest{GrantID: grant.ID, Attended: true, Intent: "fixture seat"}, time.Now())
+				if e != nil {
+					t.Fatal(e)
+				}
+				if tc == "stale" {
+					if e := setup.Release(holder, view.Authority.Epoch, "fixture release", time.Now()); e != nil {
+						t.Fatal(e)
+					}
+				}
 			}
-			if tc == "occupied" {
-				change.Authority.Vacant = false
+			immediatelyBefore, err := st.Status(time.Now())
+			if err != nil {
+				t.Fatal(err)
 			}
 			_, err = (execStewardHost{}).ChangeConditional(t.Context(), change, "")
 			if tc == "stale" || tc == "occupied" || tc == "malformed" {
@@ -179,8 +200,11 @@ func TestConditionalStewardHostRoomConfig(t *testing.T) {
 				if e != nil || !bytes.Equal(beforeFile, afterFile) {
 					t.Fatalf("configuration changed: %s %v", afterFile, e)
 				}
-				if tc != "malformed" && *spawned != 0 {
-					t.Fatal("refused start launched")
+				if tc != "malformed" {
+					after, e := st.Status(time.Now())
+					if e != nil || after.Authority != immediatelyBefore.Authority || *spawned != 0 {
+						t.Fatalf("refused start changed seat or launched: before=%+v after=%+v spawned=%d err=%v", immediatelyBefore.Authority, after.Authority, *spawned, e)
+					}
 				}
 				if tc == "malformed" && (*spawned != 1 || !strings.Contains(err.Error(), "steward started")) {
 					t.Fatalf("partial failure: spawned=%d err=%v", *spawned, err)
