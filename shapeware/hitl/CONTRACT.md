@@ -729,3 +729,27 @@ $ session gotest github.com/qiangli/yoke/pkg/weave TestTodayAnswerClosedChannel
 PASS TestTodayAnswerClosedChannel
 ```
 exit: 0
+
+### A-83
+An answer given at the command line in a person's name needs a terminal window or login above the command and no agent there. Without that it is refused, whatever variables are set, and the refusal names the page. The same holds for an override, a chat grant and a delegation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestPersonAtTheCommandLineIsProven
+PASS TestPersonAtTheCommandLineIsProven
+```
+exit: 0
+
+### A-84
+The ways that check the person themselves keep working without a terminal: the page, a remote answer, a paired chat, an editor's own dialog. So do a delegate, the assistant's seat on instruction, a timeout and a reviewer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestCheckedWaysNeedNoTerminal
+PASS TestCheckedWaysNeedNoTerminal
+```
+exit: 0
+
+### A-85
+A pass of bashy's own answers only the kind it was made for, and the record names the pass, never the person, as the one who decided.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestOwnPassAnswersUnderItsOwnName
+PASS TestOwnPassAnswersUnderItsOwnName
+```
+exit: 0

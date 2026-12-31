@@ -36,6 +36,9 @@ type triageItem struct {
 	id, tool string
 }
 
+// triagePass is the name this pass answers under when no agent runs it.
+const triagePass = "bashy-triage"
+
 type triageResult struct {
 	Request    string `json:"request"`
 	Outcome    string `json:"outcome"`
@@ -57,7 +60,7 @@ func triageQueue() ([]triageItem, error) {
 		if n.Kind != ask.NeedTriage || len(n.Refs) != 1 || !strings.HasPrefix(n.Refs[0], "todo:") {
 			continue
 		}
-		if err := ask.CanDecideNeed(r); err != nil {
+		if err := ask.CanDecideNeed(r, triagePass); err != nil {
 			if errors.Is(err, ask.ErrNotYours) {
 				continue
 			}
@@ -208,7 +211,7 @@ func (d triageResult) apply(it *issue.Issue) error {
 		now := time.Now().UTC()
 		it.Status, it.Closed, it.Resolution = todo.StatusWontfix, &now, "declined"
 	}
-	_, err := ask.Decide(d.Request, ask.Decision{Verdict: verdict, Via: ask.ViaAgent, Reason: "triage: " + d.Outcome}, ask.DecideOpts{})
+	_, err := ask.Decide(d.Request, ask.Decision{Verdict: verdict, Via: ask.ViaAgent, Reason: "triage: " + d.Outcome}, ask.DecideOpts{Caller: ask.Caller{Duty: triagePass}})
 	return err
 }
 

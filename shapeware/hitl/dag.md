@@ -32,7 +32,7 @@ echo "implementation: $impl"
 ```
 
 ### build
-Build bashy from the resolved implementation on the gate host and write the `session` launcher beside it: `session KIND approve ARGS` runs the built `bashy approve ARGS` as the caller `KIND` names (the table in `CONTRACT.md`), and `session gotest PKG NAME` runs one pinned go test of the implementation through the reusable lifted-surface launcher.
+Build bashy from the resolved implementation on the gate host, with the tag that lets `session human` stand in for a person at a terminal (never a release build; A-83 judges the real rule), and write the `session` launcher beside it: `session KIND approve ARGS` runs the built `bashy approve ARGS` as the caller `KIND` names (the table in `CONTRACT.md`), and `session gotest PKG NAME` runs one pinned go test of the implementation through the reusable lifted-surface launcher.
 Effects: read, write, exec, net, priv
 Band: unmeasured
 
@@ -41,7 +41,7 @@ set -eu
 here=$(pwd -P)
 impl=${IMPL:-$(cat .shapeware/impl)}
 mkdir -p .shapeware/bin
-(cd "$impl" && GOWORK=off CGO_ENABLED=0 go build -o "$here/.shapeware/bin/bashy" ./cmd/bashy)
+(cd "$impl" && GOWORK=off CGO_ENABLED=0 go build -tags bashy_ask_fake -o "$here/.shapeware/bin/bashy" ./cmd/bashy)
 cat > .shapeware/bin/session <<'LAUNCHER'
 #!/bin/sh
 # session KIND VERB ARGS: run the built bashy as the caller KIND names.

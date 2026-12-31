@@ -49,7 +49,8 @@ func bashyBinary(t *testing.T) string {
 	buildOnce.Do(func() {
 		// Escape hatch: a prebuilt binary (e.g. cross-compiled bashy.exe shipped
 		// to a Windows host that has no Go toolchain/source tree). Lets the same
-		// dispatch e2e run on macOS and Windows identically.
+		// dispatch e2e run on macOS and Windows identically. The tests that
+		// answer as the person need it built with -tags bashy_ask_fake.
 		if p := strings.TrimSpace(os.Getenv("BASHY_E2E_BIN")); p != "" {
 			builtBin = p
 			return
@@ -63,7 +64,7 @@ func bashyBinary(t *testing.T) string {
 		if runtime.GOOS == "windows" {
 			out += ".exe"
 		}
-		cmd := exec.Command("go", "build", "-o", out, "./cmd/bashy")
+		cmd := exec.Command("go", "build", "-tags", "bashy_ask_fake", "-o", out, "./cmd/bashy")
 		cmd.Dir = root
 		if b, err := cmd.CombinedOutput(); err != nil {
 			buildErr = err
