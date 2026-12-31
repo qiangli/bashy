@@ -14,7 +14,7 @@ tags:
 status: candidate
 evidence: 'Sprint 770 story #3445. The public Linux installer upgraded rc.35 to rc.41 in a fresh Ubuntu container with a systemd service and a fixture satellite.'
 created: "2026-12-02T08:00:00Z"
-updated: "2026-12-11T00:39:29Z"
+updated: "2026-12-31T07:45:57Z"
 ---
 
 Run `bashy outpost check` on the computer that runs Outpost. Follow the one
@@ -56,3 +56,7 @@ the daemon and reach details for diagnosis. Never loop on restart.
 
 For publishing apps and sharing or keeping a host private, see
 [Set up Outpost](set-up-outpost-install-pair-publish-apps-and-keep-a-host-private).
+
+Once this computer is installed and paired, see
+[Set up the team on this computer](set-up-the-team-on-this-computer) to
+propose who holds the supervisor, manager, builder and assistant seats.
