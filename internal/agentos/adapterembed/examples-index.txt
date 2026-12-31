@@ -2,6 +2,8 @@
 # Format: name|examples/.../register.sh
 brainstorm|examples/brainstorm/register.sh
 calendar|examples/calendar/register.sh
+challenge-finder|examples/challenge-finder/register.sh
+challenge-guide|examples/challenge-guide/register.sh
 clips|examples/clip/register.sh
 demo-queue|examples/demo-queue/register.sh
 drop|examples/drop/register.sh
