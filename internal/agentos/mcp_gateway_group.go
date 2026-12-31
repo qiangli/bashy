@@ -142,10 +142,10 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 			if leaseMsg := gatewayLeaseTokenRefusal(in.Dir, argv); leaseMsg != "" {
 				gitMsg = leaseMsg
 			} else if gatewayGitMerge(in.Dir, argv) {
-				gitMsg = gatewayGitMergeAdvice + "\n"
-			} else if argv[0] == "git" && p.table.Override("git") == "" {
+				gitMsg = gatewayGitAdvice(argv) + "\n"
+			} else if argv[0] == "git" {
 				gitMsg = gatewayGitEnvRefusal(in.Env)
-				if gitMsg == "" && p.registered("git") == nil && gatewayVerb("git") {
+				if gitMsg == "" && p.table.Override("git") == "" && p.registered("git") == nil && gatewayVerb("git") {
 					ctx, gitMsg = p.gitReadContext(ctx, argv, in.Dir)
 				}
 			}

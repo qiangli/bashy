@@ -155,7 +155,7 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 		return 126
 	}
 	if gatewayGitMerge(dir, argv) {
-		fmt.Fprintln(stderr, gatewayGitMergeAdvice)
+		fmt.Fprintln(stderr, gatewayGitAdvice(argv))
 		return 126
 	}
 	group, effects := p.classify(argv)

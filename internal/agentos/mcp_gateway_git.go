@@ -73,196 +73,145 @@ func gatewayGitEnvRefusal(env map[string]string) string {
 
 const gatewayGitMergeAdvice = `bashy sprint comment N "OK, merge run REPO#ID"`
 
-// gatewayGitMerge recognizes only known reads; uncertain forms take the
-// request path. dir is where the call would run.
+// gatewayGitAdvice answers a form gatewayGitMerge holds back: the refused
+// option when the form is a plain read, the request to make otherwise.
+func gatewayGitAdvice(argv []string) string {
+	if len(argv) > 1 && (atlas.GitReadSubcommand(argv[1]) || strings.HasPrefix(argv[1], "-")) {
+		return fmt.Sprintf(gatewayGitReadAdvice, atlas.GitReadRefusal(argv))
+	}
+	return gatewayGitMergeAdvice
+}
+
+// gatewayGitMerge lets a few exact forms through and makes every other one a
+// request, an option before the subcommand included. dir is where the call
+// would run.
 func gatewayGitMerge(dir string, argv []string) bool {
 	if len(argv) < 2 || argv[0] != "git" {
 		return false
 	}
-	// here: only -C moved the call, so dir still names the repository whose
-	// configuration decides a push or a fetch.
-	here := true
-	i := 1
-	for i < len(argv) {
-		a := argv[i]
-		switch {
-		case strings.HasPrefix(a, "-c") || strings.HasPrefix(a, "--config-env"):
-			// One configuration value can name a program (alias, pager,
-			// fsmonitor, ssh command) or a destination.
-			return true
-		case a == "-C":
-			if i+1 >= len(argv) {
-				return true
-			}
-			if filepath.IsAbs(argv[i+1]) {
-				dir = argv[i+1]
-			} else {
-				dir = filepath.Join(dir, argv[i+1])
-			}
-			i += 2
-		case a == "--git-dir" || a == "--work-tree" || a == "--namespace":
-			if i+1 >= len(argv) {
-				return true
-			}
-			here = false
-			i += 2
-		case strings.HasPrefix(a, "--git-dir=") || strings.HasPrefix(a, "--work-tree=") || strings.HasPrefix(a, "--namespace=") || a == "--bare":
-			here = false
-			i++
-		case a == "--no-pager" || a == "--paginate" || a == "-p":
-			i++
-		case strings.HasPrefix(a, "-"):
-			return true
-		default:
-			goto command
-		}
+	args := argv[2:]
+	// The tail of a read is held to the option list the lowered read of sub
+	// already has; no second list is kept here.
+	read := func(sub string, args []string) bool {
+		return atlas.GitReadRefusal(append([]string{"git", sub}, args...)) == ""
 	}
-	return true
-command:
-	args := argv[i+1:]
-	switch argv[i] {
-	case "branch":
-		return !gatewayGitBranchRead(args)
-	case "stash":
-		// Bare stash saves; list and show take the reading options of log and show.
-		return !(len(args) > 0 && (args[0] == "list" && gatewayGitReadOptions("log", args[1:]) || args[0] == "show" && gatewayGitReadOptions("show", args[1:])))
-	case "remote":
-		return !(len(args) == 0 || len(args) == 1 && args[0] == "-v")
-	case "tag":
-		return !gatewayGitTagRead(args)
-	case "worktree":
-		return !(len(args) > 0 && args[0] == "list" && gatewayGitOnly(args[1:], "-v", "--verbose", "--porcelain", "-z"))
-	case "reflog":
-		return !(len(args) == 0 || args[0] == "show" && gatewayGitReadOptions("log", args[1:]))
-	case "push":
-		return !here || gatewayGitPushLocal(dir, args)
-	case "fetch":
-		return !here || !gatewayGitFetchRead(dir, args)
+	only := func(args []string, options ...string) bool {
+		return !slices.ContainsFunc(args, func(a string) bool { return !slices.Contains(options, a) })
+	}
+	switch argv[1] {
 	case "status", "diff", "log", "show":
-		return false
-	default:
-		return true
-	}
-}
-
-// gatewayGitReadOptions holds the tail of a read form to the option list the
-// lowered read of sub already has; no second list is kept here.
-func gatewayGitReadOptions(sub string, args []string) bool {
-	return atlas.GitReadRefusal(append([]string{"git", sub}, args...)) == ""
-}
-
-// gatewayGitOnly reports whether every argument is one of the listed options.
-func gatewayGitOnly(args []string, options ...string) bool {
-	for _, a := range args {
-		if !slices.Contains(options, a) {
-			return false
-		}
-	}
-	return true
-}
-
-func gatewayGitTagRead(args []string) bool {
-	if len(args) == 0 || (args[0] != "-l" && args[0] != "--list") {
-		return false
-	}
-	for _, a := range args[1:] {
-		if strings.HasPrefix(a, "-") {
-			return false
-		}
+		return !read(argv[1], args)
+	case "stash":
+		// Bare stash saves. show also takes -p, the short form of --patch.
+		return !(len(args) > 0 && (args[0] == "list" && read("log", args[1:]) ||
+			args[0] == "show" && read("show", slices.DeleteFunc(slices.Clone(args[1:]), func(a string) bool { return a == "-p" }))))
+	case "reflog":
+		return !(len(args) == 0 || args[0] == "show" && read("log", args[1:]))
+	case "worktree":
+		return !(len(args) > 0 && args[0] == "list" && only(args[1:], "-v", "--verbose", "--porcelain", "-z"))
+	case "remote":
+		return !(len(args) == 0 || len(args) == 1 && only(args, "-v", "--verbose"))
+	case "branch":
+		return !gatewayGitListing(args, "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current")
+	case "tag":
+		return !gatewayGitListing(args)
+	case "fetch":
+		return !gatewayGitAway(dir, false, args, "--no-tags", "--quiet", "--verbose", "--dry-run")
+	case "push":
+		return !gatewayGitAway(dir, true, args, "-u", "--set-upstream", "--dry-run", "-n")
 	}
 	return true
 }
 
-// gatewayGitPushLocal reports whether a push may land in a repository on this
-// computer, which moves a branch here and so is a merge request. A push that
-// only reports (--dry-run) or goes to another computer keeps the normal rule.
-// An unknown option, an unreadable configuration and a push that names no
-// destination are all treated as local.
-func gatewayGitPushLocal(dir string, args []string) bool {
-	dry, dest, named := false, "", false
-	for _, a := range args {
-		switch {
-		case a == "--dry-run" || a == "-n":
-			dry = true
-		case strings.HasPrefix(a, "-"):
-			if !gatewayGitOnly([]string{a}, "-u", "--set-upstream", "-f", "--force", "--force-with-lease", "--tags", "--follow-tags", "--all", "--branches", "--prune", "--delete", "-d", "--atomic", "-q", "--quiet", "-v", "--verbose", "--porcelain", "--progress", "--no-verify") {
-				return true
+// gatewayGitListing admits branch and tag only as a listing: the plain
+// options of the command, the filters, and a name only beside an option that
+// makes Git list. --format and --sort do not, so a name beside them alone
+// would be created.
+func gatewayGitListing(args []string, plain ...string) bool {
+	listing, names := false, 0
+	for i := 0; i < len(args); i++ {
+		switch option, _, attached := strings.Cut(args[i], "="); {
+		case slices.Contains(plain, args[i]):
+		case args[i] == "-l" || args[i] == "--list" || slices.Contains([]string{"--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}, option):
+			listing = true
+		case option == "--format" || option == "--sort":
+			if !attached {
+				i++ // Git takes the next argument as the value, whatever it looks like.
 			}
-		case !named:
-			dest, named = a, true
+		case strings.HasPrefix(args[i], "-"):
+			return false
+		default:
+			names++
 		}
 	}
-	if dry {
-		return false
+	return names == 0 || listing
+}
+
+// gatewayGitAway admits `git fetch [REMOTE]` and `git push REMOTE BRANCH`
+// with the listed options only, when the configuration shows that the call
+// talks to another computer and writes nothing here but remote-tracking
+// references. What it cannot show is a request: an unreadable configuration,
+// an address that is not http, https, ssh, git or host:path, in the remote or
+// in a url.*.insteadOf base, a helper or a program named for the remote, and
+// for a fetch pruning, a tag option or a refspec outside refs/remotes/.
+//
+// Not refused: core.sshCommand, core.askPass, core.gitProxy and
+// credential.helper in the person's own configuration. They are how an
+// ordinary push signs in, and who can write that file can already run
+// programs. The assistant cannot set them: -c, --config-env, GIT_* and
+// `git config` are requests.
+func gatewayGitAway(dir string, push bool, args []string, options ...string) bool {
+	var names []string
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			names = append(names, a)
+		} else if !slices.Contains(options, a) {
+			return false
+		}
 	}
 	conf, ok := gatewayGitConfig(dir)
-	if !ok || !named {
-		return true
+	if !ok || push && len(names) != 2 || !push && len(names) > 1 {
+		return false
 	}
-	var urls, pushURLs []string
+	// A fetch that names no remote takes origin or the remote of a branch.
+	refused, want := []string{"vcs", "uploadpack", "prune", "prunetags", "tagopt"}, []string{"origin"}
+	if push {
+		refused = []string{"vcs", "receivepack"}
+	}
+	if len(names) > 0 {
+		want = names[:1]
+	}
+	remotes := map[string]bool{}
 	for _, o := range conf {
+		_, into, _ := strings.Cut(o.value, ":")
 		switch {
-		case o.section == "url" && gatewayGitLocalURL(o.sub):
-			// insteadOf and pushInsteadOf rewrite an address to this base.
-			return true
-		case o.section != "remote" || o.sub != dest:
-		case o.key == "url":
-			urls = append(urls, o.value)
-		case o.key == "pushurl":
-			pushURLs = append(pushURLs, o.value)
-		case o.key == "vcs":
-			return true
-		}
-	}
-	if len(pushURLs) > 0 {
-		urls = pushURLs
-	}
-	if len(urls) == 0 {
-		urls = []string{dest}
-	}
-	return slices.ContainsFunc(urls, gatewayGitLocalURL)
-}
-
-// gatewayGitLocalURL follows Git's own reading of an address: scheme://
-// is a URL and only file is local; otherwise host:path is another computer
-// when the colon comes before any slash. A path, a drive letter, a transport
-// helper (name::address) and anything unclear are local.
-func gatewayGitLocalURL(u string) bool {
-	if scheme, _, ok := strings.Cut(u, "://"); ok && scheme != "" && strings.Trim(strings.ToLower(scheme), "abcdefghijklmnopqrstuvwxyz0123456789+.-") == "" {
-		return strings.EqualFold(scheme, "file")
-	}
-	colon := strings.IndexByte(u, ':')
-	return colon < 2 || strings.ContainsAny(u[:colon], `/\`) || strings.HasPrefix(u[colon:], "::") || strings.EqualFold(u[:colon], "file")
-}
-
-// gatewayGitFetchRead admits a fetch that fills remote-tracking references
-// only: known reading options, and no refspec, given or configured, that
-// writes outside refs/remotes/.
-func gatewayGitFetchRead(dir string, args []string) bool {
-	writes := func(spec string) bool {
-		_, dst, ok := strings.Cut(spec, ":")
-		return ok && dst != "" && !strings.HasPrefix(dst, "refs/remotes/")
-	}
-	repository := false
-	for _, a := range args {
-		switch {
-		case strings.HasPrefix(a, "-"):
-			if !gatewayGitOnly([]string{a}, "--all", "--multiple", "--dry-run", "-t", "--tags", "-n", "--no-tags", "-q", "--quiet", "-v", "--verbose", "--progress", "--no-progress", "--porcelain", "--no-recurse-submodules") {
+		case o.section == "url" && !gatewayGitNetURL(o.sub), o.section == "fetch" && !push && slices.Contains(refused, o.key):
+			return false
+		case o.section == "branch" && o.key == "remote" && len(names) == 0:
+			want = append(want, o.value)
+		case o.section != "remote" || len(names) > 0 && o.sub != names[0]:
+		case o.key == "url" || o.key == "pushurl":
+			if !gatewayGitNetURL(o.value) {
 				return false
 			}
-		case !repository:
-			repository = true
-		case writes(a):
+			remotes[o.sub] = true
+		case slices.Contains(refused, o.key), o.key == "fetch" && !push && !strings.HasPrefix(into, "refs/remotes/"):
 			return false
 		}
 	}
-	conf, ok := gatewayGitConfig(dir)
-	for _, o := range conf {
-		if o.section == "remote" && o.key == "fetch" && writes(o.value) {
-			return false
-		}
+	// A push may also name the address itself.
+	return !slices.ContainsFunc(want, func(name string) bool { return !remotes[name] }) || push && gatewayGitNetURL(names[0])
+}
+
+// gatewayGitNetURL reports whether Git reaches u over the network with its
+// own transports. Any other scheme runs a git-remote-<scheme> program, and a
+// path, a drive letter, file: and name::address stay on this computer.
+func gatewayGitNetURL(u string) bool {
+	if scheme, _, ok := strings.Cut(u, "://"); ok {
+		return slices.Contains([]string{"http", "https", "ssh", "git"}, scheme)
 	}
-	return ok
+	host, path, ok := strings.Cut(u, ":")
+	return ok && len(host) > 1 && host != "file" && !strings.ContainsAny(host, `/\`) && !strings.HasPrefix(path, ":")
 }
 
 type gatewayGitOption struct{ section, sub, key, value string }
@@ -270,8 +219,8 @@ type gatewayGitOption struct{ section, sub, key, value string }
 // gatewayGitConfig reads the configuration files of the repository at dir
 // themselves, so no hook, helper or network call runs. ok is false when the
 // files cannot speak for the whole configuration: no repository, a Git
-// variable that moves it, an include, a per-worktree file, or a file that
-// does not read.
+// variable that moves it, an include, a per-worktree file, a remote kept in
+// .git/remotes or .git/branches, or a file that does not read.
 func gatewayGitConfig(dir string) (conf []gatewayGitOption, ok bool) {
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
@@ -286,6 +235,12 @@ func gatewayGitConfig(dir string) (conf []gatewayGitOption, ok bool) {
 	common := strings.TrimSpace(res.Stdout)
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(dir, common)
+	}
+	for _, old := range []string{"remotes", "branches"} {
+		// A file here is a remote the configuration does not show.
+		if files, err := os.ReadDir(filepath.Join(common, old)); len(files) > 0 || err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, false
+		}
 	}
 	system, err1 := gitconfig.ReadPaths(gitconfig.SystemScope)
 	global, err2 := gitconfig.ReadPaths(gitconfig.GlobalScope)
@@ -317,45 +272,13 @@ func gatewayGitConfig(dir string) (conf []gatewayGitOption, ok bool) {
 	return conf, true
 }
 
-func gatewayGitBranchRead(args []string) bool {
-	listing := false
-	positional := 0
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch a {
-		case "-a", "-r", "-v", "-vv", "--list", "--show-current":
-			if a == "--list" {
-				listing = true
-			}
-		case "--contains", "--no-contains", "--merged", "--no-merged":
-			listing = true
-			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				i++
-			}
-		case "--points-at", "--format", "--sort":
-			listing = true
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				return false
-			}
-			i++
-		default:
-			if strings.HasPrefix(a, "--contains=") || strings.HasPrefix(a, "--no-contains=") || strings.HasPrefix(a, "--merged=") || strings.HasPrefix(a, "--no-merged=") || strings.HasPrefix(a, "--points-at=") || strings.HasPrefix(a, "--format=") || strings.HasPrefix(a, "--sort=") {
-				listing = true
-			} else if strings.HasPrefix(a, "-") {
-				return false
-			} else {
-				positional++
-			}
-		}
-	}
-	return positional == 0 || listing
-}
+const gatewayGitReadAdvice = "run_tool: git: %s. Remote reads support git status, diff, log and show. Run this command at the machine."
 
 func (p *gatewayPlan) gitReadContext(ctx context.Context, argv []string, dir string) (context.Context, string) {
 	entry, _ := atlas.Lookup("git")
 	effects, reason := atlas.GatewayGitReadEffects(argv, entry.Effects)
 	if reason != "" {
-		return ctx, fmt.Sprintf("run_tool: git: %s. Remote reads support git status, diff, log and show. Run this command at the machine.\n", reason)
+		return ctx, fmt.Sprintf(gatewayGitReadAdvice, reason) + "\n"
 	}
 	root, _, err := p.table.WorkspaceRoot(dir)
 	if err != nil {
