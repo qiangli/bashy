@@ -90,6 +90,8 @@ the question as plain text and offer only Open terminal. Sign-in and
 secret prompts show a sign-in notice without the prompt text. A long
 quiet without a recognised prompt shows the elapsed minutes. Answer
 at the terminal. The entry disappears when the prompt leaves the screen.
+The question is read from the screen as the person sees it, also while a
+countdown beside it runs: such a request is blocked by itself soon.
 If the same question returns after a screen change, it alerts again.
 
 ## The agent's terminal
@@ -2182,5 +2184,15 @@ A script or registered command named brief keeps precedence over the page alias.
 ```console
 $ session gotest ./cmd/bashy TestBriefNamePrecedence
 PASS TestBriefNamePrecedence
+```
+exit: 0
+
+### A-225
+A permission question whose terminal counts down beside it is one urgent entry within seconds, stays that one entry while the countdown runs, and leaves when it is answered.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitCountdownIsOneUrgentEntry && session gotest github.com/qiangli/yoke/pkg/agentpty TestWaitFoundWhileACountdownRuns && session gotest github.com/qiangli/yoke/pkg/agentpty TestWaitScreenDrawsWhatIsSeen
+PASS TestTodayWaitCountdownIsOneUrgentEntry
+PASS TestWaitFoundWhileACountdownRuns
+PASS TestWaitScreenDrawsWhatIsSeen
 ```
 exit: 0
