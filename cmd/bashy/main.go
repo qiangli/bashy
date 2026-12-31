@@ -33,6 +33,7 @@ import (
 	// Embedded CA roots, used only when the system has none: the offline
 	// image is FROM scratch (no /etc/ssl), and bashy provisions its own
 	// toolchains (uv/CPython, Go, …) over HTTPS from inside it.
+	"github.com/qiangli/yoke/pkg/teamrun"
 	_ "golang.org/x/crypto/x509roots/fallback"
 )
 
@@ -107,6 +108,8 @@ func main() {
 	if code, handled := gatewayCapMain(); handled {
 		os.Exit(code)
 	}
+	// An agent's session keeps its conversation, so that it can be brought back.
+	teamrun.NoteConversation(os.Getenv)
 	if utilityInvocation(os.Args[0]) {
 		multicall.Main("coreutils")
 		return

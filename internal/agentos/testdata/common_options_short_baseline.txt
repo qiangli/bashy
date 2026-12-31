@@ -1076,6 +1076,8 @@ tar	-t	--list
 tar	-v	--verbose
 tar	-x	--extract
 tar	-z	--gzip
+team stop	-H	--halt
+team stop	-c	--cancel
 tee	-V	--version
 tee	-a	--append
 tee	-h	--help

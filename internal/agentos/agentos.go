@@ -91,7 +91,6 @@ import (
 	"github.com/qiangli/yoke/pkg/standing"
 	yokestats "github.com/qiangli/yoke/pkg/stats"
 	"github.com/qiangli/yoke/pkg/steward"
-	"github.com/qiangli/yoke/pkg/team"
 	"github.com/qiangli/yoke/pkg/telemetry"
 	"github.com/qiangli/yoke/pkg/toolcmd"
 	"github.com/qiangli/yoke/pkg/weave"
@@ -1363,7 +1362,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "team":
 		// The chain of command on this host (Sprint 791): who reports to whom,
 		// and the roles an agent may graft under the steward.
-		cmd := team.NewTeamCmd()
+		cmd := newTeamCmd()
 		cmd.SilenceErrors, cmd.SilenceUsage = true, true
 		setCobraArgs(cmd, os.Args[2:])
 		if err := cmd.Execute(); err != nil {

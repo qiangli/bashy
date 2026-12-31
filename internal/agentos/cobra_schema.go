@@ -66,7 +66,6 @@ import (
 	"github.com/qiangli/yoke/pkg/stats"
 	"github.com/qiangli/yoke/pkg/steward"
 	"github.com/qiangli/yoke/pkg/supervise"
-	"github.com/qiangli/yoke/pkg/team"
 	"github.com/qiangli/yoke/pkg/toolcmd"
 	"github.com/qiangli/yoke/pkg/weave"
 	"github.com/qiangli/yoke/pkg/webconsole"
@@ -191,7 +190,7 @@ func cobraVerb(name string) *cobra.Command {
 	case "ask":
 		return ask.NewAskCmd()
 	case "team":
-		return team.NewTeamCmd()
+		return newTeamCmd()
 	case "approve":
 		acmd := ask.NewApproveCmd()
 		acmd.AddCommand(newApproveSrcCmd())

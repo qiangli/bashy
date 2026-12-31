@@ -1804,3 +1804,61 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeRoles
 PASS TestTeamChangeRoles
 ```
 exit: 0
+
+### A-192
+`bashy team stop` ends every agent of this computer and never the computer. It asks all agents to wrap up, then ends them in this order: workers, managers, steward, assistant. The session that gave the order stays and is named in the result, and so are services and programs bashy did not start. An agent that says it is ready is ended at once; its note and its conversation are kept in the resume list
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamrun TestStopOrder && session gotest github.com/qiangli/yoke/pkg/teamrun TestStopReadyKeepsNoteAndConversation
+PASS TestStopOrder
+PASS TestStopReadyKeepsNoteAndConversation
+```
+exit: 0
+
+### A-193
+A stop has a time limit. An agent that does not answer by then is killed; one that answers can get more time, never past the maximum, and is then killed too. The kill needs no further yes. It reaches only the process whose start time was recorded, and bashy writes the plain record for the agent first. `now` ends an idle agent at once and gives a busy one three minutes without extension
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamrun TestStopKillsTheSilent && session gotest github.com/qiangli/yoke/pkg/teamrun TestStopExtensionHasALimit && session gotest github.com/qiangli/yoke/pkg/teamrun TestStopNow && session gotest github.com/qiangli/yoke/pkg/teamctl TestKillOnlyTheRecordedProcess
+PASS TestStopKillsTheSilent
+PASS TestStopExtensionHasALimit
+PASS TestStopNow
+PASS TestKillOnlyTheRecordedProcess
+```
+exit: 0
+
+### A-194
+From the order until `bashy team start` no agent starts on this computer, by any launcher; the refusal names the command that opens it again. A person at their own terminal can still open a session. `-c` cancels a stop that is counting down, and the agents still there go on
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestNoAgentStartsWhileStopped && session gotest github.com/qiangli/yoke/pkg/teamrun TestStopCancel
+PASS TestNoAgentStartsWhileStopped
+PASS TestStopCancel
+```
+exit: 0
+
+### A-195
+Only the owner at their own terminal, or the steward, the assistant or an agent the owner works with directly may order a stop, a cancel, a restart, a start, a pause or a resume. For these agents the owner's own yes in Needs you is always required, once for each order; the owner's quoted words, an agent's answer or an old yes do not count. Only the owner's setting `order_approval` turns the question off. A manager, a worker, a session another agent opened and a remote channel are refused without asking the owner
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestWhoMayOrder && session gotest github.com/qiangli/yoke/pkg/teamctl TestOnlyTheOwnersSettingTurnsTheQuestionOff && session gotest github.com/qiangli/yoke/pkg/ask TestOwnerYes
+PASS TestWhoMayOrder
+PASS TestOnlyTheOwnersSettingTurnsTheQuestionOff
+PASS TestOwnerYes
+```
+exit: 0
+
+### A-196
+`bashy team start` opens the computer for agents and brings back whom the last stop ended, assistant first, each in its own conversation, or from its note when no conversation is known. Workers are left to their managers. A session gets the rights it had and never more. A session's launcher, such as the page server, is never taken for the agent
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestStartGivesBackNoMoreRights && session gotest github.com/qiangli/yoke/pkg/teamctl TestOneShotIsNeverItsLauncher && session gotest github.com/qiangli/yoke/pkg/teamrun TestWhoComesBack
+PASS TestStartGivesBackNoMoreRights
+PASS TestOneShotIsNeverItsLauncher
+PASS TestWhoComesBack
+```
+exit: 0
+
+### A-197
+A start, a resume and a restart also bring back sessions that were cut off: a crash, a kill, an empty battery, also in the middle of a stop. A session that left in order does not come back, an agent that runs is not started twice, and a cut-off older than a week is forgotten. An agent started by another one never writes its conversation into that one's record
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamrun TestCutOffSessionsComeBack && session gotest github.com/qiangli/yoke/pkg/teamrun TestStopThatWasCutOff
+PASS TestCutOffSessionsComeBack
+PASS TestStopThatWasCutOff
+```
+exit: 0

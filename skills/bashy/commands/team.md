@@ -53,6 +53,33 @@ refusal names the cause and the command that fixes it, and exits non-zero.
 A custom role is a board address: `bashy mb send architect:791 "…"` reaches
 its holder, and its role inbox keeps the mail across a handover.
 
+## Stop and start all agents of this computer
+
+For travel, an empty battery, an update or a rest. The computer, its services
+and the session that gives the order stay.
+
+    bashy team stop                       # wrap up, leave a note, end: workers, managers, steward, assistant
+    bashy team stop now                   # idle agents end at once, busy ones get 3 minutes
+    bashy team stop -c                    # call it off while it counts down
+    bashy team start                      # bring them back, each in its own conversation
+    bashy team restart
+    bashy team pause ; bashy team resume  # sessions stay open, nothing new starts
+    bashy team status                     # who was ended, who would come back
+
+`--time 10m` is how long an agent may take to answer, `--max 30m` the most one
+that answers can get; a silent one is killed. `start`, `resume` and `restart`
+also repair: a session that crashed or was cut off comes back too.
+
+Only the owner, the steward, the assistant or an agent the owner works with
+directly may give these orders, and the owner is always asked in Needs you.
+Any other agent asks its manager.
+
+When you are asked to stop: commit only what you changed yourself, release
+your claims, then
+
+    bashy team ready --note "done, exact commits, half done, next step"
+    bashy team ready --more 5m --note "why"   # only if stopping now would lose work
+
 ## Templates (YAML)
 
     bashy team templates                          # shipped starters + saved templates
