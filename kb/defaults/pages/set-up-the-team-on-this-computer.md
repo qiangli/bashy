@@ -4,10 +4,11 @@ seq: 97
 form: page
 type: runbook
 title: 'Set up the team on this computer'
-description: 'Preview and apply a starting chain of command (supervisor, manager, builder, assistant) from the active fleet with `bashy team setup`, undo it, and preview benchmark or offline-leaderboard evidence before trusting a level — WHEN setting up a new computer or asking who should hold which seat (keywords: team setup, chain of command, supervisor, manager, builder, assistant, steward, benchmark, leaderboard, calibration, undo)'
+description: 'Preview and apply a starting chain of command (supervisor, manager, builder, assistant) from the active fleet with `bashy team setup`, undo it, and preview benchmark or offline-leaderboard evidence before trusting a level — WHEN setting up a new computer or outpost or asking who should hold which seat (keywords: outpost, team setup, chain of command, supervisor, manager, builder, assistant, steward, benchmark, leaderboard, calibration, undo)'
 tags:
     - team
     - setup
+    - outpost
     - chain-of-command
     - benchmark
     - leaderboard
