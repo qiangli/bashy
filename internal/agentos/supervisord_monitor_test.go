@@ -286,8 +286,8 @@ func TestMonitorStartLimitMovesCrashLoopToFailed(t *testing.T) {
 	prov.crash["crasher"] = 2
 	m, el, _ := testMonitor(t, set, prov)
 	st := waitState(t, m, "crasher", service.Failed)
-	if !strings.Contains(st.Reason, "start limit hit: 3 starts within 1m0s") {
-		t.Fatalf("reason = %q", st.Reason)
+	if !strings.Contains(st.Reason, "start limit hit: 3 starts within 1m0s; last: exit 2") {
+		t.Fatalf("reason = %q, want the limit and the cause it was hit for", st.Reason)
 	}
 	if st.Restarts != 2 || st.LastExit == nil || *st.LastExit != 2 {
 		t.Fatalf("restarts/last exit: %+v", st)

@@ -79,6 +79,9 @@ type unitRun struct {
 	// program; zero again once the unit answered.
 	preparingSince time.Time
 	fails          int // consecutive failed probes
+	// lastExit is why the last incarnation ended. The start limit names it,
+	// or the limit would hide the cause it was hit for.
+	lastExit string
 }
 
 // monitor messages, all handled on the loop goroutine.
@@ -551,7 +554,11 @@ func (m *monitor) activate(u *unitRun, exempt bool) {
 		return
 	}
 	if !exempt && !u.limit.allow(m.now()) {
-		m.fail(u, fmt.Sprintf("start limit hit: %d starts within %v", u.pol.burst, u.pol.burstWindow))
+		reason := fmt.Sprintf("start limit hit: %d starts within %v", u.pol.burst, u.pol.burstWindow)
+		if u.lastExit != "" {
+			reason += "; last: " + u.lastExit
+		}
+		m.fail(u, reason)
 		return
 	}
 	if m.checkBuild != nil {
@@ -734,7 +741,7 @@ func (m *monitor) afterExit(u *unitRun, ex childExit, reason string) {
 	}
 	if u.pol.wantsRestart(ex) {
 		d := u.ladder.delay(ran)
-		u.waiting, u.restart = true, true
+		u.waiting, u.restart, u.lastExit = true, true, reason
 		m.transition(u, service.Inactive, fmt.Sprintf("%s; restarting in %v", reason, d))
 		m.later(d, u.decl.Name, u.gen, "restart")
 		return

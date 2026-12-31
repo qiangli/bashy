@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/issue"
@@ -134,7 +136,14 @@ func newServiceMonitor(r *reaper, logRoot string, log io.Writer) *monitor {
 		return replaceLookalikes(u, bashySelfPath(), os.Getenv("BASHY_HOME"))
 	}
 	m.probe = func(ctx context.Context, u fleet.Service, p unitPolicy) (error, bool) { return runProbe(ctx, u, p, r) }
-	m.events = recordServiceEvent
+	m.events = func(ev service.Event) {
+		recordServiceEvent(ev)
+		if logRoot != "" {
+			if err := logServiceEvent(logRoot, ev); err != nil {
+				m.logf("%s: its log cannot be written: %v", ev.Unit, err)
+			}
+		}
+	}
 	m.notify = notifyServiceFailed
 	m.backlog = func(ev service.Event) error {
 		store, err := todo.UserStoreAt(src.Home(), "steward")
@@ -215,9 +224,37 @@ func resolveUnitRuntime(ctx context.Context, u fleet.Service) (service.Runtime, 
 const serviceActor = "bashy-supervisord"
 
 // recordServiceEvent puts a transition on the room timeline (S3) as kind
-// service.<state>, the object in Target.
+// service.<state>, the object in Target, and in telemetry. Telemetry gets the
+// unit and its states only: the reason is free text, which stays out of spans
+// (telemetry.RecordEvent) and is read with `bashy service logs`.
 func recordServiceEvent(ev service.Event) {
 	room.Record(ev.Kind(), serviceActor, "service:"+ev.Unit, string(ev.From), ev.Reason)
+	telemetry.RecordEvent(context.Background(), ev.Kind()+" "+ev.Unit,
+		attribute.String("bashy.service.unit", ev.Unit),
+		attribute.String("bashy.service.from", string(ev.From)),
+		attribute.String("bashy.service.to", string(ev.To)))
+}
+
+// logServiceEvent writes a transition with its reason into the unit's own
+// log. An internal unit has no output of its own, and a process unit that
+// fails before its child starts has none either: without this line `service
+// logs` had nothing to show for them. It only appends; the provider that
+// holds the log open is the one that rotates it.
+func logServiceEvent(root string, ev service.Event) error {
+	l, err := openUnitLog(root, ev.Unit)
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	if fi, err := os.Stat(filepath.Join(unitLogDir(root, ev.Unit), unitOwnerName)); err == nil && !fi.IsDir() {
+		l.max = math.MaxInt64
+	}
+	line := fmt.Sprintf("supervisord: %s -> %s", ev.From, ev.To)
+	if ev.Reason != "" {
+		line += " (" + ev.Reason + ")"
+	}
+	_, err = fmt.Fprintf(l, "%s %s\n", time.Now().UTC().Format(time.RFC3339), line)
+	return err
 }
 
 // notifyServiceFailed is the failed-unit notification: a principal-stamped
@@ -501,7 +538,14 @@ func newServiceLogsCmd() *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := filepath.Join(unitLogDir(serviceHome(), args[0]), unitLogName)
-			return tailFile(cmd.Context(), cmd.OutOrStdout(), path, lines, follow)
+			err := tailFile(cmd.Context(), cmd.OutOrStdout(), path, lines, follow)
+			if errors.Is(err, os.ErrNotExist) {
+				if _, ok := fleet.New().Service(args[0]); !ok {
+					return fmt.Errorf("no service %q; list them with: bashy service list", args[0])
+				}
+				return fmt.Errorf("%s has not run yet, so it has no log; see its state with: bashy service status %s", args[0], args[0])
+			}
+			return err
 		},
 	}
 	c.Flags().IntVarP(&lines, "lines", "n", 50, "last N lines (0 = all)")
