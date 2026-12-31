@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'Eight rules for direct work and team roles. The personal assistant and steward delegate delivery, keep answering the owner and record scoped exceptions. Covers ordinary sessions, fresh independent agents, approvals, technical decisions, automated acceptance, stalled work, reuse, replanning and scope control. Covers the active assistant session. WHEN deciding who does the work, delegating, working without a team or asked to perform a task personally. (keywords: delegation, personal assistant, rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep, stalled, stall, idle seat, watch dispatch, nudge, step in, reassign, assigner duty)'
+description: 'Eight rules for direct work and team roles. The personal assistant and steward delegate delivery, keep answering the owner and record scoped exceptions. Covers ordinary sessions, fresh independent agents, approvals, technical decisions, automated acceptance, stalled work, reuse, replanning and scope control. Covers the active assistant session. WHEN deciding who does the work, delegating, working without a team or asked to perform a task personally. (keywords: delegation, personal assistant, rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, chat with a manager, one-shot, steerable session, agent without a task, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep, stalled, stall, idle seat, watch dispatch, nudge, step in, reassign, assigner duty)'
 tags:
     - rules
     - chain-of-command
@@ -16,7 +16,7 @@ evidence: 'Owner guidance on routine work and automated acceptance. See the team
 source:
     tool: claude-9a5d8f44
 created: "2026-12-04T18:17:54Z"
-updated: "2026-12-28T20:00:00Z"
+updated: "2026-12-31T10:45:00Z"
 ---
 
 # Working rules for agents: who decides what
@@ -199,6 +199,31 @@ assigned one. Decisions reserved to the owner stay with the owner. With no
 assigned and no implied boss, the default holds also for an agent the owner
 opened. When none of them runs, the boss is the owner. When the owner writes
 to an agent, it answers the owner directly.
+
+**A person can always write to a manager and everyone above** (owner,
+2026-12-31): each sprint manager, the steward and the personal assistant run
+in a session that takes messages and has a terminal to look at. Workers need
+none; the person asks their manager.
+
+- Start a manager with `bashy sprint start N --owner AGENT --instruction TEXT`,
+  or a longer-lived one with
+  `bashy foreman start --detach --agent AGENT --goal TEXT`. Never with
+  `bashy chat --agent AGENT --instruction TEXT`: that is a one-shot, which
+  reads no message until its work ends. It is right for a worker or a review.
+- Check it: `bashy chat sessions` shows the manager's session as `steerable`,
+  not `log-only`.
+- A manager found in a one-shot is started the right way the next time. Do
+  not stop its running work for that.
+
+**Every running agent has a task and a place in the chain** (owner,
+2026-12-31). It works for a sprint manager, the steward or the personal
+assistant. Whoever has a story of a sprint reports to that sprint's manager,
+also when another agent started it.
+
+- Say the sprint when you start sprint work: `--task "Sprint #N, what it is"`.
+  Without the number the work counts as its starter's.
+- An agent without a task asks its boss for one, or ends. Its boss sees to
+  that, not the person.
 
 - A question or request goes up one step at a time. Authority and tasks come
   down the same way.

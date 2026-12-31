@@ -439,18 +439,17 @@ A one-shot background job cannot hold this role.
 - **steward** = **host-wide** + **interactive, always**. The accountable lead and the
   human's continuous point of contact across *every* project on the machine. Human-facing
   by definition, so a steward is never headless.
-- **conductor** = **bounded-workstream-scoped** + **headless OR interactive**. It drives one
+- **conductor** = **bounded-workstream-scoped** + **unattended OR interactive, always in a
+  session that takes messages** (never a one-shot, so that a person can write to it). It drives one
   repository, project, or cross-repo initiative through the execution
   loop (decompose → isolate → gate → converge, until a verifier passes; see the `conductor`
   skill). Its safety is the **gate**, not human dialogue, so it runs equally well in the
   background or attended.
 
 The steward owns the whole host and stays with the human; it appoints as many conductors
-as the independent workstreams justify, checks evidence and delegates host-wide
-integration gates. Each conductor owns its workers. A conductor run can go to a
-headless worker. A **steward seat cannot**. When someone says "hand off your
+as the independent workstreams justify, reviews their evidence, and delegates or independently runs host-wide integration gates. Each conductor owns its workers. A conductor seat can run unattended in a session that takes messages; a **steward seat cannot**. When someone says "hand off your
 work," settle two things first: **task or seat**, and if seat, **steward (host-wide,
-interactive) or conductor (project-scoped, headless-ok)**.
+interactive) or conductor (project-scoped, unattended-ok)**.
 
 **The two-step protocol — the incumbent prepares, the human starts the successor.** You
 cannot launch an interactive successor on someone else's behalf: a background launch is

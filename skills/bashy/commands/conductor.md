@@ -123,6 +123,10 @@ Start the designated manager with:
 bashy sprint start N --owner AGENT --instruction "deliver the sprint acceptance"
 ```
 
+A manager runs in a session that takes messages, so that a person can write to
+it; never in a one-shot (`bashy chat --agent AGENT --instruction TEXT`). Workers
+may be one-shots. `bashy chat sessions` shows the manager as `steerable`.
+
 For an authorized takeover, use `bashy sprint take N --owner AGENT` through
 bashy's managed path. `take` alone or a matching owner name does not turn an
 interactive session into the manager. Bashy binds the lease to the agent identity
