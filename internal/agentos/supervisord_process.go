@@ -123,11 +123,13 @@ func (p *processProvider) Activate(_ context.Context, u fleet.Service, rt servic
 			return lerr
 		}
 		r := secrets.EnvValueRedactor(cmd.Env)
+		r.SetLocal(true) // a unit's log at the machine
 		writer := &redactedUnitLog{WriteCloser: r.LiveWriter(lw), log: lw}
 		cmd.Stdout, cmd.Stderr, logc = writer, writer, writer
 		writer.mark(fmt.Sprintf("supervisord: start %s", strings.Join(argv, " ")))
 	} else {
 		r := secrets.EnvValueRedactor(cmd.Env)
+		r.SetLocal(true) // a unit's log at the machine
 		out, errOut := r.LiveWriter(p.stdout), r.LiveWriter(p.stderr)
 		cmd.Stdout, cmd.Stderr, logc = out, errOut, outputClosers{out, errOut}
 	}

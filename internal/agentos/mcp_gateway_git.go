@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/qiangli/yoke/pkg/atlas"
@@ -100,24 +101,38 @@ func gatewayGitConfineRoot(ctx context.Context) string {
 	return read.root
 }
 
-// gatewayGitReadOutput makes a lowered read safe to hand to a vendor
-// assistant: terminal control text is dropped first, so that it cannot
-// divide a credential; host secrets and credential shapes are then masked
-// with the shared redaction, and the size is bounded with the cut said
-// aloud.
-func gatewayGitReadOutput(stdout, stderr string) (string, string) {
-	scrub := onceScrubber()
+// gatewayAwayMask masks an answer that leaves the machine through the
+// gateway: credential shapes by the shared rule. The redactor is not told
+// where its text goes, so it reads by the stricter rule: lines of a key
+// that come without its header are masked too, with what else has that
+// form.
+func gatewayAwayMask(body string) string {
 	shapes := secrets.NewRedactor()
 	if err := shapes.SetShapeMode(secrets.ShapeMask); err != nil {
-		shapes = nil
+		return body
 	}
-	clean := func(body string) string {
-		body = secrets.StripControl(body)
+	return string(shapes.Redact([]byte(body)))
+}
+
+// gatewayGitReadOutput makes a lowered read safe to hand to a vendor
+// assistant. Host secrets and credential shapes are masked first; the shared rule sees through
+// terminal control text by itself. Then only the control bytes are dropped:
+// the visible text of a change stays, whatever sequence it seems to belong
+// to, because somebody who says yes to a change must see all of it. Dropping
+// may join two halves, so the answer is masked once more. The size is
+// bounded with the cut said aloud.
+func gatewayGitReadOutput(stdout, stderr string) (string, string) {
+	scrub := onceScrubber()
+	mask := func(body string) string {
 		if scrub != nil {
 			body = scrub.String(body)
 		}
-		if shapes != nil {
-			body = string(shapes.Redact([]byte(body)))
+		return gatewayAwayMask(body)
+	}
+	clean := func(body string) string {
+		body = mask(body)
+		if dropped := dropControl(body); dropped != body {
+			body = mask(dropped)
 		}
 		if len(body) > gitReadOutputLimit {
 			cut := trimPartialRune(body[:gitReadOutputLimit])
@@ -126,6 +141,23 @@ func gatewayGitReadOutput(stdout, stderr string) (string, string) {
 		return body
 	}
 	return clean(stdout), clean(stderr)
+}
+
+// dropControl removes the terminal control characters themselves from an
+// answer a model reads, and nothing after them; line feeds and tabs stay.
+func dropControl(body string) string {
+	control := func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }
+	if !strings.ContainsFunc(body, control) {
+		return body
+	}
+	var b strings.Builder
+	b.Grow(len(body))
+	for _, r := range body {
+		if !control(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func trimPartialRune(cut string) string {
