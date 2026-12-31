@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/qiangli/coreutils/pkg/weavecli"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/steward"
 	"github.com/spf13/cobra"
@@ -37,6 +38,7 @@ func stewardWindowStatus() meet.StewardStatus {
 				out.Seat = "vacant"
 			}
 			out.Epoch = view.Authority.Epoch
+			out.Authority = &view.Authority
 			out.SeatKept = steward.SeatKept(st.Dir(), view)
 			if !view.Heartbeat.IsZero() {
 				out.Heartbeat = view.Heartbeat.UTC().Format(time.RFC3339)
@@ -48,6 +50,18 @@ func stewardWindowStatus() meet.StewardStatus {
 	if dir, err := stewardStateDir(); err == nil {
 		if b, err := os.ReadFile(filepath.Join(dir, "start-outcome.json")); err == nil {
 			_ = json.Unmarshal(b, &out.StartOutcome)
+		}
+	}
+	// Resolve each registered member independently of the window's deduplicated
+	// and eligibility-filtered agent list.
+	cat := fleet.New()
+	if agents, err := cat.Agents(); err == nil {
+		out.Bindings = map[string]string{}
+		for _, agent := range agents {
+			a, _, _, err := cat.Binding(agent.Name)
+			if err == nil {
+				out.Bindings[agent.Name] = a.MatrixKey()
+			}
 		}
 	}
 	out.StoppedByUser = stewardStoppedByUser()
