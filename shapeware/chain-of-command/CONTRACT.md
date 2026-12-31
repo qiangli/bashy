@@ -1853,11 +1853,12 @@ exit: 0
 ### A-196
 `bashy team start` opens the computer for agents and brings back whom the last stop ended, assistant first, each in its own conversation, or from its note when no conversation is known. Workers are left to their managers. A session gets the rights it had and never more; one that asked the person before each action is left to the owner to open. A session's launcher, such as the page server, is never taken for the agent
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/teamctl TestStartGivesBackNoMoreRights && session gotest github.com/qiangli/yoke/pkg/teamctl TestOneShotIsNeverItsLauncher && session gotest github.com/qiangli/yoke/pkg/teamrun TestWhoComesBack && session gotest github.com/qiangli/yoke/pkg/teamctl TestConversationInLog
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestStartGivesBackNoMoreRights && session gotest github.com/qiangli/yoke/pkg/teamctl TestOneShotIsNeverItsLauncher && session gotest github.com/qiangli/yoke/pkg/teamrun TestWhoComesBack && session gotest github.com/qiangli/yoke/pkg/teamctl TestConversationInLog && session gotest github.com/qiangli/yoke/pkg/teamctl TestLimitsStayWithTheAgent
 PASS TestStartGivesBackNoMoreRights
 PASS TestOneShotIsNeverItsLauncher
 PASS TestWhoComesBack
 PASS TestConversationInLog
+PASS TestLimitsStayWithTheAgent
 ```
 exit: 0
 
