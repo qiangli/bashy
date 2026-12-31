@@ -486,6 +486,9 @@ func (h execStewardHost) ChangeConditional(ctx context.Context, change meet.Stew
 	if err != nil {
 		return "", err
 	}
+	if _, err := saveStewardAgentToRoomsJSON(change.Agent); err != nil {
+		return "", fmt.Errorf("steward started but service configuration could not be saved: %w", err)
+	}
 	return strings.TrimSpace(out.String()), nil
 }
 

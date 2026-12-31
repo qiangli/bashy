@@ -1,7 +1,10 @@
 package agentos
 
 import (
+	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +128,90 @@ func TestConditionalStewardHostVacant(t *testing.T) {
 	after, err := st.Status(time.Now())
 	if err != nil || after.Authority.Vacant || after.Authority.Epoch != before.Authority.Epoch+1 || *spawned != 1 {
 		t.Fatalf("authority=%+v spawned=%d err=%v", after.Authority, *spawned, err)
+	}
+}
+
+func TestConditionalStewardHostRoomConfig(t *testing.T) {
+	for _, tc := range []string{"existing", "absent", "stale", "occupied", "malformed"} {
+		t.Run(tc, func(t *testing.T) {
+			dir := hermeticStewardEnv(t)
+			privateStewardRegistry(t)
+			spawned := stubStewardLaunch(t, "member")
+			path := filepath.Join(dir, "rooms.json")
+			if tc != "absent" {
+				writeTestRoomsJSON(t, dir, []meet.PermanentRoomConfig{{Name: "ops", Topic: "Operations", Agent: "ops-agent"}, {Name: "steward", Topic: "Custom", Agent: "old-agent", Band: 4}})
+			}
+			if tc == "malformed" {
+				if err := os.WriteFile(path, []byte("invalid"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			beforeFile, _ := os.ReadFile(path)
+			st, err := openHostStewardStore()
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := st.Status(time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner, err := hostauth.CurrentUser()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sel, err := selectHostStewardAgent("member", "", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			change := meet.StewardConditionalChange{Agent: "member", Binding: sel.Chosen.Binding, Action: "claim the vacant steward seat", Authority: before.Authority, Origin: "page-sign-in:audit-id", RequestID: "request", Owner: owner, ExpiresAt: time.Now().Add(time.Minute)}
+			if tc == "stale" {
+				change.Authority.Epoch++
+			}
+			if tc == "occupied" {
+				change.Authority.Vacant = false
+			}
+			_, err = (execStewardHost{}).ChangeConditional(t.Context(), change, "")
+			if tc == "stale" || tc == "occupied" || tc == "malformed" {
+				if err == nil {
+					t.Fatal("expected refusal or persistence failure")
+				}
+				afterFile, e := os.ReadFile(path)
+				if e != nil || !bytes.Equal(beforeFile, afterFile) {
+					t.Fatalf("configuration changed: %s %v", afterFile, e)
+				}
+				if tc != "malformed" && *spawned != 0 {
+					t.Fatal("refused start launched")
+				}
+				if tc == "malformed" && (*spawned != 1 || !strings.Contains(err.Error(), "steward started")) {
+					t.Fatalf("partial failure: spawned=%d err=%v", *spawned, err)
+				}
+				return
+			}
+			if err != nil || *spawned != 1 {
+				t.Fatalf("start: spawned=%d err=%v", *spawned, err)
+			}
+			agent, err := configuredStewardAgent()
+			if err != nil || agent != "member" {
+				t.Fatalf("configured agent=%q err=%v", agent, err)
+			}
+			if tc == "existing" {
+				rooms, err := meet.ConfiguredPermanentRooms()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var ops, stewardRoom *meet.PermanentRoomConfig
+				for i := range rooms {
+					switch rooms[i].Name {
+					case "ops":
+						ops = &rooms[i]
+					case "steward":
+						stewardRoom = &rooms[i]
+					}
+				}
+				if ops == nil || ops.Topic != "Operations" || ops.Agent != "ops-agent" || stewardRoom == nil || stewardRoom.Topic != "Custom" || stewardRoom.Band != 4 {
+					t.Fatalf("rooms changed: ops=%+v steward=%+v", ops, stewardRoom)
+				}
+			}
+		})
 	}
 }
