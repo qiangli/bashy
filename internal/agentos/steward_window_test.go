@@ -6,8 +6,10 @@ package agentos
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -444,5 +446,49 @@ func TestStewardSupervisorHeartbeatsAsVerifiedHolder(t *testing.T) {
 	// The epoch stays the fence: any other epoch is still refused.
 	if err := stewardHeartbeat(epoch + 1); err == nil {
 		t.Fatal("heartbeat with a different epoch was accepted")
+	}
+}
+
+func TestStewardWindowStatusComparisonJSON(t *testing.T) {
+	isolatedStewardFleet(t)
+	hermeticStewardEnv(t)
+	privateStewardRegistry(t)
+	sel, err := selectStewardAgent("", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := openHostStewardStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := store.Status(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	cmd := newStewardWindowCmd()
+	cmd.SetOut(&output)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"status"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var status meet.StewardStatus
+	if err := json.Unmarshal(output.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Authority == nil || !reflect.DeepEqual(*status.Authority, view.Authority) || status.Bindings[sel.Chosen.Name] != sel.Chosen.Binding {
+		t.Fatalf("status comparison data = %+v, want authority %+v and %s=%s", status, view.Authority, sel.Chosen.Name, sel.Chosen.Binding)
+	}
+}
+
+func TestConditionalStewardHostFailsClosed(t *testing.T) {
+	// An invalid executable makes any accidental use of the ordinary start path fail.
+	host := execStewardHost{exe: "/nonexistent-steward-test"}
+	_, err := host.ChangeConditional(t.Context(), meet.StewardConditionalChange{
+		Agent: "candidate", Binding: "binding", Action: "claim", Origin: "page:audit", RequestID: "request",
+	}, "")
+	if err == nil || !strings.Contains(err.Error(), "cannot enforce") {
+		t.Fatalf("conditional operation should explain its refusal: %v", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/qiangli/coreutils/pkg/weavecli"
+	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/steward"
 	"github.com/spf13/cobra"
@@ -37,6 +38,7 @@ func stewardWindowStatus() meet.StewardStatus {
 				out.Seat = "vacant"
 			}
 			out.Epoch = view.Authority.Epoch
+			out.Authority = &view.Authority
 			out.SeatKept = steward.SeatKept(st.Dir(), view)
 			if !view.Heartbeat.IsZero() {
 				out.Heartbeat = view.Heartbeat.UTC().Format(time.RFC3339)
@@ -48,6 +50,18 @@ func stewardWindowStatus() meet.StewardStatus {
 	if dir, err := stewardStateDir(); err == nil {
 		if b, err := os.ReadFile(filepath.Join(dir, "start-outcome.json")); err == nil {
 			_ = json.Unmarshal(b, &out.StartOutcome)
+		}
+	}
+	// Resolve each registered member independently of the window's deduplicated
+	// and eligibility-filtered agent list.
+	cat := fleet.New()
+	if agents, err := cat.Agents(); err == nil {
+		out.Bindings = map[string]string{}
+		for _, agent := range agents {
+			a, _, _, err := cat.Binding(agent.Name)
+			if err == nil {
+				out.Bindings[agent.Name] = a.MatrixKey()
+			}
 		}
 	}
 	out.StoppedByUser = stewardStoppedByUser()
@@ -457,6 +471,26 @@ func newStewardWindowCmd() *cobra.Command {
 // `steward window` verbs, so the in-process front door and the standalone
 // meet adapter (yoke/meet) behave the same.
 type execStewardHost struct{ exe string }
+
+// ChangeConditional executes in the authenticated page's process. The final
+// acquisition rechecks the exact seat, owner, expiry, member and binding.
+func (h execStewardHost) ChangeConditional(ctx context.Context, change meet.StewardConditionalChange, _ string) (string, error) {
+	if change.Action != "claim the vacant steward seat" || !change.Authority.Vacant {
+		return "", fmt.Errorf("conditional steward changes cannot enforce running or occupied seats; ask again")
+	}
+	var out, logs bytes.Buffer
+	err := startStewardSession(ctx, &out, &logs, stewardStartOptions{
+		AgentName: change.Agent, StaleAfter: stewardHandoffStale, StopTimeout: 5 * time.Minute, NudgeWait: 10 * time.Minute,
+		conditionalAcquire: conditionalStewardAcquire(ctx, change, change.ExpiresAt, change.Owner),
+	})
+	if err != nil {
+		return "", err
+	}
+	if _, err := saveStewardAgentToRoomsJSON(change.Agent); err != nil {
+		return "", fmt.Errorf("steward started but service configuration could not be saved: %w", err)
+	}
+	return strings.TrimSpace(out.String()), nil
+}
 
 func (h execStewardHost) Status(ctx context.Context) (meet.StewardStatus, error) {
 	var st meet.StewardStatus

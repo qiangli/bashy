@@ -1615,5 +1615,49 @@ $ session gotest github.com/qiangli/yoke/pkg/team TestTeamVisibleGroupWork && se
 PASS TestTeamVisibleGroupWork
 PASS TestTodayWindowMemberKey
 PASS TestTeamChatLinkOpensTheMember
+
+### A-175
+The command `bashy steward start --agent NAME --ask` files one expiring question in Needs you. It identifies the member, seat, current epoch and action. Filing alone leaves the seat, service configuration and launcher unchanged.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskFilesBoundQuestion
+PASS TestStewardAskFilesBoundQuestion
+```
+exit: 0
+
+### A-176
+The yes in Needs you is as strong as the click on the Team page, not weaker and not stronger. A program running as the same user that drives a signed-in browser can do what the owner can. A paired phone uses its authorized session. There is no independent phone signature.
+
+The question explains that the owner can answer on this computer’s page or a paired phone on the same network. The dhnt.io relay cannot grant the seat and must not offer Yes. Away access is tracked under f15863e2585b. A session from before the update without an audit ID must prompt the owner to sign in again and retry. A command-line answer records a decision only. The signed-in page handler checks the seat against the reviewed request, settles the answer and calls meet.ChangeSteward in that same process. Only the existing Team page launch path may continue the action. No file-based handoff is permitted. A restart before the call gives no seat. A failed grant or start shows the reason and requires a fresh question.
+
+Only the signed-in owner’s explicit one-time yes in Needs you or a chat control reached through the owner’s own signed-in session counts. An agent-writable chat event cannot establish that origin. A paired phone needs permission to answer. Read the stored decision and authenticated origin at grant and spend. Refuse agents, assistant allows, rules, delegates, mail, free text, caller assertions, unpaired devices and phones without answer rights. Direct phone role editing remains outside A-164 and A-165 permissions.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskOwnerDecision && session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardPhoneIntegration
+PASS TestStewardAskOwnerDecision
+PASS TestStewardPhoneIntegration
+```
+exit: 0
+
+### A-177
+A refusal, timeout, missing decision, other choice, stale epoch, changed binding or mismatched action leaves the seat and configuration unchanged and launches nothing. Explain a changed seat. An occupied seat needs a distinct takeover question naming the incumbent. A claim cannot replace it.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskNoChange && session gotest github.com/qiangli/yoke/pkg/webconsole TestStewardNeedConditionalAnswer
+PASS TestStewardAskNoChange
+PASS TestStewardNeedConditionalAnswer
+```
+exit: 0
+
+### A-178
+A matching yes takes the seat and starts the named member exactly once without a typed epoch. Repeated delivery and concurrent redemption cannot start twice. The service reads the same member from rooms.json. The grant’s own journal entry identifies the request, actor, action and authenticated origin, including which sign-in or paired phone answered, without a join to any other record. Use a non-secret audit identifier. Help states that a process running as this OS user can forge local files or terminal input. A local record alone cannot prove human identity.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskStartOnce
+PASS TestStewardAskStartOnce
+```
+exit: 0
+
+### A-179
+A paired phone viewing the vacant steward row sees “Change this on your computer.” or a way to request owner approval. Direct changes remain unavailable.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneEmptySteward
+PASS TestTeamPhoneEmptySteward
 ```
 exit: 0
