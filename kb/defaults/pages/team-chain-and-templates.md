@@ -25,6 +25,17 @@ liveness per link.
 
 A blocking question goes to `bashy approve request`, not to the console: it reaches the first link of your chain that can answer.
 
+## Who is your boss
+
+Every agent has a boss in this order:
+1. On a sprint: the sprint's manager (or an explicitly assigned boss).
+2. Outside a sprint: the running agent that gave you the work.
+3. Neither (including a session opened by the owner without a sprint): the running steward.
+4. No running steward: the running personal assistant.
+5. Nobody above runs: the owner (as one aggregate notice for unwatched agents, never one per agent).
+
+No agent is its own boss and there are no cycles (the steward reports to the assistant, the assistant to the owner). Permission and sign-in questions always reach the owner.
+
 Reuse a set of roles (YAML templates):
 
     bashy team templates

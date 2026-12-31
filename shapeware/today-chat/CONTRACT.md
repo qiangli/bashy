@@ -84,13 +84,16 @@ remembered. Questions already waiting when the page loads and questions
 still waiting at an agent make no sound. Nothing here answers or widens who
 may answer.
 
-An agent that waits or is quiet goes up the chain of command first. While
-whoever started it runs, or the personal assistant when that one has gone or
-the agent works on a sprint, it is not in the person's Needs you, not counted
-there and gives no notice. The Team page still shows it. With nobody above it
-running, and for a session the person started outside a sprint, the person sees
-it. A permission or a sign-in only the person can give always reaches the
-person. The log of an agent without a terminal is never read as a question.
+An agent that waits or is quiet follows the single boss rule (sprint -> its
+manager or assigned boss; no sprint -> the running starter, else the running
+steward also for a session the owner opened, else the running personal
+assistant, else the owner). While an agent's boss is an agent — including a
+sprint member even when nobody above runs — its quiet and ordinary waiting are
+not in the person's Needs you, not counted there and give no desktop notice.
+The Team page still shows it. When nobody above runs, the person gets ONE
+aggregate entry in total, never one per agent. A permission or a sign-in only
+the person can give always reaches the person. The log of an agent without a
+terminal is never read as a question.
 
 While no chat is in front here or on a paired phone, this computer shows one desktop notice for a
 question an agent's terminal asks. It comes about ten seconds after the
@@ -2271,12 +2274,21 @@ PASS TestTodayTerminalAvailability
 exit: 0
 
 ### A-231
-An agent that waits or is quiet is held up the chain of command, not shown to the person, while whoever started it or the personal assistant runs. When nobody above it runs, the person sees it. A permission and a sign-in always reach the person, also from a terminal the page cannot control. Help text in the log of an agent without a terminal is no question.
+An agent's quiet and ordinary waiting follow the one boss rule: any agent whose boss is an agent (sprint members even with nobody running above, and unsprinted sessions including those opened by the owner while a starter, running steward or running personal assistant runs) stays out of Needs you, its count and desktop notices. A permission and a sign-in always reach the person, also from a terminal the page cannot control. Help text in the log of an agent without a terminal is no question.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitHeldByRunningStarter && session gotest github.com/qiangli/yoke/pkg/webconsole TestWaitGoesUpToTheAssistant && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitPermissionStaysWithPersonEvenWhenHeld && session gotest github.com/qiangli/yoke/pkg/team TestTeamVisible
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestGitaQuietWithoutLiveManager && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitHeldByRunningStarter && session gotest github.com/qiangli/yoke/pkg/webconsole TestWaitGoesUpToTheAssistant && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitPermissionStaysWithPersonEvenWhenHeld && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamVisible
+PASS TestGitaQuietWithoutLiveManager
 PASS TestTodayWaitHeldByRunningStarter
 PASS TestWaitGoesUpToTheAssistant
 PASS TestTodayWaitPermissionStaysWithPersonEvenWhenHeld
 PASS TestTeamVisible
+```
+exit: 0
+
+### A-232
+When nobody runs above waiting or quiet agents, Needs you shows ONE aggregate entry in total rather than one per agent, and sprint members never appear as individual ordinary waits or desktop notices.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitBossRuleAndAggregate
+PASS TestTodayWaitBossRuleAndAggregate
 ```
 exit: 0
