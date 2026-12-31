@@ -1586,3 +1586,43 @@ $ session gotest github.com/qiangli/yoke/pkg/weave TestGatewaySprintLeaseStaysLo
 PASS TestGatewaySprintLeaseStaysLocal
 ```
 exit: 0
+
+### A-175
+The command `bashy steward start --agent NAME --ask` files one expiring question in Needs you. It identifies the member, seat, current epoch and action. Filing alone leaves the seat, service configuration and launcher unchanged.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskFilesBoundQuestion
+PASS TestStewardAskFilesBoundQuestion
+```
+exit: 0
+
+### A-176
+Only the signed-in owner’s explicit one-time yes in Needs you or its authenticated chat control counts. A paired phone needs permission to answer. Read the stored decision and authenticated origin at grant and spend. Refuse agents, assistant allows, rules, delegates, mail, free text, caller assertions, unpaired devices and phones without answer rights. Direct phone role editing remains outside A-164 and A-165 permissions.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskOwnerDecision
+PASS TestStewardAskOwnerDecision
+```
+exit: 0
+
+### A-177
+A refusal, timeout, missing decision, other choice, stale epoch, changed binding or mismatched action leaves the seat and configuration unchanged and launches nothing. Explain a changed seat. An occupied seat needs a distinct takeover question naming the incumbent. A claim cannot replace it.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskNoChange
+PASS TestStewardAskNoChange
+```
+exit: 0
+
+### A-178
+A matching yes takes the seat and starts the named member exactly once without a typed epoch. Repeated delivery and concurrent redemption cannot start twice. The service reads the same member from rooms.json. The journal identifies the request, actor, channel and acquisition. Help states that a process running as this OS user can forge local files or terminal input. A local record alone cannot prove human identity.
+```console
+$ session gotest github.com/qiangli/bashy/internal/agentos TestStewardAskStartOnce
+PASS TestStewardAskStartOnce
+```
+exit: 0
+
+### A-179
+A paired phone viewing the vacant steward row sees “Change this on your computer.” or a way to request owner approval. Direct changes remain unavailable.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneEmptySteward
+PASS TestTeamPhoneEmptySteward
+```
+exit: 0
