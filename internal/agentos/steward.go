@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qiangli/yoke/pkg/agentmem"
+	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/meet"
@@ -85,6 +86,7 @@ func newStewardStartCmd() *cobra.Command {
 func stewardStartCommand(claim func(string) error) *cobra.Command {
 	opt := stewardStartOptions{appClaim: claim}
 	var supervise bool
+	var askOwner bool
 
 	cmd := &cobra.Command{
 		Use:   "start",
@@ -131,6 +133,9 @@ incumbent (asking it for a note first) before taking over.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if askOwner {
+				return fileStewardQuestion(cmd.OutOrStdout(), opt)
+			}
 			if supervise {
 				return runStewardSupervisor(cmd.Context(), cmd.ErrOrStderr(), opt)
 			}
@@ -144,6 +149,7 @@ incumbent (asking it for a note first) before taking over.`,
 
 	f := cmd.Flags()
 	f.StringVar(&opt.AgentName, "agent", "", "hold the seat with this agent (nick, canonical name, or tool:model)")
+	f.BoolVar(&askOwner, "ask", false, "ask the owner on the page or phone instead of starting")
 	f.BoolVar(&opt.AgentFromConfig, "agent-from-config", false, "read the steward room's configured agent from rooms.json when --agent is not set (empty falls back to automatic selection)")
 	f.StringVar(&opt.Tool, "tool", "", "select any operable agent using this tool")
 	f.IntVar(&opt.Band, "band", 0, fmt.Sprintf("select any operable agent at this capability band or above (default %d)", stewardDefaultBand))
@@ -173,6 +179,61 @@ incumbent (asking it for a note first) before taking over.`,
 	f.BoolVar(&supervise, "supervise", false, "internal: run as the supervisor process (spawned by start)")
 	_ = f.MarkHidden("supervise")
 	return cmd
+}
+
+// fileStewardQuestion records the observed seat and member without acquiring
+// authority or starting a session. An answer alone does not grant the seat.
+func fileStewardQuestion(out io.Writer, opt stewardStartOptions) error {
+	if strings.TrimSpace(opt.AgentName) == "" {
+		return fmt.Errorf("steward start: --ask requires --agent NAME")
+	}
+	if opt.AgentFromConfig || opt.Tool != "" || opt.Band != 0 || opt.NoSeat || opt.Force || opt.Foreground {
+		return fmt.Errorf("steward start: --ask requires a named agent without selection or start options")
+	}
+	sel, err := selectHostStewardAgent(opt.AgentName, "", 0)
+	if err != nil {
+		return err
+	}
+	if sel == nil || strings.TrimSpace(sel.Chosen.Name) == "" || strings.TrimSpace(sel.Chosen.Binding) == "" {
+		return fmt.Errorf("steward start: named agent has no binding")
+	}
+	store, err := openHostStewardStore()
+	if err != nil {
+		return err
+	}
+	view, err := store.Status(time.Now())
+	if err != nil {
+		return err
+	}
+	action := "claim the vacant steward seat"
+	if !view.Authority.Vacant {
+		holder, err := json.Marshal(view.Authority.Holder)
+		if err != nil {
+			return err
+		}
+		action = fmt.Sprintf("replace the current steward incumbent %s", holder)
+	}
+	title := fmt.Sprintf("Allow %s (%s) to %s at epoch %d? Answer this on the page or your phone.", sel.Chosen.Name, sel.Chosen.Binding, action, view.Authority.Epoch)
+	bound, err := json.Marshal(struct {
+		Type      string `json:"type"`
+		Member    string `json:"member"`
+		Binding   string `json:"binding"`
+		Action    string `json:"action"`
+		Authority any    `json:"authority"`
+	}{"steward-start-v1", sel.Chosen.Name, sel.Chosen.Binding, action, view.Authority})
+	if err != nil {
+		return err
+	}
+	request, err := ask.RaiseNeed(ask.NeedSpec{
+		Kind: ask.NeedApproval, At: "owner", Risk: []string{"access"},
+		Title: title, Key: "steward-start:" + string(bound), Refs: []string{string(bound)},
+		Options: []ask.ApprovalOption{{ID: ask.VerdictAllow, Name: "Yes"}, {ID: ask.VerdictDeny, Name: "No"}},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "Question %s filed. Answer this on the page or your phone.\n", request.ID)
+	return err
 }
 
 var (
