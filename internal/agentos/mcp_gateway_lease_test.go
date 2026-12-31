@@ -208,3 +208,117 @@ func TestGatewayMasksStoreLeaseTokensKeepsChecksums(t *testing.T) {
 	}
 	check("pull", pulled.String())
 }
+
+// TestGatewayLeaseTokenTraversalRefusalNamesWayOn verifies that a traversal
+// refusal over an ancestor of the sprint store must
+// name a way on (without naming the token file), that hinted call must
+// actually run once the store is genuinely excluded, and a call that only
+// looks like it excludes the store must stay refused.
+func TestGatewayLeaseTokenTraversalRefusalNamesWayOn(t *testing.T) {
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	storeDir, err := weave.SprintStoreDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(storeDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	tokenVal := "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+	tokenName := "lease-3-00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff.token"
+	if err := os.WriteFile(filepath.Join(storeDir, tokenName), []byte(tokenVal), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// ancestor is the folder that contains the sprint store: a recursive
+	// search rooted here reaches the store.
+	ancestor := filepath.Dir(storeDir)
+	excludeName := filepath.Base(storeDir) // the directory an exclude flag must actually name
+
+	if err := os.WriteFile(filepath.Join(ancestor, "data.txt"), []byte("needle here\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	n := 0
+	call := func(name string, args []string) (string, bool) {
+		t.Helper()
+		n++
+		key := "wayon-" + name + "-" + string(rune('a'+n))
+		res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{key, key}), "run_tool", map[string]any{
+			"name": name,
+			"args": args,
+			"dir":  ancestor,
+		})
+		raw, _ := json.Marshal(res)
+		return string(raw), res.IsError
+	}
+
+	// Red: a plain recursive search over the ancestor is refused, and the
+	// refusal names the way on without naming the token file.
+	raw, isErr := call("grep", []string{"-r", "needle", "."})
+	if !isErr || !strings.Contains(raw, "sprint lease token files") {
+		t.Fatalf("ancestor traversal was not refused: %s", raw)
+	}
+	if !strings.Contains(raw, "--exclude-dir="+excludeName) ||
+		!strings.Contains(raw, "-path ... -prune") ||
+		!strings.Contains(raw, "--exclude="+excludeName) {
+		t.Fatalf("refusal did not name the way on: %s", raw)
+	}
+	if strings.Contains(raw, tokenName) || strings.Contains(raw, tokenVal) {
+		t.Fatalf("refusal leaked the token file or value: %s", raw)
+	}
+
+	// Green: the hinted grep call, leaving the named folder out, runs.
+	raw, isErr = call("grep", []string{"-r", "--exclude-dir=" + excludeName, "needle", "."})
+	if isErr {
+		t.Fatalf("hinted grep was refused: %s", raw)
+	}
+	if !strings.Contains(raw, "needle here") {
+		t.Fatalf("hinted grep did not find the needle: %s", raw)
+	}
+
+	// Still red: an exclude naming the wrong folder only looks like it
+	// leaves the store out.
+	raw, isErr = call("grep", []string{"-r", "--exclude-dir=not-the-store", "needle", "."})
+	if !isErr || !strings.Contains(raw, "sprint lease token files") {
+		t.Fatalf("look-alike grep exclude was not refused: %s", raw)
+	}
+
+	// find and tar carry the "exec" effect, which this test policy gates
+	// behind pull-route approval regardless of the lease check; use the pull
+	// gateway's "run" verb with the member caller, as the rest of this suite
+	// does, so only the lease logic is under test.
+	t.Chdir(ancestor)
+	run := func(name string, args []string) (string, int) {
+		t.Helper()
+		var out, errout bytes.Buffer
+		cmdArgs := append([]string{"run", "--caller", "member", "--", name}, args...)
+		code := dispatchGateway(ctx, cmdArgs, &out, &errout)
+		return out.String() + errout.String(), code
+	}
+
+	// Green: find with a real -path ... -prune leaves the store out.
+	combined, code := run("find", []string{".", "-path", storeDir, "-prune", "-o", "-name", "data.txt", "-print"})
+	if strings.Contains(combined, "sprint lease token files") {
+		t.Fatalf("hinted find was refused: code=%d %q", code, combined)
+	}
+
+	// Still red: the same -path value without -prune never actually prunes
+	// anything, so it only looks like it leaves the store out.
+	combined, code = run("find", []string{".", "-path", storeDir})
+	if code == 0 || !strings.Contains(combined, "sprint lease token files") {
+		t.Fatalf("find without -prune was not refused: code=%d %q", code, combined)
+	}
+
+	// Green: tar --exclude leaves the store out.
+	combined, code = run("tar", []string{"-cf", filepath.Join(ancestor, "out.tar"), "--exclude=" + excludeName, "."})
+	if strings.Contains(combined, "sprint lease token files") {
+		t.Fatalf("hinted tar was refused: code=%d %q", code, combined)
+	}
+
+	// Still red: tar --exclude naming the wrong folder only looks like it
+	// leaves the store out.
+	combined, code = run("tar", []string{"-cf", filepath.Join(ancestor, "out2.tar"), "--exclude=not-the-store", "."})
+	if code == 0 || !strings.Contains(combined, "sprint lease token files") {
+		t.Fatalf("look-alike tar exclude was not refused: code=%d %q", code, combined)
+	}
+}

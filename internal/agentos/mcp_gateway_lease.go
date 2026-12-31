@@ -95,7 +95,10 @@ func registerSprintLeaseTokens(r *secrets.Redactor) {
 
 // gatewayLeaseTokenRefusal reports a refusal message when a gateway command
 // would open a sprint lease token file by any path spelling or traverse the
-// sprint store with a recursive file reader.
+// sprint store with a recursive file reader. A traversal refusal names the
+// way on — search the wanted sub-folder directly, or leave the store's
+// folder out with a flag the tool supports — and such a call is let through
+// once that folder is genuinely left out of the traversal.
 func gatewayLeaseTokenRefusal(dir string, argv []string) string {
 	if len(argv) == 0 {
 		return ""
@@ -111,9 +114,19 @@ func gatewayLeaseTokenRefusal(dir string, argv []string) string {
 	for _, arg := range argv[1:] {
 		candidates = append(candidates, extractPathCandidates(arg)...)
 	}
+	// The pattern an exclude flag carries (e.g. the "X" of --exclude-dir=X)
+	// is not itself a directory operand or search target.
+	excludes := gatewayExcludePatterns(argv)
+	excludeValues := make(map[string]bool, len(excludes))
+	for _, pat := range excludes {
+		excludeValues[pat] = true
+	}
 	// Collect any directory operands (for example tar -C DIR or git -C DIR)
 	// so relative file arguments resolved against them are checked too.
 	for _, cand := range candidates {
+		if excludeValues[cand] {
+			continue
+		}
 		for _, p := range resolveCandidatePaths(workDir, cand) {
 			if info, err := os.Stat(p); err == nil && info.IsDir() {
 				searchDirs = appendUniqueString(searchDirs, p)
@@ -135,7 +148,9 @@ func gatewayLeaseTokenRefusal(dir string, argv []string) string {
 		var targets []string
 		hasExplicitTarget := false
 		for _, cand := range candidates {
-			if cand == "" || strings.HasPrefix(cand, "-") {
+			// A pattern an exclude flag carries (e.g. the "X" of
+			// --exclude-dir=X) is not itself a search target.
+			if cand == "" || strings.HasPrefix(cand, "-") || excludeValues[cand] {
 				continue
 			}
 			for _, base := range searchDirs {
@@ -151,12 +166,160 @@ func gatewayLeaseTokenRefusal(dir string, argv []string) string {
 			targets = appendUniqueString(targets, workDir)
 		}
 		for _, target := range targets {
-			if snap.dirReachesStore(target) {
-				return gatewayLeaseTokenRefusalMsg
+			if !snap.dirReachesStore(target) {
+				continue
 			}
+			chain := snap.storeChainFrom(target)
+			excluded := false
+			for _, pat := range excludes {
+				if chainExcludedByPattern(pat, workDir, chain) {
+					excluded = true
+					break
+				}
+			}
+			if excluded {
+				continue
+			}
+			return gatewayLeaseTokenHint(chain, snap.realStore)
 		}
 	}
 	return ""
+}
+
+// gatewayExcludePatterns extracts the directory-exclusion patterns a
+// traversal command actually honors: grep/egrep/fgrep --exclude-dir, tar
+// --exclude, and find's -path pattern paired with -prune (the pattern only
+// prunes when -prune is present somewhere in the command).
+func gatewayExcludePatterns(argv []string) []string {
+	if len(argv) == 0 {
+		return nil
+	}
+	var pats []string
+	switch argv[0] {
+	case "grep", "egrep", "fgrep":
+		for i := 1; i < len(argv); i++ {
+			a := argv[i]
+			if a == "--" {
+				break
+			}
+			if v, ok := strings.CutPrefix(a, "--exclude-dir="); ok {
+				pats = append(pats, v)
+			} else if a == "--exclude-dir" && i+1 < len(argv) {
+				pats = append(pats, argv[i+1])
+				i++
+			}
+		}
+	case "tar":
+		for i := 1; i < len(argv); i++ {
+			a := argv[i]
+			if v, ok := strings.CutPrefix(a, "--exclude="); ok {
+				pats = append(pats, v)
+			} else if a == "--exclude" && i+1 < len(argv) {
+				pats = append(pats, argv[i+1])
+				i++
+			}
+		}
+	case "find":
+		hasPrune := false
+		for _, a := range argv[1:] {
+			if a == "-prune" {
+				hasPrune = true
+				break
+			}
+		}
+		if !hasPrune {
+			break
+		}
+		for i := 1; i < len(argv); i++ {
+			if argv[i] == "-path" && i+1 < len(argv) {
+				pats = append(pats, argv[i+1])
+				i++
+			}
+		}
+	}
+	return pats
+}
+
+// chainExcludedByPattern reports whether pattern genuinely removes the
+// sprint store from a traversal rooted above it: the pattern must match
+// either the store (or an intervening directory between the root and the
+// store) by path, or that directory's bare name — the same two forms
+// grep --exclude-dir, find -path/-prune and tar --exclude accept.
+func chainExcludedByPattern(pattern, workDir string, chain []string) bool {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" || len(chain) == 0 {
+		return false
+	}
+	if strings.Contains(pattern, "/") {
+		for _, cand := range resolveCandidatePaths(workDir, pattern) {
+			candReal := resolvePathFollowSymlinks(cand)
+			for _, dir := range chain {
+				if candReal != "" && candReal == dir {
+					return true
+				}
+				if ok, _ := filepath.Match(cand, dir); ok {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, dir := range chain {
+		if ok, _ := filepath.Match(pattern, filepath.Base(dir)); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// gatewayLeaseTokenHint names the way on for a wholesale traversal refusal:
+// search the wanted sub-folder directly, or leave the store's folder out
+// with a flag the tool supports. It never names a token file — chain[0] is
+// the directory an exclude flag would actually need to name, the first one
+// below the refused root that leads down to the store.
+func gatewayLeaseTokenHint(chain []string, realStore string) string {
+	excludeName := ""
+	if len(chain) > 0 {
+		excludeName = filepath.Base(chain[0])
+	}
+	if excludeName == "" || excludeName == "." || excludeName == string(filepath.Separator) {
+		excludeName = filepath.Base(realStore)
+	}
+	return gatewayLeaseTokenRefusalMsg +
+		"Search the sub-folder you want instead, or leave " + excludeName +
+		" out of this one so the traversal never reaches the store (`grep -r --exclude-dir=" + excludeName +
+		"`, `find ... -path ... -prune`, `tar --exclude=" + excludeName +
+		"`); such a call runs once that folder is really left out.\n"
+}
+
+// storeChainFrom lists the directories from an immediate child of root down
+// to the sprint store itself, when root is a real ancestor of the store.
+// A tool's exclude flag only truly leaves the store out when it matches one
+// of these directories; nil means root is not an ancestor, so no exclude
+// flag can rescue the traversal.
+func (s sprintLeaseStoreSnapshot) storeChainFrom(root string) []string {
+	if s.realStore == "" {
+		return nil
+	}
+	realRoot := resolvePathFollowSymlinks(root)
+	if realRoot == "" || realRoot == s.realStore {
+		return nil
+	}
+	rel, err := filepath.Rel(realRoot, s.realStore)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	chain := make([]string, 0, len(parts))
+	cur := realRoot
+	for _, p := range parts {
+		if p == "" || p == "." {
+			continue
+		}
+		cur = filepath.Join(cur, p)
+		chain = append(chain, cur)
+	}
+	return chain
 }
 
 func (s sprintLeaseStoreSnapshot) isTokenFile(path string) bool {
