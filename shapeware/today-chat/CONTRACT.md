@@ -1797,10 +1797,11 @@ PASS TestTodayChatPreparation
 exit: 0
 
 ### A-183
-Browser. At phone width with only the chat open, a question that newly starts waiting on the person appears as one line above the chat input with the Needs you answer buttons, once for that question, and leaves when it is answered there. Answering keeps the existing owner-checked endpoint and rules.
+Browser. At phone width with only the chat open, a question that newly starts waiting on the person appears as one line above the chat input with the Needs you answer buttons, once for that question, and leaves when it is answered there. A question that was already open when the page loads shows there the same way, without a sound, also when the Needs you list is turned off. Answering keeps the existing owner-checked endpoint and rules.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatAlertShowsAndAnswers
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatAlertShowsAndAnswers && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatAlertOpenAtLoad
 PASS TestTodayChatAlertShowsAndAnswers
+PASS TestTodayChatAlertOpenAtLoad
 ```
 exit: 0
 
