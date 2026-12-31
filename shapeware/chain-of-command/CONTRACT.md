@@ -1587,6 +1587,88 @@ PASS TestGatewaySprintLeaseStaysLocal
 ```
 exit: 0
 
+### A-170
+Preview is read-only and proposes supervisor, manager, builder and assistant from the active fleet, with level provenance and fallback warnings. Steward is advice only: a person uses the printed `bashy steward start --agent AGENT` and attended authorization prompts. The plan identifies the proposal. MCP may preview.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewFullFleet && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewSingleAgentFleetReuses && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewUnknownLevelAgent && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewL3OnlyFleetFallsBackWithDistinctSeats && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewNoActiveMemberLeavesSeatsVacant && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewEmptyFleet && session gotest github.com/qiangli/yoke/pkg/team TestSetupPreviewCLIJSON && session gotest github.com/qiangli/yoke/pkg/team TestSetupStandingEvidenceAndRanking
+PASS TestSetupPreviewFullFleet
+PASS TestSetupPreviewSingleAgentFleetReuses
+PASS TestSetupPreviewUnknownLevelAgent
+PASS TestSetupPreviewL3OnlyFleetFallsBackWithDistinctSeats
+PASS TestSetupPreviewNoActiveMemberLeavesSeatsVacant
+PASS TestSetupPreviewEmptyFleet
+PASS TestSetupPreviewCLIJSON
+PASS TestSetupStandingEvidenceAndRanking
+```
+exit: 0
+
+### A-171
+A verified person in a plain terminal may apply the exact current plan; a plan id alone is not authorization. Agents, MCP and gateway requests cannot apply, undo or run benchmarks. State and proposal are revalidated; stale plans and unauthorized callers are refused before writes. Reapplying an unchanged proposal, including a fresh plan or an empty fleet, leaves the saved roster and undo history unchanged. Preview warns in text and JSON when an existing holder, scope or parent will change, including the assistant. An apply and its undo touch only seats that need changes and preserve unrelated role properties.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyCreatesChainAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyIsIdempotent && session gotest github.com/qiangli/yoke/pkg/team TestSetupFreshUnchangedAndEmptyDoNotWrite && session gotest github.com/qiangli/yoke/pkg/team TestSetupReplacementWarningsAndSubset && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyStalePlanIDRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyUnauthorizedActorRefusedWithoutWrites && session gotest github.com/qiangli/yoke/pkg/team TestSetupPersonCommandRefusesAndPreviewRemainsAvailable && session gotest github.com/qiangli/yoke/pkg/team TestSetupPlanRejectsChangedPriorRole && session gotest github.com/qiangli/yoke/pkg/team TestSetupPlanBindsModel && session gotest github.com/qiangli/yoke/pkg/team TestSetupRejectsIncompatibleFlags
+PASS TestSetupApplyCreatesChainAndAssistant
+PASS TestSetupApplyIsIdempotent
+PASS TestSetupFreshUnchangedAndEmptyDoNotWrite
+PASS TestSetupReplacementWarningsAndSubset
+PASS TestSetupApplyStalePlanIDRefused
+PASS TestSetupApplyUnauthorizedActorRefusedWithoutWrites
+PASS TestSetupPersonCommandRefusesAndPreviewRemainsAvailable
+PASS TestSetupPlanRejectsChangedPriorRole
+PASS TestSetupPlanBindsModel
+PASS TestSetupRejectsIncompatibleFlags
+```
+exit: 0
+
+### A-172
+Apply validates and saves the touched roles, assistant and undo record atomically. Mutation or save failure leaves the roster unchanged. Undo atomically restores prior roles and the former assistant, including unset; unchanged preexisting outside dependents are preserved, while changed roles or new or changed dependents cause the entire undo to be refused without mutation. Older undo records remain conservative. An undo cannot be used twice.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupApplySaveFailureLeavesRosterUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupApplyMutationFailureLeavesRosterUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoSaveFailureLeavesRosterAndRecordUnchanged && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRestoresFreshlyCreatedRolesAndAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRestoresPriorAssistant && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRejectsReuse && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoSkipsManuallyChangedRole && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRefusesWhenDependentRoleAdded && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoRejectsAgentBeforeWrite && session gotest github.com/qiangli/yoke/pkg/team TestSetupUndoPreexistingOutsideDependents
+PASS TestSetupApplySaveFailureLeavesRosterUnchanged
+PASS TestSetupApplyMutationFailureLeavesRosterUnchanged
+PASS TestSetupUndoSaveFailureLeavesRosterAndRecordUnchanged
+PASS TestSetupUndoRestoresFreshlyCreatedRolesAndAssistant
+PASS TestSetupUndoRestoresPriorAssistant
+PASS TestSetupUndoRejectsReuse
+PASS TestSetupUndoSkipsManuallyChangedRole
+PASS TestSetupUndoRefusesWhenDependentRoleAdded
+PASS TestSetupUndoRejectsAgentBeforeWrite
+PASS TestSetupUndoPreexistingOutsideDependents
+```
+exit: 0
+
+### A-173
+Benchmark preview reports costs and provenance from comparable local history, or not known when incomplete, and warns about uncalibrated packs. Floor is a calibrated baseline but certify does not support it; steer is the only supported calibrated pack. A verified person must separately confirm the current plan to run it. No supported calibrated pack means refusal.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkPreviewWarnsUncalibratedPacksAndCostNotKnown && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkUnknownAgentRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkApplyRefusesWithoutCalibratedPacks && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkApplyRunsOnlyCalibratedPacksViaFakeRunner && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkApplyStalePlanIDRefused && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkDeniesUnverifiedWithoutRunner && session gotest github.com/qiangli/yoke/pkg/team TestSetupBenchmarkBindsCostPacksAndQueriesOnce && session gotest github.com/qiangli/yoke/pkg/team TestBenchmarkHistoryComparableAndIncomplete && session gotest github.com/qiangli/yoke/pkg/team TestBenchmarkCommandTreeAndJSONWithFakeExecutable
+PASS TestSetupBenchmarkPreviewWarnsUncalibratedPacksAndCostNotKnown
+PASS TestSetupBenchmarkUnknownAgentRefused
+PASS TestSetupBenchmarkApplyRefusesWithoutCalibratedPacks
+PASS TestSetupBenchmarkApplyRunsOnlyCalibratedPacksViaFakeRunner
+PASS TestSetupBenchmarkApplyStalePlanIDRefused
+PASS TestSetupBenchmarkDeniesUnverifiedWithoutRunner
+PASS TestSetupBenchmarkBindsCostPacksAndQueriesOnce
+PASS TestBenchmarkHistoryComparableAndIncomplete
+PASS TestBenchmarkCommandTreeAndJSONWithFakeExecutable
+```
+exit: 0
+
+### A-174
+Offline LiveBench public and Epoch AI internal rows require attribution, date, licence, comparable release, metric, harness and effort, and valid normalized scores. Only trusted measured or shipped references bracket an unknown model. The conservative lower level is used; below all references warns and floors at L1, and absent references stay unknown. Local measurements and shipped levels are preserved. Evidence and brackets appear in text and JSON.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardBracketsBetweenKnownReferences && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardBelowAllReferencesIsL1 && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardAboveAllReferencesWarnsIncomplete && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardDisagreementAcrossBoardsTakesLower && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardRejectsUnclearedHost && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardRequiresAttribution && session gotest github.com/qiangli/yoke/pkg/team TestSetupLeaderboardNeverReplacesKnownModel && session gotest github.com/qiangli/yoke/pkg/team TestLeaderboardRefusalsAndComparability && session gotest github.com/qiangli/yoke/pkg/team TestLeaderboardEvidenceTextAndJSON && session gotest github.com/qiangli/yoke/pkg/team TestSetupSeatsUseOfflineEvidenceAndRevalidate
+PASS TestSetupLeaderboardBracketsBetweenKnownReferences
+PASS TestSetupLeaderboardBelowAllReferencesIsL1
+PASS TestSetupLeaderboardAboveAllReferencesWarnsIncomplete
+PASS TestSetupLeaderboardDisagreementAcrossBoardsTakesLower
+PASS TestSetupLeaderboardRejectsUnclearedHost
+PASS TestSetupLeaderboardRequiresAttribution
+PASS TestSetupLeaderboardNeverReplacesKnownModel
+PASS TestLeaderboardRefusalsAndComparability
+PASS TestLeaderboardEvidenceTextAndJSON
+PASS TestSetupSeatsUseOfflineEvidenceAndRevalidate
+```
+exit: 0
+
 ### A-175
 The command `bashy steward start --agent NAME --ask` files one expiring question in Needs you. It identifies the member, seat, current epoch and action. Filing alone leaves the seat, service configuration and launcher unchanged.
 ```console
