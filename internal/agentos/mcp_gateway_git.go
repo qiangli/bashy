@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/qiangli/yoke/pkg/atlas"
@@ -102,9 +101,10 @@ func gatewayGitConfineRoot(ctx context.Context) string {
 }
 
 // gatewayGitReadOutput makes a lowered read safe to hand to a vendor
-// assistant: host secrets and credential shapes are masked with the
-// existing redaction, terminal control characters are dropped, and the
-// size is bounded with the cut said aloud.
+// assistant: terminal control text is dropped first, so that it cannot
+// divide a credential; host secrets and credential shapes are then masked
+// with the shared redaction, and the size is bounded with the cut said
+// aloud.
 func gatewayGitReadOutput(stdout, stderr string) (string, string) {
 	scrub := onceScrubber()
 	shapes := secrets.NewRedactor()
@@ -112,13 +112,13 @@ func gatewayGitReadOutput(stdout, stderr string) (string, string) {
 		shapes = nil
 	}
 	clean := func(body string) string {
+		body = secrets.StripControl(body)
 		if scrub != nil {
 			body = scrub.String(body)
 		}
 		if shapes != nil {
 			body = string(shapes.Redact([]byte(body)))
 		}
-		body = dropControl(body)
 		if len(body) > gitReadOutputLimit {
 			cut := trimPartialRune(body[:gitReadOutputLimit])
 			body = fmt.Sprintf("%s\n[cut: git output limited to %d bytes, remaining output omitted. Run git at the machine.]\n", strings.TrimRight(cut, "\r\n"), gitReadOutputLimit)
@@ -136,21 +136,4 @@ func trimPartialRune(cut string) string {
 		cut = cut[:len(cut)-1]
 	}
 	return cut
-}
-
-// dropControl removes terminal control characters (ESC sequences included)
-// from output a model reads, keeping newlines and tabs.
-func dropControl(body string) string {
-	if !strings.ContainsFunc(body, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
-		return body
-	}
-	var b strings.Builder
-	b.Grow(len(body))
-	for _, r := range body {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
 }
