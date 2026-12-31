@@ -114,3 +114,32 @@ func TestGatewayAnswersMaskedShellOutputKept(t *testing.T) {
 		t.Errorf("shell output at the machine, through the shell: %v %q %q", err, out, errOut)
 	}
 }
+
+// IDs in tool output must survive both transports so the next call can use them.
+func TestGatewayAnswerKeepsIdentifiers(t *testing.T) {
+	const text = "request_id: 41567caec1196bea575749df10798740\n" +
+		"task_id: f183c60f-b21a-53b4-ae15-15726c9ce0f7\n" +
+		"sprint #1010 · ce59e84d-a086-5fa3-903d-f11f104a458a\n" +
+		"commit fa91284016ca04bea3e45ae63d7a61cda783cac1\n" +
+		"host: plan-desk-0123456789abcdef\n"
+	const want = text
+	ctx, connect := mcpOutpostGatewayServer(t, "")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := mcpSessionCall(t, ctx, connect(mcpGatewayTransport{"live-identifiers", "live-identifiers"}), "run_tool", map[string]any{"name": "cat", "args": []string{"notes.txt"}, "dir": dir})
+	raw, _ := json.Marshal(res.StructuredContent)
+	var live yokemcp.RunToolOutput
+	if err := json.Unmarshal(raw, &live); err != nil || live.ExitCode != 0 || live.Stdout != want {
+		t.Errorf("live answer: %v %s", err, raw)
+	}
+
+	t.Chdir(dir)
+	var pulled, errout bytes.Buffer
+	if code := dispatchGateway(ctx, []string{"run", "--caller", "member", "--", "cat", "notes.txt"}, &pulled, &errout); code != 0 || pulled.String() != want {
+		t.Errorf("pulled answer: %d %q %q", code, &pulled, &errout)
+	}
+
+}
