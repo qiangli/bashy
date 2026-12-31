@@ -61,7 +61,7 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
 	github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d // indirect
 	github.com/qiangli/gfy v0.0.0-20261121101804-aab4f6fad5be // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261231011219-fbae1af3e026 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261231011413-2e9ca2105fcc // indirect
 	github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/qiangli/yoke/pkg/provider v0.0.0-20261226210835-0435cbe6a378 // indirect
 	github.com/richardlehane/mscfb v1.0.8 // indirect
@@ -169,7 +169,7 @@ replace github.com/ugorji/go v1.1.4 => github.com/ugorji/go v1.2.14
 
 // S488: cross-module replacements are not inherited from yoke or Outpost.
 // Keep the shipped engine, file manager, and mesh on their permissive forks.
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261231011219-fbae1af3e026
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261231011413-2e9ca2105fcc
 
 replace github.com/hashicorp/go-multierror => github.com/qiangli/yoke/external/multierror v0.0.0-20261226210835-0435cbe6a378
 
@@ -187,7 +187,7 @@ replace github.com/mattn/go-runewidth => github.com/qiangli/yoke/external/runewi
 
 require (
 	github.com/qiangli/bash v0.0.0-20261229085739-ea63272d798b
-	github.com/qiangli/yoke v0.0.0-20261231011219-fbae1af3e026
+	github.com/qiangli/yoke v0.0.0-20261231011413-2e9ca2105fcc
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/net v0.64.0
@@ -200,4 +200,4 @@ replace github.com/qiangli/yoke/pkg/oci => github.com/qiangli/yoke/pkg/oci v0.0.
 
 // bashy git needs the changes in this copy (Sprint 980); a replace is not
 // passed on by the module that declares it.
-replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261231011219-fbae1af3e026
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261231011413-2e9ca2105fcc

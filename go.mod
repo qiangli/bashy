@@ -61,7 +61,7 @@ replace github.com/ugorji/go v1.1.4 => github.com/ugorji/go v1.2.14
 
 // S488: cross-module replacements are not inherited from yoke or Outpost.
 // Keep the shipped engine, file manager, and mesh on their permissive forks.
-replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261231011219-fbae1af3e026
+replace github.com/go-git/go-billy/v5 => github.com/qiangli/yoke/external/go-billy v0.0.0-20261231011413-2e9ca2105fcc
 
 replace github.com/hashicorp/go-multierror => github.com/qiangli/yoke/external/multierror v0.0.0-20261226210835-0435cbe6a378
 
@@ -107,9 +107,9 @@ require (
 	github.com/qiangli/coreutils v0.0.0-20261227184248-bf5bb226857d
 	github.com/qiangli/ycode v0.3.1-dev.0.20261230201009-292dff6be2ea
 	github.com/qiangli/ycode/examples/genie v0.0.0
-	github.com/qiangli/yoke v0.0.0-20261231011219-fbae1af3e026
+	github.com/qiangli/yoke v0.0.0-20261231011413-2e9ca2105fcc
 	github.com/qiangli/yoke/external/otel v0.0.0-20261226210835-0435cbe6a378
-	github.com/qiangli/yoke/pkg/core v0.0.0-20261231011219-fbae1af3e026
+	github.com/qiangli/yoke/pkg/core v0.0.0-20261231011413-2e9ca2105fcc
 	github.com/rjeczalik/notify v0.9.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -625,4 +625,4 @@ replace github.com/qiangli/bashy/custom => ./custom
 
 // bashy git needs the changes in this copy (Sprint 980); a replace is not
 // passed on by the module that declares it.
-replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261231011219-fbae1af3e026
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20261231011413-2e9ca2105fcc
