@@ -1875,7 +1875,7 @@ PASS TestWorkerDoesNotSpeakForItsManagersSession
 exit: 0
 
 ### A-198
-A new personal assistant is a handover, not only another name. When the owner changes the assistant, every running session of the old one is asked for a note; the change does not wait for it. The new assistant gets the chat so far and the newest note of the seat, marked as a report and not as the owner's words
+A new personal assistant is a handover, not only another name. When the owner changes the assistant, every running session of the old one is asked for a note; the change does not wait for it. The new assistant gets the chat so far and the newest note of each of the last two before it, marked as a report and not as the owner's words
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestOldAssistantIsAskedForItsNote && session gotest github.com/qiangli/yoke/pkg/meet TestNewAssistantReadsTheNote
 PASS TestOldAssistantIsAskedForItsNote
