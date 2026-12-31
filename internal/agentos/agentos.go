@@ -569,6 +569,7 @@ func wireWebConsole() {
 	// shows only names the timeline happens to mention, which looks like a
 	// quiet fleet rather than a missing hook.
 	wireMessageBoard()
+	webconsole.WaitNotice = membernotify.WaitNotice()
 }
 
 // Dispatch handles AgentOS front-door subcommands that are not shell scripts —

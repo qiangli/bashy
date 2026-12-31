@@ -81,8 +81,18 @@ and leaves when the question is answered. A short sound made in the page
 and, where the browser has it, a vibration mark its arrival, only after
 the person has touched the page once, with an on/off choice that is
 remembered. Questions already waiting when the page loads and questions
-still waiting at an agent make no sound. Nothing here answers, widens who
-may answer, or notifies while the page is closed.
+still waiting at an agent make no sound. Nothing here answers or widens who
+may answer.
+
+While no chat is in front here or on a paired phone, this computer shows one desktop notice for a
+question an agent's terminal asks. It comes about ten seconds after the
+question, so not when a chat in front has shown it or the person has answered
+it, and it waits while somebody types in that terminal. It names the agent
+only, never the question or a command, and nothing is answered from it. Each
+question is announced once, also when it is handed over as its own request. A
+terminal that is only quiet gets no notice. The person turns it off and on
+with `bashy notify waiting off` and `on`; their quiet hours apply. Only the
+console on its usual address sends it.
 
 Only people who may type in an agent's terminal see its waits in chat
 and Needs you. After a few seconds at a still prompt, both views show
@@ -2226,5 +2236,19 @@ A question handed over this way is listed once, not again from the screen. Anoth
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayWaitHandedOverQuestionShowsOnce
 PASS TestTodayWaitHandedOverQuestionShowsOnce
+```
+exit: 0
+
+### A-229
+A question in an agent's terminal that no chat in front has shown is announced once on the desktop, with the agent's name only: not when it was answered in time, not while somebody types there, not for a quiet terminal, and not twice when it was handed over as its own request. The person's off switch and quiet hours are respected.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestWaitNoticeOncePerQuestion && session gotest github.com/qiangli/yoke/pkg/webconsole TestWaitNoticeNotWhenAnswered && session gotest github.com/qiangli/yoke/pkg/webconsole TestWaitNoticeNotWhenTheChatShowedIt && session gotest github.com/qiangli/yoke/pkg/webconsole TestWaitNoticeSharedAndMissedReads && session gotest github.com/qiangli/yoke/pkg/webconsole TestWaitNoticeHandedOverQuestionOnce && session gotest github.com/qiangli/yoke/pkg/webconsole TestWaitNoticeWaitsWhileThePersonTypes && session gotest ./internal/membernotify TestWaitingNoticeSetting
+PASS TestWaitNoticeOncePerQuestion
+PASS TestWaitNoticeNotWhenAnswered
+PASS TestWaitNoticeNotWhenTheChatShowedIt
+PASS TestWaitNoticeSharedAndMissedReads
+PASS TestWaitNoticeHandedOverQuestionOnce
+PASS TestWaitNoticeWaitsWhileThePersonTypes
+PASS TestWaitingNoticeSetting
 ```
 exit: 0

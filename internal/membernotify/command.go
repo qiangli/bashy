@@ -35,7 +35,7 @@ browser view of delivered alerts, run notify status --web --serve.
 Use notify open KIND REF to review an item at its source. Approve and deny
 take the reviewed approval's token. Use notify reply ROOM TEXT for a
 one-line reply in a native room that can accept posts without a model.`
-	root.AddCommand(statusCmd(), routesCmd(routes), deliverCmd(routes), openCmd(),
+	root.AddCommand(statusCmd(), routesCmd(routes), deliverCmd(routes), waitingCmd(), openCmd(),
 		decisionCmd("approve", ask.VerdictAllow), decisionCmd("deny", ask.VerdictDeny), replyCmd())
 }
 
