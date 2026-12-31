@@ -46,11 +46,11 @@ github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINE
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 h1:Jamvg5psRIccs7FGNTlIRMkT8wgtp5eCXdBlqhYGL6U=
 github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/qiangli/yoke v0.0.0-20261231012250-a463ea923d03 h1:5WzUZWVwAxCU+rdeylyzF7CEfDPv1tXrl6igGd46HS0=
-github.com/qiangli/yoke v0.0.0-20261231012250-a463ea923d03/go.mod h1:kgTt21pUKeFxXrwmih5MXQGkfM4ksyOTbq+QQ92VYXk=
-github.com/qiangli/yoke/external/go-git v0.0.0-20261231012250-a463ea923d03 h1:O5mOU25WTDrIwgBGzw/kcCpIis+AX+G0joaYKeSlmxQ=
-github.com/qiangli/yoke/external/go-git v0.0.0-20261231012250-a463ea923d03/go.mod h1:5JEMWnW0FR0eBi5dqD+ngU4xUiHiXfN7P7iGh77SEX8=
-github.com/qiangli/yoke/pkg/core v0.0.0-20261231012250-a463ea923d03/go.mod h1:ybqhQETcbitiU5EPDjB2sj0KwOiB8KzE9wdeukQC5ZM=
+github.com/qiangli/yoke v0.0.0-20261231070640-6adc8dd5bd66 h1:Vzg3NKIUuMYNNSC3+INCSNJHxdo3mQp1hPbfjqZQnBk=
+github.com/qiangli/yoke v0.0.0-20261231070640-6adc8dd5bd66/go.mod h1:uSgvS1b8BbBTD4MzvI6OC107RLZ+h9hGXSMspqiIH30=
+github.com/qiangli/yoke/external/go-git v0.0.0-20261231070640-6adc8dd5bd66 h1:SMffrwYyxnoxa2Hl27HCBGdZcGRQav44PFcl7r9uLpg=
+github.com/qiangli/yoke/external/go-git v0.0.0-20261231070640-6adc8dd5bd66/go.mod h1:5JEMWnW0FR0eBi5dqD+ngU4xUiHiXfN7P7iGh77SEX8=
+github.com/qiangli/yoke/pkg/core v0.0.0-20261231070640-6adc8dd5bd66/go.mod h1:ybqhQETcbitiU5EPDjB2sj0KwOiB8KzE9wdeukQC5ZM=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
 github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=
 github.com/sergi/go-diff v1.4.0 h1:n/SP9D5ad1fORl+llWyN+D6qoUETXNZARKjyY2/KVCw=
