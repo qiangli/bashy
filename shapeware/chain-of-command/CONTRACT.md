@@ -1587,35 +1587,6 @@ PASS TestGatewaySprintLeaseStaysLocal
 ```
 exit: 0
 
-### A-180
-Every agent has a boss resolved by one function (`team.BossOf`) that never returns none: on a sprint its manager (or assigned boss); outside a sprint the running agent that gave the work, else the running steward (also for a session the owner opened), else the running personal assistant, else the owner. No agent is its own boss and there are no cycles: `BossOf` never returns a boss whose own chain leads back to the caller through running or idle rows (for starters or assigned bosses), falling back to the next safe seat above (steward, assistant, owner). Requests (`RouteRequest`) and Team page reporting (`Reporting`) follow this same rule.
-```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestBossOf && session gotest github.com/qiangli/yoke/pkg/team TestReviewLiveStarterCycle && session gotest github.com/qiangli/yoke/pkg/team TestBossOfCycles && session gotest github.com/qiangli/yoke/pkg/team TestRouteRequestFollowsBoss && session gotest github.com/qiangli/yoke/pkg/team TestReportingFollowsBoss
-PASS TestBossOf
-PASS TestReviewLiveStarterCycle
-PASS TestBossOfCycles
-PASS TestRouteRequestFollowsBoss
-PASS TestReportingFollowsBoss
-```
-exit: 0
-
-### A-181
-When the steward seat is held under a session name, `members()`, `Reporting()` and `/api/team` resolve the steward's member from the steward session record when its supervisor is live and its epoch equals the seat's epoch, showing that member as working with seats `[steward]`. A different epoch, a dead supervisor or no record leaves display unchanged, and seat authority and fencing stay on the session.
-```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestStewardMemberFromSessionRecord && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageRunningStewardSession
-PASS TestStewardMemberFromSessionRecord
-PASS TestTeamPageRunningStewardSession
-```
-exit: 0
-
-### A-187
-Browser. The chat link of a member on `/team/` opens a session that takes messages, with the message box ready. A one-shot, such as the turn that answers the person right now, or a stopped session is opened only when the member has no other. The link a phone gets finds the member's own window too, also while the window holds a role, and the message goes to that window. Members with alike names each open their own chat. Background work takes no messages and has no terminal: its chat says so, and names the one it reports to, or the assistant, only if that one takes messages.
-```console
-$ session gotest github.com/qiangli/yoke/pkg/team TestTeamVisibleGroupWork && session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowMemberKey && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChatLinkOpensTheMember
-PASS TestTeamVisibleGroupWork
-PASS TestTodayWindowMemberKey
-PASS TestTeamChatLinkOpensTheMember
-
 ### A-175
 The command `bashy steward start --agent NAME --ask` files one expiring question in Needs you. It identifies the member, seat, current epoch and action. Filing alone leaves the seat, service configuration and launcher unchanged.
 ```console
@@ -1659,5 +1630,45 @@ A paired phone viewing the vacant steward row sees “Change this on your comput
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPhoneEmptySteward
 PASS TestTeamPhoneEmptySteward
+```
+exit: 0
+
+### A-180
+Every agent has a boss resolved by one function (`team.BossOf`) that never returns none: on a sprint its manager (or assigned boss); outside a sprint the running agent that gave the work, else the running steward (also for a session the owner opened), else the running personal assistant, else the owner. No agent is its own boss and there are no cycles: `BossOf` never returns a boss whose own chain leads back to the caller through running or idle rows (for starters or assigned bosses), falling back to the next safe seat above (steward, assistant, owner). Requests (`RouteRequest`) and Team page reporting (`Reporting`) follow this same rule.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestBossOf && session gotest github.com/qiangli/yoke/pkg/team TestReviewLiveStarterCycle && session gotest github.com/qiangli/yoke/pkg/team TestBossOfCycles && session gotest github.com/qiangli/yoke/pkg/team TestRouteRequestFollowsBoss && session gotest github.com/qiangli/yoke/pkg/team TestReportingFollowsBoss
+PASS TestBossOf
+PASS TestReviewLiveStarterCycle
+PASS TestBossOfCycles
+PASS TestRouteRequestFollowsBoss
+PASS TestReportingFollowsBoss
+```
+exit: 0
+
+### A-181
+When the steward seat is held under a session name, `members()`, `Reporting()` and `/api/team` resolve the steward's member from the steward session record when its supervisor is live and its epoch equals the seat's epoch, showing that member as working with seats `[steward]`. A different epoch, a dead supervisor or no record leaves display unchanged, and seat authority and fencing stay on the session.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestStewardMemberFromSessionRecord && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageRunningStewardSession
+PASS TestStewardMemberFromSessionRecord
+PASS TestTeamPageRunningStewardSession
+```
+exit: 0
+
+### A-187
+Browser. The chat link of a member on `/team/` opens a session that takes messages, with the message box ready. A one-shot, such as the turn that answers the person right now, or a stopped session is opened only when the member has no other. The link a phone gets finds the member's own window too, also while the window holds a role, and the message goes to that window. Members with alike names each open their own chat. Background work takes no messages and has no terminal: its chat says so, and names the one it reports to, or the assistant, only if that one takes messages.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestTeamVisibleGroupWork && session gotest github.com/qiangli/yoke/pkg/meet TestTodayWindowMemberKey && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChatLinkOpensTheMember
+PASS TestTeamVisibleGroupWork
+PASS TestTodayWindowMemberKey
+PASS TestTeamChatLinkOpensTheMember
+```
+exit: 0
+
+### A-188
+Browser. On `/team/` the person sorts Assignments and Members by state, vendor, band, time worked, or sprint and story. Vendor, band and sprint show a heading with the number of members; who has none stands last. Time worked is the time since the work in hand began, longest first, and each row says it. A phone gets no story, so it sorts by sprint only. An open question stays when the order changes. The choice stays after a refresh and a reload. Organization keeps its tree. The record gives the band and still no model name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamSort && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageKnownMemberAndNoTokens
+PASS TestTeamSort
+PASS TestTeamPageKnownMemberAndNoTokens
 ```
 exit: 0
