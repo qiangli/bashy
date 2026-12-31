@@ -307,22 +307,20 @@ func gatewayGitConfineRoot(ctx context.Context) string {
 }
 
 // gatewayAwayMask masks an answer that leaves the machine through the
-// gateway: credential shapes by the shared rule. The redactor is not told
-// where its text goes, so it reads by the stricter rule: lines of a key
-// that come without its header are masked too, with what else has that
-// form.
+// gateway: the values this machine knows as its own (its sign-in variables,
+// what a vault projects, what an app minted), then credential shapes by the
+// shared rule. The redactor is not told where its text goes, so it reads by
+// the stricter rule: lines of a key that come without its header are masked
+// too, with what else has that form.
 func gatewayAwayMask(body string) string { return gatewayMaskText(body) }
 
 // gatewayMaskText is the shared rule the gateway asks. It is a variable so
 // that a test can put a weaker rule in its place and see the gateway's own
 // steps.
 var gatewayMaskText = func(body string) string {
-	shapes := secrets.NewRedactor()
-	if err := shapes.SetShapeMode(secrets.ShapeMask); err != nil {
-		return body
-	}
-	registerSprintLeaseTokens(shapes)
-	return string(shapes.Redact([]byte(body)))
+	redactor := secrets.EnvValueRedactor(os.Environ())
+	registerSprintLeaseTokens(redactor)
+	return string(redactor.Redact([]byte(body)))
 }
 
 // gatewayGitReadOutput makes a lowered read safe to hand to a vendor
