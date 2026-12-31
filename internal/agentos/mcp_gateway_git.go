@@ -148,12 +148,14 @@ func gatewayGitListing(args []string, plain ...string) bool {
 }
 
 // gatewayGitAway admits `git fetch [REMOTE]` and `git push REMOTE BRANCH`
-// with the listed options only, when the configuration shows that the call
-// talks to another computer and writes nothing here but remote-tracking
-// references. What it cannot show is a request: an unreadable configuration,
-// an address that is not http, https, ssh, git or host:path, in the remote or
-// in a url.*.insteadOf base, a helper or a program named for the remote, and
-// for a fetch pruning, a tag option or a refspec outside refs/remotes/.
+// with the listed options only, when REMOTE is a configured remote and the
+// configuration shows that the call talks to another computer and changes
+// nothing here but remote-tracking references; the person's own prune setting
+// removes only those. What it cannot show is a request: an address typed in
+// the command, an unreadable configuration, an address that is not http,
+// https, ssh, git or host:path, in the remote or in a url.*.insteadOf base, a
+// helper or a program named for the remote, and for a fetch pruneTags, tagOpt
+// or a refspec outside refs/remotes/.
 //
 // Not refused: core.sshCommand, core.askPass, core.gitProxy and
 // credential.helper in the person's own configuration. They are how an
@@ -174,7 +176,7 @@ func gatewayGitAway(dir string, push bool, args []string, options ...string) boo
 		return false
 	}
 	// A fetch that names no remote takes origin or the remote of a branch.
-	refused, want := []string{"vcs", "uploadpack", "prune", "prunetags", "tagopt"}, []string{"origin"}
+	refused, want := []string{"vcs", "uploadpack", "prunetags", "tagopt"}, []string{"origin"}
 	if push {
 		refused = []string{"vcs", "receivepack"}
 	}
@@ -199,8 +201,7 @@ func gatewayGitAway(dir string, push bool, args []string, options ...string) boo
 			return false
 		}
 	}
-	// A push may also name the address itself.
-	return !slices.ContainsFunc(want, func(name string) bool { return !remotes[name] }) || push && gatewayGitNetURL(names[0])
+	return !slices.ContainsFunc(want, func(name string) bool { return !remotes[name] })
 }
 
 // gatewayGitNetURL reports whether Git reaches u over the network with its

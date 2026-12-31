@@ -342,10 +342,12 @@ func TestGatewayGitMovingForms(t *testing.T) {
 		{"-C . push origin main", true}, {"-C . fetch origin", true}, {"--git-dir .git fetch origin", true}, {"--work-tree=. push origin main", true},
 		{"-c remote.origin.url=/tmp/repo push origin main", true},
 
-		// Push: one remote on another computer and one branch; --dry-run takes the same checks.
+		// Push: one configured remote on another computer and one branch; --dry-run takes the same checks.
+		// An address typed in the command is a request, also the address of a configured remote.
 		{"push origin main", false}, {"push box main", false}, {"push -u origin main", false}, {"push --set-upstream origin main", false},
-		{"push --dry-run origin main", false}, {"push -n origin main", false}, {"push https://example.org/repo main", false},
-		{"push ssh://git@example.org/repo main", false}, {"push git://example.org/repo main", false}, {"push git@example.org:team/repo.git main", false},
+		{"push --dry-run origin main", false}, {"push -n origin main", false}, {"push https://example.org/repo main", true},
+		{"push ssh://git@example.org/repo main", true}, {"push git://example.org/repo main", true}, {"push git@example.org:team/repo.git main", true},
+		{"push https://example.org/repo.git main", true}, {"push host:path main", true}, {"push -n https://example.org/repo main", true},
 		{"push . HEAD:main", true}, {"push ../repo HEAD:main", true}, {"push /tmp/repo HEAD:main", true}, {"push file:///tmp/repo HEAD:main", true},
 		{"push FILE:///tmp/repo main", true}, {"push file:/tmp/repo main", true}, {"push C:/repo main", true}, {"push ext::sh main", true},
 		{"push quilltest://example.org/repo main", true}, {"push hg://example.org/repo main", true}, {"push -n quilltest://example.org/repo main", true},
@@ -416,9 +418,10 @@ func TestGatewayGitMovingForms(t *testing.T) {
 		{name: "fetch include", config: away + "[include]\n\tpath = more\n", argv: fetch, request: true},
 		{name: "fetch helper", config: origin("vcs = x"), argv: fetch, request: true},
 		{name: "fetch sending program", config: origin("uploadpack = /tmp/x"), argv: fetch, request: true},
-		{name: "fetch prunes", config: origin("prune = true"), argv: fetch, request: true},
+		{name: "fetch prunes", config: origin("prune = true"), argv: fetch},
 		{name: "fetch prunes tags", config: origin("pruneTags = true"), argv: fetch, request: true},
-		{name: "fetch prunes everywhere", config: away, global: "[fetch]\n\tprune = true\n", argv: fetch, request: true},
+		{name: "fetch prunes everywhere", config: away, global: "[fetch]\n\tprune = true\n", argv: fetch},
+		{name: "fetch default prunes everywhere", config: away, global: "[fetch]\n\tprune = true\n", argv: bare},
 		{name: "fetch prunes tags everywhere", config: away + "[fetch]\n\tpruneTags = true\n", argv: fetch, request: true},
 		{name: "fetch tag option", config: origin("tagOpt = --tags"), argv: fetch, request: true},
 		{name: "fetch unknown scheme", config: "[remote \"origin\"]\n\turl = quilltest://example.org/repo\n", argv: fetch, request: true},
