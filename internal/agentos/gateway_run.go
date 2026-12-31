@@ -150,6 +150,10 @@ func dispatchGateway(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintf(stderr, "gateway policy: %v; check the host gateway defaults\n", err)
 		return 126
 	}
+	if leaseMsg := gatewayLeaseTokenRefusal(dir, argv); leaseMsg != "" {
+		fmt.Fprint(stderr, leaseMsg)
+		return 126
+	}
 	if gatewayGitMerge(argv) {
 		fmt.Fprintln(stderr, gatewayGitMergeAdvice)
 		return 126

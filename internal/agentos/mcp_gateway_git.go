@@ -111,6 +111,7 @@ func gatewayAwayMask(body string) string {
 	if err := shapes.SetShapeMode(secrets.ShapeMask); err != nil {
 		return body
 	}
+	registerSprintLeaseTokens(shapes)
 	return string(shapes.Redact([]byte(body)))
 }
 

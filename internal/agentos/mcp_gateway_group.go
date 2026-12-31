@@ -139,7 +139,9 @@ func gatewayGroupGate(policy *yokemcp.Policy) mcpsdk.Middleware {
 			}
 			argv := gatewayArgv(in)
 			var gitMsg string
-			if gatewayGitMerge(argv) {
+			if leaseMsg := gatewayLeaseTokenRefusal(in.Dir, argv); leaseMsg != "" {
+				gitMsg = leaseMsg
+			} else if gatewayGitMerge(argv) {
 				gitMsg = gatewayGitMergeAdvice + "\n"
 			} else if argv[0] == "git" && p.table.Override("git") == "" {
 				gitMsg = gatewayGitEnvRefusal(in.Env)
@@ -308,6 +310,10 @@ func (p *gatewayPlan) dispatch(in yokemcp.RunToolInput) func(interp.ExecHandlerF
 				if group == "" || group == "undeclared" {
 					return interp.ExitStatus(127)
 				}
+				return interp.ExitStatus(126)
+			}
+			if leaseMsg := gatewayLeaseTokenRefusal(hc.Dir, args); leaseMsg != "" {
+				fmt.Fprint(hc.Stderr, leaseMsg)
 				return interp.ExitStatus(126)
 			}
 			start := time.Now()
