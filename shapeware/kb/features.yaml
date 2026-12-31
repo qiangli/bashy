@@ -1,0 +1,33 @@
+# kb feature list (shapeware v0.1)
+- id: kb-search-mode
+  effort: 5
+  status: tbd
+  intent: kb search supports --mode auto|lexical|semantic|hybrid with weighted fusion, nonsense abstention, and one-line lexical fallback when no verified model is present.
+  acceptance:
+    - A-01 verifies missing and corrupted model fallback with no network fetch.
+- id: kb-prepare-model
+  effort: 5
+  status: tbd
+  intent: bashy kb prepare downloads the pinned MIT bge-small-en-v1.5 model once into BASHY_HOME, checks SHA-256, shows size and licence, and indexes pages into the shared documents.db kb collection.
+  acceptance:
+    - A-01 and A-05 verify SHA-256 enforcement and incremental update/trim.
+- id: kb-bounded-sync
+  effort: 3
+  status: tbd
+  intent: kb search updates changed page vectors within a ~2s budget and short lock wait, otherwise serves existing vectors and reports out-of-date count without failing.
+  acceptance:
+    - A-02 verifies budget expiry and lock contention behaviour.
+- id: kb-ring-isolation-and-forget
+  effort: 3
+  status: tbd
+  critical: true
+  intent: Shared documents.db never leaks hits across host, repo, or agent rings, and forgetting a page physically deletes its vectors.
+  acceptance:
+    - A-03 verifies zero cross-ring and cross-principal leakage.
+    - A-04 verifies forgotten-page vectors are absent from documents.db.
+- id: kb-search-mcp
+  effort: 3
+  status: tbd
+  intent: The kb_search MCP tool shares parameters and JSON result with bashy kb search --json and passes a real MCP CallTool test.
+  acceptance:
+    - A-06 verifies a real MCP client CallTool round-trip.
