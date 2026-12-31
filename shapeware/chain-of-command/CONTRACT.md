@@ -1754,3 +1754,11 @@ PASS TestTeamSort
 PASS TestTeamPageKnownMemberAndNoTokens
 ```
 exit: 0
+
+### A-189
+Browser. Members and Organization show one row per agent, with its sessions and sprints inside that row. Assignments may show one line per sprint. Sorting, counts, chat destination, questions, the reporting tree and phone visibility limits remain intact.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamOneRowPerAgent
+PASS TestTeamOneRowPerAgent
+```
+exit: 0
