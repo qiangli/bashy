@@ -472,11 +472,21 @@ func newStewardWindowCmd() *cobra.Command {
 // meet adapter (yoke/meet) behave the same.
 type execStewardHost struct{ exe string }
 
-// ChangeConditional refuses until the child start and handover paths can
-// enforce the entire answered request at their final operation. The ordinary
-// Team controls continue to use Start and the existing switch hook.
-func (h execStewardHost) ChangeConditional(_ context.Context, _ meet.StewardConditionalChange, _ string) (string, error) {
-	return "", fmt.Errorf("conditional steward changes are not supported by this host: the final operation cannot enforce the answered seat and binding")
+// ChangeConditional executes in the authenticated page's process. The final
+// acquisition rechecks the exact seat, owner, expiry, member and binding.
+func (h execStewardHost) ChangeConditional(ctx context.Context, change meet.StewardConditionalChange, _ string) (string, error) {
+	if change.Action != "claim the vacant steward seat" || !change.Authority.Vacant {
+		return "", fmt.Errorf("conditional steward changes cannot enforce running or occupied seats; ask again")
+	}
+	var out, logs bytes.Buffer
+	err := startStewardSession(ctx, &out, &logs, stewardStartOptions{
+		AgentName: change.Agent, StaleAfter: stewardHandoffStale, StopTimeout: 5 * time.Minute, NudgeWait: 10 * time.Minute,
+		conditionalAcquire: conditionalStewardAcquire(ctx, change, change.ExpiresAt, change.Owner),
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.String()), nil
 }
 
 func (h execStewardHost) Status(ctx context.Context) (meet.StewardStatus, error) {

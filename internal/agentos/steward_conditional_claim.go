@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qiangli/yoke/pkg/hostauth"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/principal"
 	"github.com/qiangli/yoke/pkg/steward"
@@ -39,7 +40,14 @@ func conditionalStewardAcquire(ctx context.Context, change meet.StewardCondition
 			return 0, fmt.Errorf("steward question already used; ask again")
 		}
 		used = true
-		if ctx == nil || strings.TrimSpace(actor) == "" || strings.TrimSpace(change.Agent) == "" || strings.TrimSpace(change.Binding) == "" || strings.TrimSpace(change.RequestID) == "" || (change.Origin != "page-sign-in" && !(strings.HasPrefix(change.Origin, "paired-phone:") && len(change.Origin) > len("paired-phone:"))) || change.Action != "claim the vacant steward seat" || !change.Authority.Vacant || expires.IsZero() || !time.Now().Before(expires) || candidate.Name != change.Agent || candidate.Binding != change.Binding {
+		owner, ownerErr := hostauth.CurrentUser()
+		originID := ""
+		for _, prefix := range []string{"page-sign-in:", "paired-phone:"} {
+			if strings.HasPrefix(change.Origin, prefix) {
+				originID = strings.TrimSpace(strings.TrimPrefix(change.Origin, prefix))
+			}
+		}
+		if ctx == nil || ownerErr != nil || owner == "" || actor != owner || change.Owner != owner || !expires.Equal(change.ExpiresAt) || originID == "" || strings.TrimSpace(actor) == "" || strings.TrimSpace(change.Agent) == "" || strings.TrimSpace(change.Binding) == "" || strings.TrimSpace(change.RequestID) == "" || change.Action != "claim the vacant steward seat" || !change.Authority.Vacant || expires.IsZero() || !time.Now().Before(expires) || candidate.Name != change.Agent || candidate.Binding != change.Binding {
 			return 0, fmt.Errorf("steward question invalid, expired, or changed; ask again")
 		}
 		who := steward.Self()
