@@ -1901,3 +1901,11 @@ PASS TestForemanNamedMail
 PASS TestStoppedMailbox
 ```
 exit: 0
+
+### A-201
+An empty foreman service has no agent to answer a stop. End it immediately even without the immediate-stop option. Do not ask it to wrap up, wait for a deadline or put it on the resume list. Give running agents their ordinary time.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamrun TestEmptyForemanStopsImmediately
+PASS TestEmptyForemanStopsImmediately
+```
+exit: 0
