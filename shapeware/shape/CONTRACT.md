@@ -623,7 +623,10 @@ exit: 0
 A candidate of an app with a build step (`scripts.build` in its root
 `package.json`) that fails to build is not verified, whatever its checks say.
 The message names the command and the first error line. The candidate cannot
-pass by changing or removing the app's build script.
+change what the build runs: one that changes or removes the app's
+`scripts.build`, its `prebuild` or `postbuild`, or `.npmrc` is refused with the
+name of what changed, also after a contract review. An app without a build step
+may gain its first one.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildFailureIsNotVerified
 PASS TestVerifyBuildFailureIsNotVerified
@@ -653,11 +656,16 @@ exit: 0
 ### S-72
 The build downloads no dependencies. It uses those installed in the app's own
 source checkout, never those of the candidate. When they are not installed, the
-refusal names the command and the folder; when the candidate changes the
-dependencies, it is refused.
+refusal names the command and the folder. The declared dependencies and the
+lockfiles are always compared with that checkout (with the current version when
+there is none); a candidate that changes them, by removing the last one too, is
+refused before any check. An app with no dependencies and no change needs no
+`node_modules`.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildUsesOnlyInstalledDependencies
 PASS TestVerifyBuildUsesOnlyInstalledDependencies
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildRefusesChangedDependencies
+PASS TestVerifyBuildRefusesChangedDependencies
 ```
 exit: 0
 
@@ -666,11 +674,14 @@ A build runs candidate code, so it runs only confined: no network, no home
 folder or keychains, writes only in its own clone, a fresh environment, and
 limits on time, memory and processes. A `package.json` that is a link is
 refused. Where a build cannot be confined (today: every system but macOS) the
-candidate is refused with that reason, never built open and never passed.
+candidate is refused with that reason, before its dependencies are looked at,
+never built open and never passed.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildIsConfined
 PASS TestVerifyBuildIsConfined
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildRefusesLinkedPackage
 PASS TestVerifyBuildRefusesLinkedPackage
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildUnconfinedRefusesBeforeDependencies
+PASS TestVerifyBuildUnconfinedRefusesBeforeDependencies
 ```
 exit: 0
