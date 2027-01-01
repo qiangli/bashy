@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -28,7 +29,7 @@ func isolateKBSessionOwnerEnv(t *testing.T) {
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_KB_DEFAULTS_DIR", t.TempDir())
 	t.Setenv("BASHY_KB_DIR", filepath.Join(t.TempDir(), "host-kb"))
-	for _, k := range []string{EnvGatewayCap, EnvGatewayCaller, "BASHY_APP_BOUNDARY", "BASHY_HOSTED", "BASHY_PRINCIPAL", "BASHY_KB_TASK"} {
+	for _, k := range []string{EnvGatewayCap, EnvGatewayCaller, "BASHY_GATEWAY_CLIENT", "BASHY_APP_BOUNDARY", "BASHY_HOSTED", "BASHY_PRINCIPAL", "BASHY_KB_TASK"} {
 		t.Setenv(k, "")
 	}
 	bus.SetGatewayRecord("", "")
@@ -391,13 +392,18 @@ func TestKBSessionContextOwnerOnly(t *testing.T) {
 			{"gateway_cap", map[string]string{EnvGatewayCap: "pure,read"}},
 			{"gateway_caller_visitor", map[string]string{EnvGatewayCaller: "visitor@example.test"}},
 			{"gateway_caller_any", map[string]string{EnvGatewayCaller: "owner@example.com"}},
+			{"gateway_client_only", map[string]string{"BASHY_GATEWAY_CLIENT": "Duet"}},
+			{"gateway_client_local_agent", map[string]string{"BASHY_GATEWAY_CLIENT": "Duet", "BASHY_PRINCIPAL": "dhnt:agent/codex"}},
+			{"gateway_cap_local_agent", map[string]string{EnvGatewayCap: "read", "BASHY_PRINCIPAL": "dhnt:agent/codex"}},
 			{"gateway_both", map[string]string{EnvGatewayCap: "read", EnvGatewayCaller: "other@example.test"}},
+			{"local_literal", map[string]string{"BASHY_PRINCIPAL": "local"}},
+			{"local_owner_literal", map[string]string{"BASHY_PRINCIPAL": "local-owner"}},
 			{"foreign_principal", map[string]string{"BASHY_PRINCIPAL": "other-person@example.test"}},
 			{"foreign_urn_person", map[string]string{"BASHY_PRINCIPAL": "dhnt:person/other-person"}},
 			{"foreign_urn_agent", map[string]string{"BASHY_PRINCIPAL": "dhnt:agent/helper@other-person@example.test"}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				for _, k := range []string{EnvGatewayCap, EnvGatewayCaller, "BASHY_APP_BOUNDARY", "BASHY_HOSTED", "BASHY_PRINCIPAL"} {
+				for _, k := range []string{EnvGatewayCap, EnvGatewayCaller, "BASHY_GATEWAY_CLIENT", "BASHY_APP_BOUNDARY", "BASHY_HOSTED", "BASHY_PRINCIPAL"} {
 					t.Setenv(k, "")
 				}
 				for k, v := range tc.env {
@@ -405,6 +411,17 @@ func TestKBSessionContextOwnerOnly(t *testing.T) {
 				}
 				if got := kbSessionContext("cobalt finch", root); got != "" {
 					t.Fatalf("kbSessionContext returned %q under %v", got, tc.env)
+				}
+				var cliOut, cliErr bytes.Buffer
+				if rc := runKBSessionContextCLI([]string{"--for", "cobalt finch", "--dir", root}, &cliOut, &cliErr); rc != 0 || cliOut.String() != "" || strings.Contains(cliErr.String(), "cobalt-finch") {
+					t.Fatalf("runKBSessionContextCLI returned rc=%d stdout=%q stderr=%q under %v", rc, cliOut.String(), cliErr.String(), tc.env)
+				}
+				cmd := schemaKBCmd()
+				var cmdOut bytes.Buffer
+				cmd.SetArgs([]string{"session-context", "--for", "cobalt finch", "--dir", root})
+				cmd.SetOut(&cmdOut)
+				if err := cmd.Execute(); err != nil || cmdOut.String() != "" {
+					t.Fatalf("direct kb session-context command returned err=%v out=%q under %v", err, cmdOut.String(), tc.env)
 				}
 				stdout, stderr, code := mcpKBSessionContext().Run(context.Background(), []string{"--for", "cobalt finch"}, "", root)
 				if code != 0 || stdout != "" || strings.Contains(stderr, "cobalt-finch") {
@@ -429,14 +446,30 @@ func TestKBSessionContextOwnerOnly(t *testing.T) {
 }
 
 type slowSessionReader struct {
-	ring string
-	wait time.Duration
+	ring    string
+	wait    time.Duration
+	release <-chan struct{}
+	started chan<- struct{}
+	calls   *atomic.Int32
 }
 
 func (s slowSessionReader) Ring() string    { return s.ring }
 func (s slowSessionReader) Forms() []string { return []string{kb.FormNote, kb.FormPage} }
 func (s slowSessionReader) Recall(_ recall.Query) ([]recall.Hit, error) {
-	time.Sleep(s.wait)
+	if s.calls != nil {
+		s.calls.Add(1)
+	}
+	if s.started != nil {
+		select {
+		case s.started <- struct{}{}:
+		default:
+		}
+	}
+	if s.release != nil {
+		<-s.release
+	} else {
+		time.Sleep(s.wait)
+	}
 	return []recall.Hit{{
 		Ring: s.ring, Kind: kb.TypeFact, ID: "kb:late-hit", Form: kb.FormPage,
 		Cue: "Late hit", Origin: kb.OriginAgent, Score: 10,
@@ -562,18 +595,20 @@ func TestKBSessionContextLimitsRulesAndTimeout(t *testing.T) {
 		isolateKBSessionOwnerEnv(t)
 		isolateUnifiedInbox(t)
 		isolateHintState(t)
-		for _, k := range []string{EnvGatewayCap, EnvGatewayCaller, "BASHY_APP_BOUNDARY", "BASHY_HOSTED", "BASHY_PRINCIPAL"} {
-			t.Setenv(k, "")
-		}
 		seedHintMail(t, inboxTestReader)
 
+		release := make(chan struct{})
 		prevReaders := kbSessionReaders
 		prevTimeout := kbSessionTimeout
 		kbSessionTimeout = 200 * time.Millisecond
 		kbSessionReaders = func(context.Context, string) []recall.Reader {
-			return []recall.Reader{slowSessionReader{ring: recall.RingRepo, wait: 2 * time.Second}}
+			return []recall.Reader{slowSessionReader{ring: recall.RingRepo, release: release}}
 		}
 		t.Cleanup(func() {
+			close(release)
+			for kbSessionReaderRunning.Load() {
+				time.Sleep(time.Millisecond)
+			}
 			kbSessionReaders = prevReaders
 			kbSessionTimeout = prevTimeout
 		})
@@ -600,6 +635,80 @@ func TestKBSessionContextLimitsRulesAndTimeout(t *testing.T) {
 		}
 		if !strings.Contains(hookOut.String(), "bashy inbox") {
 			t.Fatalf("timed-out KB read dropped mail hint: %s", hookOut.String())
+		}
+	})
+
+	t.Run("single_active_reader_blocked_then_released", func(t *testing.T) {
+		isolateKBSessionOwnerEnv(t)
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := kb.Open(filepath.Join(root, kb.RepoSub)).Write(&kb.Page{
+			Slug:        "amber-signal",
+			Type:        kb.TypeFact,
+			Title:       "Amber signal note",
+			Description: "Active reader release check",
+			Source:      &kb.Source{Origin: kb.OriginPerson},
+		}, "add"); err != nil {
+			t.Fatal(err)
+		}
+
+		var calls atomic.Int32
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		released := false
+		prevReaders := kbSessionReaders
+		prevTimeout := kbSessionTimeout
+		kbSessionTimeout = 40 * time.Millisecond
+		kbSessionReaders = func(ctx context.Context, r string) []recall.Reader {
+			if !released {
+				return []recall.Reader{slowSessionReader{ring: recall.RingRepo, release: release, started: started, calls: &calls}}
+			}
+			calls.Add(1)
+			return prevReaders(ctx, r)
+		}
+		t.Cleanup(func() {
+			if !released {
+				close(release)
+			}
+			for kbSessionReaderRunning.Load() {
+				time.Sleep(time.Millisecond)
+			}
+			kbSessionReaders = prevReaders
+			kbSessionTimeout = prevTimeout
+		})
+
+		if got := kbSessionContext("amber signal", root); got != "" {
+			t.Fatalf("blocked reader call returned %q, want empty", got)
+		}
+		<-started
+		if calls.Load() != 1 {
+			t.Fatalf("reader calls after first blocked call = %d, want 1", calls.Load())
+		}
+
+		startSecond := time.Now()
+		if got := kbSessionContext("amber signal", root); got != "" {
+			t.Fatalf("second call while blocked returned %q, want empty", got)
+		}
+		if elapsed := time.Since(startSecond); elapsed >= 20*time.Millisecond {
+			t.Fatalf("second call while reader blocked took %s, want immediate empty return", elapsed)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("second call started another reader goroutine: calls=%d, want 1", calls.Load())
+		}
+
+		released = true
+		close(release)
+		for kbSessionReaderRunning.Load() {
+			time.Sleep(time.Millisecond)
+		}
+
+		if got := kbSessionContext("amber signal", root); !strings.Contains(got, "amber-signal") {
+			t.Fatalf("call after release failed: %q", got)
+		}
+		if calls.Load() != 2 {
+			t.Fatalf("reader calls after release = %d, want 2", calls.Load())
 		}
 	})
 }
@@ -698,10 +807,11 @@ func TestSessionStartOrderAndErrorIndependence(t *testing.T) {
 		t.Fatalf("broken seat board disrupted order or dropped parts (warn=%d mail=%d kb=%d):\n%s", warnIdx, mailIdx, kbIdx, gotBrokenBoard)
 	}
 
-	// 3. Missing attributable inbox identity does not suppress knowledge on SessionStart.
-	t.Setenv("BASHY_INSTANCE", "not-a-valid-uuid")
-	gotNoReader := runHook("", "s-no-reader")
-	t.Setenv("BASHY_INSTANCE", "")
+	// 3. Failing to resolve the inbox reader does not suppress knowledge on SessionStart.
+	if _, _, rerr := resolveHintReader("no-such-identity-xyz-404"); rerr == nil {
+		t.Fatal("expected resolveHintReader to fail for unregistered identity")
+	}
+	gotNoReader := runHook("no-such-identity-xyz-404", "s-no-reader")
 	if !strings.Contains(gotNoReader, "cedar-sparrow") {
 		t.Fatalf("resolveHintReader error suppressed KB session context: %q", gotNoReader)
 	}
