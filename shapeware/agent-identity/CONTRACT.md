@@ -36,7 +36,8 @@ starts without a name is the agent `unnamed-agent`: never the person, and no
 seat, roster entry, contact rule, claim or message is held under that name
 (A-74). The same holds at every other start: a sprint worker, its successor
 after a takeover, a gateway worker and a background run, and for the name in
-`WEAVE_CONDUCTOR` (A-75). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
+`WEAVE_CONDUCTOR` (A-75). The contact scope limits an agent whichever
+signal names it, not `BASHY_AGENT` alone (A-76). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
 `BASHY_ADHOC_IDENTITY=off` switch keeps anonymous `claim list` available
@@ -628,5 +629,14 @@ PASS TestStartedSessionNameAtEveryStart
 PASS TestWeaveChildEnvDropsLauncherBashyAgentWithoutWorkerIdentity
 PASS TestEveryOtherStartDropsTheStarterName
 PASS TestBackgroundStartDropsTheStarterName
+```
+exit: 0
+
+### A-76
+The contact scope applies to a caller that is an agent by any signal: `BASHY_AGENT`, another name variable, an agent `BASHY_PRINCIPAL`, an instance or a detected harness. Such a caller reaches only the contacts a rule opens to it and cannot run the owner commands. A person at their own terminal, with no agent signal, stays unrestricted.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/contacts/book TestScopeAgentIsNamedByAnyAgentSignal && session gotest github.com/qiangli/yoke/pkg/contacts TestContactBook
+PASS TestScopeAgentIsNamedByAnyAgentSignal
+PASS TestContactBook
 ```
 exit: 0
