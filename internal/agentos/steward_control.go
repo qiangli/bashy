@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/steward"
@@ -270,6 +271,10 @@ func stewardSwitchInPlace(ctx context.Context, errW io.Writer, current stewardCh
 	res.Agent = next.Name
 	if strings.EqualFold(next.Name, sess.Agent) {
 		res.OK = true
+		return current, res
+	}
+	if err := bus.CheckRoleSession(next.Name); err != nil {
+		res.Error = err.Error()
 		return current, res
 	}
 	if err := preflightStewardAgent(next.Name, sess, opt); err != nil {

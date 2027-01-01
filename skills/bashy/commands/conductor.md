@@ -38,6 +38,11 @@ submit each story with the actual worker's evidence. Workers keep their own
 identities. When a reviewer is set, never accept your own sprint's stories
 or run `bashy sprint end`. Return the lease to the named reviewer.
 
+The owner must be able to message the sprint manager, steward and personal
+assistant. Open a conversation with `bashy chat -i --agent NAME` before taking
+a role or handing it to that member. A one-shot task cannot receive messages.
+Workers can still run one-shot tasks.
+
 Keep the board true while you work. A worker dispatched with `bashy sprint
 assign` is recorded on its story for you. When you do a story yourself, claim
 it the moment you start, `bashy sprint claim N STORY --owner MANAGER`, not

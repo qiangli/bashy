@@ -1949,9 +1949,11 @@ exit: 0
 ### A-220
 A sprint manager, personal assistant or steward must be reachable. A one-shot cannot take the role or receive it by handover. Refuse before changing the holder and show a command that opens the same member for messages. A live interactive session remains eligible even when the same member has a one-shot worker. Workers can still run one-shot tasks. On Team the manager’s chat link opens a writable conversation with that manager.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/weave TestReachableManager && session gotest github.com/qiangli/yoke/pkg/team TestReachableRole && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChatLinkOpensTheMember
+$ session gotest github.com/qiangli/yoke/pkg/weave TestReachableManager && session gotest github.com/qiangli/yoke/pkg/team TestReachableRole && session gotest github.com/qiangli/yoke/pkg/steward TestReachableSteward && session gotest ./internal/agentos TestReachableStewardSwitch && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChatLinkOpensTheMember
 PASS TestReachableManager
 PASS TestReachableRole
+PASS TestReachableSteward
+PASS TestReachableStewardSwitch
 PASS TestTeamChatLinkOpensTheMember
 ```
 exit: 0
