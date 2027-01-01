@@ -2575,3 +2575,19 @@ $ session gotest github.com/qiangli/yoke/pkg/meet TestGroupOneShotPrivateDirecto
 PASS TestGroupOneShotPrivateDirectory
 ```
 exit: 0
+
+### A-260
+Each group answer has a time limit (20 minutes by default). If it runs out, the page says “NAME did not answer (took too long)”. Other answers remain visible. A timeout is distinct from an ordinary stop.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupTurnTimeoutNote
+PASS TestGroupTurnTimeoutNote
+```
+exit: 0
+
+### A-261
+While a group reply is being prepared, the existing chat status names who is still writing. Finished and timed-out participants leave that status. A Cc reader never appears as writing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMGroupWritingAndTimeout
+PASS TestDOMGroupWritingAndTimeout
+```
+exit: 0
