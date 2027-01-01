@@ -2183,7 +2183,7 @@ PASS TestQuietTimeFallbackAndUrgentBypass
 exit: 0
 
 ### A-225
-Every minute in the console background sweep, without an agent or tokens, live sessions that take messages are checked against the configured stall thresholds. When the last completed turn ended more than 20 minutes ago and the session has no open message and no task, Team shows it as free with the time, without flagging a fault, and its manager or the steward is told once per free period. When a tool gives no real turn signal, nothing is done and its state is shown as unknown, never as a fault or free. Every step is recorded with time and reason and shown as the last step in `bashy team status --json`. A general switch and a per-session switch turn the check off.
+Every minute in the console background sweep, without an agent or tokens, live sessions that take messages are checked against the configured stall thresholds. When the last completed turn ended more than 20 minutes ago and the session has no open message and no task, Team shows it as free with the time, without flagging a fault, and its direct superior in the chain of command (or the steward) is told once per free period. When a tool gives no real turn signal, nothing is done and its state is shown as unknown, never as a fault or free. Every step is recorded with time and reason and shown as the last step in `bashy team status --json`. A general switch and a per-session switch turn the check off.
 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealFreeAndUnknown
@@ -2198,7 +2198,7 @@ PASS TestTeamHealSwitchAndStatusJSON
 exit: 0
 
 ### A-226
-After `chat steer` types a line into an eligible session, if the composer input line still visibly holds that exact unsent text within a few seconds, press Enter once at the source. In the 5-minute fallback sweep, only typed `EventSteer` deliveries count; a board message alone never leads to an Enter. Press Enter at most once per session and stall, reset only after an observed turn start, and only when all hold: the input line visibly holds the unsent text bashy typed itself, `looksLikeQuestionForm` and `ParseWait` and gate detection report no prompt or menu, nobody is typing, and the screen is unchanged at the moment of sending; otherwise record unknown and send no key. Keep system Enter off by default in a terminal a person attends. Working agents are left alone; the steward session is covered too. With no turn 2 minutes after Enter, tell the sender and the manager once and put one line in Needs you with a Restart button; bashy never restarts by itself.
+After `chat steer` types a line into an eligible session, if the composer input line still visibly holds that exact unsent text within a few seconds, press Enter once at the source. In the 5-minute fallback sweep, only typed `EventSteer` deliveries count; a board message alone never leads to an Enter. Press Enter at most once per session and stall, reset only after an observed turn start, and only when all hold: the input line visibly holds the unsent text bashy typed itself, `looksLikeQuestionForm` and `ParseWait` and gate detection report no prompt or menu, nobody is typing, and the screen is unchanged at the moment of sending; otherwise record unknown and send no key. Keep system Enter off by default in a terminal a person attends. Working agents are left alone; the steward session is covered too. With no turn 2 minutes after Enter, follow the existing chain of command (worker -> manager of its sprint -> supervisor -> steward -> personal assistant -> owner): tell only the one directly above the silent agent once, with what was seen and the exact command that resumes it, so that one decides about a restart; if that one is silent too after the same 2-minute window, tell the next one above; put one line in Needs you (with the Restart button) only when nobody in the chain is left; if the silent agent speaks again, send nothing more; bashy never restarts or stops an agent by itself.
 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/chat TestSteerSourceEnterVerify
@@ -2209,5 +2209,11 @@ exit: 0
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealStuckGuardsAndSteward
 PASS TestHealStuckGuardsAndSteward
+```
+exit: 0
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealChainEscalation
+PASS TestHealChainEscalation
 ```
 exit: 0
