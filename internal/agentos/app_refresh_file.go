@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/qiangli/bash/pathconv"
 	"github.com/spf13/cobra"
 
 	"github.com/qiangli/yoke/pkg/fleet"
@@ -32,7 +33,7 @@ Every version keeps its other files and can be undone. App data is not touched.`
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f.Path = args[1]
-			res, err := refreshAppFile(args[0], source, f)
+			res, err := refreshAppFile(args[0], pathconv.ToOS("", source), f)
 			if err != nil {
 				return err
 			}
