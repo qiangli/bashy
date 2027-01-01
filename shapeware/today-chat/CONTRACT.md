@@ -2545,7 +2545,7 @@ PASS TestNewMessageKeepsDirectDraft
 exit: 0
 
 ### A-255
-A group turn never sets up vendor trust. Existing trust or permission files in the home and working folder stay unchanged through startup, answer and stop with stand-ins. Absent files stay absent. Direct chats and explicit rooms retain their startup rules.
+A group turn never sets up vendor trust. Stand-ins verify that starting and finishing a group turn leaves existing trust and permission files unchanged. Absent files stay absent. Direct chats and explicit rooms retain their startup rules.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestGroupTrustFilesUnchanged
 PASS TestGroupTrustFilesUnchanged
@@ -2553,10 +2553,10 @@ PASS TestGroupTrustFilesUnchanged
 exit: 0
 
 ### A-256
-When a group participant needs permission the turn ends without accepting the prompt. The conversation shows “NAME did not answer (needs your permission first)” and the other participants can still answer.
+A group child has no terminal and reads EOF from null standard input. No trust or permission prompt is answered automatically. Ordinary prose about permission is still a valid answer. A failed empty turn shows one note and other participants can still answer.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupPermissionStopsTurn
-PASS TestGroupPermissionStopsTurn
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupNoTerminalOrInput
+PASS TestGroupNoTerminalOrInput
 ```
 exit: 0
 
