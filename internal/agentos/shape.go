@@ -253,6 +253,11 @@ func bashyShapeCmd() *cobra.Command {
 				if outErr := writeShapeResult(c.OutOrStdout(), result, o.JSON); outErr != nil {
 					return outErr
 				}
+				// A first build command is read before approving, so it is
+				// also said in words, beside the record and not inside it.
+				if note := shapeBuildNote(result); note != "" && !o.JSON {
+					fmt.Fprintln(c.ErrOrStderr(), note)
+				}
 			}
 			if err == nil && spec.verb == "status" && !all && !o.JSON && o.Remote == "" && !strings.HasPrefix(r.App, shapeSrcPrefix) {
 				fmt.Fprintln(c.OutOrStdout(), shapePromotionStatusLine(c.Context(), r.App))
@@ -298,6 +303,21 @@ func writeShapeResult(w io.Writer, result any, asJSON bool) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(result)
+}
+
+// shapeBuildNote is what a candidate result says about an added build command:
+// the recorded command, or why Approve is not offered. The service escapes and
+// cuts both.
+func shapeBuildNote(result any) string {
+	switch c := result.(type) {
+	case shape.Candidate:
+		return c.BuildLine + c.ApproveBlocked
+	case map[string]any: // a remote console's answer
+		line, _ := c["build_line"].(string)
+		blocked, _ := c["approve_blocked"].(string)
+		return line + blocked
+	}
+	return ""
 }
 
 func runShape(args []string) int {
