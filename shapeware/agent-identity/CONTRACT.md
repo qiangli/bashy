@@ -34,7 +34,9 @@ so its messages name it and it does not sit in its starter's seat (A-73).
 The person's name in `BASHY_PRINCIPAL` still passes. A session that an agent
 starts without a name is the agent `unnamed-agent`: never the person, and no
 seat, roster entry, contact rule, claim or message is held under that name
-(A-74). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
+(A-74). The same holds at every other start: a sprint worker, its successor
+after a takeover, a gateway worker and a background run, and for the name in
+`WEAVE_CONDUCTOR` (A-75). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
 `BASHY_ADHOC_IDENTITY=off` switch keeps anonymous `claim list` available
@@ -615,5 +617,16 @@ A session that an agent starts without a name is never taken for the person. It 
 $ session gotest github.com/qiangli/yoke/pkg/chat TestSessionStartedWithoutANameIsNeverThePerson && session gotest github.com/qiangli/yoke/pkg/chat TestPersonStartingABareToolIsUnchanged
 PASS TestSessionStartedWithoutANameIsNeverThePerson
 PASS TestPersonStartingABareToolIsUnchanged
+```
+exit: 0
+
+### A-75
+Every start builds the started session's names with the one function of A-73: a sprint worker, its successor after a takeover, a gateway worker and a background run carry their own name or the one name of A-74, and nothing of their starter in `BASHY_AGENT`, `BASHY_AGENT_ID`, `WEAVE_AGENT`, `WEAVE_CONDUCTOR`, `BASHY_PRINCIPAL`, the instance or the session claim.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/agentlaunch TestStartedSessionNameAtEveryStart && session gotest github.com/qiangli/yoke/pkg/weave TestWeaveChildEnvDropsLauncherBashyAgentWithoutWorkerIdentity && session gotest github.com/qiangli/yoke/pkg/cligw TestEveryOtherStartDropsTheStarterName && session gotest github.com/qiangli/yoke/pkg/sdlc TestBackgroundStartDropsTheStarterName
+PASS TestStartedSessionNameAtEveryStart
+PASS TestWeaveChildEnvDropsLauncherBashyAgentWithoutWorkerIdentity
+PASS TestEveryOtherStartDropsTheStarterName
+PASS TestBackgroundStartDropsTheStarterName
 ```
 exit: 0
