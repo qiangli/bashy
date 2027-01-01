@@ -609,3 +609,12 @@ $ session gotest ./internal/agentos TestSelfShapingE2E
 PASS TestSelfShapingE2E
 ```
 exit: 0
+
+### S-68
+With no agent named and no worker configured, `wish` picks the strongest usable
+agent of the catalog. A retired agent is never picked: its launch is refused.
+```console
+$ session gotest ./internal/agentos TestPreferredShapingAgentSkipsRetired
+PASS TestPreferredShapingAgentSkipsRetired
+```
+exit: 0

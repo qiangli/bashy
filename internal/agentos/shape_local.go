@@ -41,6 +41,9 @@ var preferredShapingAgent = func() string {
 	}
 	var picks []pick
 	for _, a := range agents {
+		if a.Retired != nil {
+			continue // the launcher refuses a retired agent
+		}
 		_, tool, model, err := cat.Binding(a.Name)
 		if err != nil {
 			continue
