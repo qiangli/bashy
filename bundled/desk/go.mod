@@ -4,7 +4,7 @@ go 1.27.0
 
 toolchain go1.27.5
 
-require github.com/qiangli/yoke v0.0.0-20270101021126-c7384470c733
+require github.com/qiangli/yoke v0.0.0-20270101032232-7775a380b127
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
@@ -16,7 +16,7 @@ require (
 	github.com/go-git/go-git/v5 v5.19.3 // indirect
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
-	github.com/qiangli/yoke/pkg/core v0.0.0-20270101021126-c7384470c733 // indirect
+	github.com/qiangli/yoke/pkg/core v0.0.0-20270101032232-7775a380b127 // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
@@ -26,7 +26,7 @@ require (
 
 replace github.com/ollama/ollama => github.com/qiangli/ollama v0.0.0-20261016181410-b0d0bbba93ab
 
-replace github.com/qiangli/yoke/pkg/core => github.com/qiangli/yoke/pkg/core v0.0.0-20270101021126-c7384470c733
+replace github.com/qiangli/yoke/pkg/core => github.com/qiangli/yoke/pkg/core v0.0.0-20270101032232-7775a380b127
 
 replace github.com/qiangli/yoke/pkg/llmgw => github.com/qiangli/yoke/pkg/llmgw v0.0.0-20261226210835-0435cbe6a378
 
@@ -42,4 +42,4 @@ replace github.com/gtsteffaniak/filebrowser/backend => github.com/qiangli/filebr
 
 // bashy git needs the changes in this copy (Sprint 980); a replace is not
 // passed on by the module that declares it.
-replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20270101021126-c7384470c733
+replace github.com/go-git/go-git/v5 => github.com/qiangli/yoke/external/go-git v0.0.0-20270101032232-7775a380b127
