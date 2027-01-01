@@ -12,7 +12,7 @@
 set -euo pipefail
 
 desk_kit_version=v0.5.2
-desk_chart_version=v0.1.7
+desk_chart_version=v0.1.8
 
 # The spelling Go takes for a path of the shell. On Windows that is C:/...,
 # also for the shell's own /c/...; elsewhere the path stays as it is.

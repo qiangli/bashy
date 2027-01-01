@@ -2,7 +2,7 @@
   "server": {
     "main": "server",
     "args": ["serve", "-addr", "$ADDR", "-data", "$DATA"],
-    "digest": "sha256:3fd54cd44aa9137befd8dada1c598fe1a3dba0e9e97324eeae26c7b7247139ef"
+    "digest": "sha256:1bc1015a28aa4da66f5e489e447fbed27fabf530fc6ce1e54fd3043271ea7594"
   },
   "genie": {
     "examples": [

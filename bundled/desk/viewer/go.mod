@@ -5,7 +5,7 @@ go 1.27
 toolchain go1.27.5
 
 require (
-	github.com/qiangli/bashy/examples/desk/chart v0.1.7
+	github.com/qiangli/bashy/examples/desk/chart v0.1.8
 	github.com/qiangli/bashy/examples/desk/kit v0.5.2
 )
 

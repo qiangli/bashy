@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/go-pdf/fpdf v0.9.0
-	github.com/qiangli/bashy/examples/desk/chart v0.1.7
+	github.com/qiangli/bashy/examples/desk/chart v0.1.8
 	github.com/qiangli/bashy/examples/desk/kit v0.5.2
 	golang.org/x/image v0.47.0
 )
