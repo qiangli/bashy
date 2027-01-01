@@ -217,6 +217,9 @@ verify_core_digest() {
   fi
   export FORM_APP_ROOT="$here"
   export FORM_PIN_MANIFEST="$pin_file"
+  # Both are paths of this shell; BASHYENV has it hand them to the Windows
+  # program as C:\... (elsewhere they stay as they are).
+  export BASHYENV="${BASHYENV:+$BASHYENV:}FORM_APP_ROOT/p:FORM_PIN_MANIFEST/p"
   VERIFIED_CORE_DIGEST="$want"
 }
 
