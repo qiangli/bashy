@@ -795,3 +795,11 @@ PASS TestOwnerYesTakesPageAndTerminalOnly
 PASS TestSupervisionTakesPageAndTerminalOnly
 ```
 exit: 0
+
+### A-91
+A request card takes a long reason in a text box that grows and keeps its words across updates. Discuss with the asker opens the 1:1 chat with a reference to the request in the message field, not sent; an asker that no longer runs is said so and its manager offered; back returns to the same card with the words still there. Nothing written in the chat answers the request.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestNeedsDiscuss
+PASS TestNeedsDiscuss
+```
+exit: 0
