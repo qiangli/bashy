@@ -109,6 +109,7 @@
   effort: 3
   status: verified
   critical: true
-  intent: Show free sessions and sessions of unknown state without an agent or tokens; the check never types into a session.
+  intent: Notice free and stuck live sessions without an agent or tokens, wake lost-Enter inputs only on positive composer evidence, and cover the steward too.
   acceptance:
     - A-225 shows free sessions on Team with the time and notifies once after 20 minutes, shows unknown when a tool gives no turn signal, records each step in team status JSON, and honors global and per-session switches.
+    - A-226 repairs a lost Enter after chat steer and in the 5-minute sweep only on typed EventSteer deliveries with positive composer evidence, no menu or typing, one Enter per stall, off by default for attended terminals, covering the steward and escalating after 2 more minutes to sender, manager and Needs you Restart.

@@ -2196,3 +2196,18 @@ $ session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamHealSwitchAndStatus
 PASS TestTeamHealSwitchAndStatusJSON
 ```
 exit: 0
+
+### A-226
+After `chat steer` types a line into an eligible session, if the composer input line still visibly holds that exact unsent text within a few seconds, press Enter once at the source. In the 5-minute fallback sweep, only typed `EventSteer` deliveries count; a board message alone never leads to an Enter. Press Enter at most once per session and stall, reset only after an observed turn start, and only when all hold: the input line visibly holds the unsent text bashy typed itself, `looksLikeQuestionForm` and `ParseWait` and gate detection report no prompt or menu, nobody is typing, and the screen is unchanged at the moment of sending; otherwise record unknown and send no key. Keep system Enter off by default in a terminal a person attends. Working agents are left alone; the steward session is covered too. With no turn 2 minutes after Enter, tell the sender and the manager once and put one line in Needs you with a Restart button; bashy never restarts by itself.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSteerSourceEnterVerify
+PASS TestSteerSourceEnterVerify
+```
+exit: 0
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealStuckGuardsAndSteward
+PASS TestHealStuckGuardsAndSteward
+```
+exit: 0
