@@ -502,6 +502,14 @@ var bashyOwnedVerbAtlas = map[string]atlas.Entry{
 		Effects:   []string{atlas.EffWrite},
 		Stability: atlas.StabilityExperimental,
 	},
+	"prefs": {
+		Stage:     atlas.StageCross,
+		Group:     atlas.GroupOrch,
+		Tier:      atlas.TierWorkplace,
+		Caps:      []string{atlas.CapJSON},
+		Effects:   []string{atlas.EffRead, atlas.EffWrite},
+		Stability: atlas.StabilityExperimental,
+	},
 	// activity is the control surface over the shared activity-event contract.
 	// Effects are read+write and NOT `net`: the whole delivery path is the
 	// local bus and the local session control socket, which is what keeps the

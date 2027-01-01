@@ -28,6 +28,7 @@ import (
 	"github.com/qiangli/coreutils/pkg/weavecli"
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/userprefs"
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
@@ -602,6 +603,9 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 	if event == "SessionStart" {
 		if seat := seatReminderAfter(sniffHookSource(payload), reader); seat != "" {
 			hint = strings.TrimSpace(seat + "\n" + hint)
+		}
+		if prefs := userprefs.StartText(); prefs != "" {
+			hint = strings.TrimSpace(prefs + "\n" + hint)
 		}
 	}
 	if hint == "" {

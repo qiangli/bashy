@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/qiangli/yoke/pkg/shape/state"
+	"github.com/qiangli/yoke/pkg/userprefs"
 )
 
 // The person turns the notice off and on, whoever types the command, and
@@ -17,7 +18,13 @@ import (
 func TestWaitingNoticeSetting(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv(userprefs.DirEnv, t.TempDir())
+	t.Setenv("TZ", "UTC")
 	t.Setenv("BASHY_PRINCIPAL", "agent:somebody-else")
+	prevNow := waitingNow
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	waitingNow = func() time.Time { return now }
+	t.Cleanup(func() { waitingNow = prevNow })
 	bin := t.TempDir()
 	sent := filepath.Join(bin, "sent")
 	for _, name := range []string{"osascript", "notify-send"} {
@@ -67,7 +74,6 @@ func TestWaitingNoticeSetting(t *testing.T) {
 	check("off, routes replaced", false)
 	runNotify(t, "waiting", "on")
 	check("on", true)
-	now := time.Now().UTC()
 	routes(preferences{QuietHours: &quietHours{Start: now.Add(-time.Hour).Format("15:04"), End: now.Add(time.Hour).Format("15:04"), Zone: "UTC"}})
 	check("quiet hours", false)
 	if out := runNotify(t, "waiting", "--json"); !strings.Contains(out, `"on":true`) || !strings.Contains(out, `"quiet_hours_now":true`) {

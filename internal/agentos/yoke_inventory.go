@@ -22,7 +22,7 @@ force-agent-shell foreman full gate genie gh govulncheck graph grok group grype
 handoff helm herald inbox inbox-hook infra invoke issue journey judge kb knowledge-transfer kopia
 kubectl leaderboard lens lens-script lexicon llm loom mb mcp meet memory messages
 mirror muse notify ntp oci offer ollama open opencode osv-scanner osvscanner otel
-out ping podman posix-gate providers prune rclone refer reproduce resource resources
+out ping podman posix-gate providers prefs prune rclone refer reproduce resource resources
 resume room run sandbox schedule sdlc search seaweedfs share site sntp sota sprint stats
 steward suite superadmin supervise supervisor team tessaro tmpl todo tokens
 transcribe tz ui vuln wakeup weave web ycode zcode zot`,

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qiangli/yoke/pkg/userprefs"
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
@@ -66,18 +67,51 @@ func TestSessionStartRestoresSeatRules(t *testing.T) {
 	for _, input := range []string{
 		`{"hook_event_name":"SessionStart","source":"startup"}`,
 		`{"hook_event_name":"SessionStart"}`,
-		`{"hook_event_name":"UserPromptSubmit","source":"compact"}`,
 	} {
-		if got := hook(nil, input); got != "" {
-			t.Errorf("%s must stay silent: %q", input, got)
+		got := hook(nil, input)
+		for _, forbidden := range []string{"manager of sprint", "Your seat", "WARNING", "bashy sprint board"} {
+			if strings.Contains(got, forbidden) {
+				t.Errorf("%s must not add seat rules (%q): %q", input, forbidden, got)
+			}
 		}
 	}
+	if got := hook(nil, `{"hook_event_name":"UserPromptSubmit","source":"compact"}`); got != "" {
+		t.Errorf("UserPromptSubmit must stay silent: %q", got)
+	}
 	board(strings.Replace(card, inboxTestReader, "someone-else", 1))
-	if got := hook(nil, `{"hook_event_name":"SessionStart","source":"compact"}`); got != "" {
-		t.Errorf("no seat must stay silent: %q", got)
+	if got := hook(nil, `{"hook_event_name":"SessionStart","source":"compact"}`); strings.Contains(got, "manager of sprint") || strings.Contains(got, "Your seat") {
+		t.Errorf("no seat must not add seat rules: %q", got)
 	}
 	board(`{broken`)
 	if got := hook(nil, `{"hook_event_name":"SessionStart","source":"compact"}`); !strings.Contains(got, "WARNING") || !strings.Contains(got, "bashy sprint board") {
 		t.Errorf("an unreadable board must be said aloud: %q", got)
+	}
+}
+
+func TestSessionStartIncludesUserPrefs(t *testing.T) {
+	isolateUnifiedInbox(t)
+	isolateHintState(t)
+	t.Setenv(userprefs.DirEnv, t.TempDir())
+	t.Setenv("TZ", "UTC")
+	if _, err := userprefs.Set(userprefs.SetOptions{Name: "reports", Value: "as a table"}); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if rc := dispatchInboxHookTo([]string{"--as", inboxTestReader}, strings.NewReader(`{"hook_event_name":"SessionStart","source":"startup"}`), &stdout, &stderr); rc != 0 {
+		t.Fatalf("exit=%d stderr=%q", rc, stderr.String())
+	}
+	var env struct {
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+		t.Fatalf("invalid hook envelope: %v (%q)", err, stdout.String())
+	}
+	got := env.HookSpecificOutput.AdditionalContext
+	for _, want := range []string{"language=", "time_zone=UTC (assumed)", "quiet_time=", "working_hours=", "reports"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("SessionStart missing %q: %q", want, got)
+		}
 	}
 }

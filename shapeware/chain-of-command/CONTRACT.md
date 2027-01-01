@@ -1492,7 +1492,7 @@ PASS TestTodayAdapterCommands
 exit: 0
 
 ### A-159
-After an agent's conversation is shortened, cleared or resumed, the session-start hook gives a sprint manager or supervisor its seat, goal, deadline and active directives word for word from the board. A removed directive does not return, a rule that does not fit is named, and an unreadable board gives a warning. A normal start, an agent with no seat and another conversation of the same name see no change.
+After an agent's conversation is shortened, cleared or resumed, the session-start hook gives a sprint manager or supervisor its seat, goal, deadline and active directives word for word from the board. A removed directive does not return, a rule that does not fit is named, and an unreadable board gives a warning. A normal start, an agent with no seat and another conversation of the same name add no seat rules (`SessionStart` carries the person's preferences at session start).
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/weave TestSeatReminder && session gotest ./internal/agentos TestSessionStartRestoresSeatRules
 PASS TestSeatReminder
@@ -2161,6 +2161,24 @@ exit: 0
 $ session gotest github.com/qiangli/yoke/pkg/meet TestDeliveryFollowsLocalRole && session gotest github.com/qiangli/yoke/pkg/teamctl TestResumeBriefOnlyForOwnerFacingRoles
 PASS TestDeliveryFollowsLocalRole
 PASS TestResumeBriefOnlyForOwnerFacingRoles
+```
+exit: 0
+
+### A-224
+Every agent session receives the person's open preferences at start — the well-known ones (language, time zone, working hours, quiet time, with conservative defaults marked assumed) plus the names of custom preferences — across `SessionStart` hooks, chat, stewards and managers. Noticed entries never overwrite asked ones, learning from untrusted sources (web pages, files, mail, other agents) is refused, sensitive entries (passwords, keys, permission-like directives, and unrequested health/beliefs/money/other people) are refused, quiet time delays non-urgent alerts when an alert channel has no own setting, and visitors cannot read the record.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/userprefs TestUserPrefsRecordAndSafety
+PASS TestUserPrefsRecordAndSafety
+```
+exit: 0
+```console
+$ session gotest ./internal/agentos TestSessionStartIncludesUserPrefs
+PASS TestSessionStartIncludesUserPrefs
+```
+exit: 0
+```console
+$ session gotest ./internal/membernotify TestQuietTimeFallbackAndUrgentBypass
+PASS TestQuietTimeFallbackAndUrgentBypass
 ```
 exit: 0
 

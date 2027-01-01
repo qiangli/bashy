@@ -23,6 +23,7 @@ import (
 	"github.com/qiangli/yoke/pkg/handoff"
 	coreskills "github.com/qiangli/yoke/pkg/skills"
 	"github.com/qiangli/yoke/pkg/team"
+	"github.com/qiangli/yoke/pkg/userprefs"
 )
 
 func isTerminal(f *os.File) bool {
@@ -78,6 +79,8 @@ type contextReport struct {
 	Actions inspectActionCounts `json:"actions"`
 	// Chain is the caller's path to the owner with holder and liveness per link.
 	Chain *contextChain `json:"chain,omitempty"`
+	// UserPrefs holds the person's open preference record (well-known assumed defaults + saved entries).
+	UserPrefs *userprefs.ResolvedView `json:"user_prefs,omitempty"`
 }
 
 type contextChain struct {
@@ -288,6 +291,9 @@ func collectContext() contextReport {
 	}
 	report = fillContext(report, bashyPath)
 	report.Chain = collectChain()
+	if up, err := userprefs.Resolve(""); err == nil {
+		report.UserPrefs = &up
+	}
 	report.Skills = coreskills.Applicable(skillsOptions()...)
 	report.Actions = collectInspectActionCounts()
 	report.Environment, report.EnvironmentRedacted = collectEnvironment()
@@ -367,6 +373,7 @@ func fillContext(report contextReport, bashyPath string) contextReport {
 		{Purpose: "recall/leave shared repo knowledge for other agents", Command: bashyPath + " graph recall QUERY"},
 		{Purpose: "skills applicable on this host (read one: skills show NAME; run attested: skills run NAME)", Command: bashyPath + " skills list"},
 		{Purpose: "canonical read/respond/monitor protocol for agent communication", Command: bashyPath + " skills show inbox"},
+		{Purpose: "person's preferences (language, time_zone, working_hours, quiet_time, and custom entries)", Command: bashyPath + " prefs list --json"},
 	}
 	report.Notes = []string{
 		"Replaces first-hop probes: `system` = uname/hostname/id, `tools` = which/tool discovery, `environment` = env — an agent need not run env/uname/hostname/id/which itself.",

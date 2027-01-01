@@ -12,7 +12,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qiangli/yoke/pkg/shape/state"
+	"github.com/qiangli/yoke/pkg/userprefs"
 )
+
+var waitingNow = time.Now
 
 // hostPerson is the person whose desktop this is, whoever runs the command.
 func hostPerson() (string, error) {
@@ -60,7 +63,18 @@ func (w waitingSetting) on() bool {
 }
 
 func (w waitingSetting) quiet(now time.Time) bool {
-	return w.routes.QuietHours != nil && w.routes.QuietHours.contains(now)
+	if w.routes.QuietHours != nil {
+		return w.routes.QuietHours.contains(now)
+	}
+	qw, zone, err := userprefs.EffectiveQuietWindow("")
+	if err != nil || qw.Off {
+		return false
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil || loc == nil {
+		loc = time.Local
+	}
+	return qw.Contains(now.In(loc))
 }
 
 // WaitNotice returns the sender of desktop notices for a terminal that waits
@@ -72,7 +86,7 @@ func WaitNotice() func(context.Context, string) error {
 	}
 	return func(ctx context.Context, text string) error {
 		_, w, err := readWaiting()
-		if err != nil || !w.on() || w.quiet(time.Now()) {
+		if err != nil || !w.on() || w.quiet(waitingNow()) {
 			return err
 		}
 		return r.send(ctx, Item{Subject: text})
@@ -102,7 +116,7 @@ from notify routes apply. Without an argument, show the setting.`,
 					return err
 				}
 			}
-			on, quiet := w.on(), w.quiet(time.Now())
+			on, quiet := w.on(), w.quiet(waitingNow())
 			if asJSON {
 				return json.NewEncoder(c.OutOrStdout()).Encode(map[string]bool{"on": on, "quiet_hours_now": quiet})
 			}

@@ -23,6 +23,7 @@ import (
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/role"
 	"github.com/qiangli/yoke/pkg/steward"
+	"github.com/qiangli/yoke/pkg/userprefs"
 )
 
 // `bashy steward start` / `stop` — running the seat, rather than describing it.
@@ -1078,6 +1079,10 @@ func stewardBootstrapBrief(sess *stewardSession, opt stewardStartOptions) (strin
 	var b strings.Builder
 	if memBrief := stewardRoleBrief(rec); memBrief != "" {
 		b.WriteString(memBrief)
+	}
+	if prefs := userprefs.StartText(); prefs != "" {
+		b.WriteString(prefs)
+		b.WriteString("\n\n")
 	}
 	b.WriteString("You are now the STEWARD of this host. This is a background session: no human is watching\n")
 	b.WriteString("your terminal continuously, and everything you are accountable for is reachable through bashy.\n")

@@ -27,6 +27,7 @@ type Item struct {
 	Seq     int64    `json:"seq,omitempty"`
 	State   string   `json:"state"`
 	Subject string   `json:"subject"`
+	Urgent  bool     `json:"urgent,omitempty"`
 	Actions []string `json:"actions"`
 }
 
@@ -51,9 +52,10 @@ func snapshot(member string, now time.Time) (status, error) {
 			if !request.IsNeed() || len(request.Approval.Options) == 0 {
 				actions = append(actions, "approve")
 			}
+			urgent := request.IsNeed() && request.Approval.Need != nil && request.Approval.Need.Urgency == "urgent"
 			out.Pending = append(out.Pending, Item{
 				Kind: "approval", Ref: request.ID, State: "pending",
-				Subject: "Approval waiting", Actions: actions,
+				Subject: "Approval waiting", Urgent: urgent, Actions: actions,
 			})
 		}
 	}

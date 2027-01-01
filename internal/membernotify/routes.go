@@ -16,6 +16,7 @@ import (
 
 	"github.com/qiangli/coreutils/pkg/lockfile"
 	"github.com/qiangli/yoke/pkg/shape/state"
+	"github.com/qiangli/yoke/pkg/userprefs"
 )
 
 const (
@@ -36,12 +37,26 @@ type quietHours struct {
 }
 
 func (q quietHours) contains(now time.Time) bool {
-	zone, _ := time.LoadLocation(q.Zone)
+	zone, err := time.LoadLocation(q.Zone)
+	if err != nil || zone == nil {
+		zone = time.Local
+	}
 	hour := now.In(zone).Format("15:04")
 	if q.Start > q.End {
 		return hour >= q.Start || hour < q.End
 	}
 	return hour >= q.Start && hour < q.End
+}
+
+func effectiveQuietHours(p preferences) *quietHours {
+	if p.QuietHours != nil {
+		return p.QuietHours
+	}
+	qw, zone, err := userprefs.EffectiveQuietWindow("")
+	if err != nil || qw.Off {
+		return nil
+	}
+	return &quietHours{Start: qw.Start, End: qw.End, Zone: zone}
 }
 
 func (p preferences) validate(routes map[string]route) error {
@@ -219,11 +234,13 @@ func deliver(ctx context.Context, store *state.Store, p preferences, routes map[
 	for _, d := range kept {
 		seen[[2]string{d.Route, d.Key}] = true
 	}
-	if !override && p.QuietHours != nil && p.QuietHours.contains(now) {
-		return nil
-	}
+	qh := effectiveQuietHours(p)
+	quietNow := !override && qh != nil && qh.contains(now)
 	var failed error
 	for _, item := range pending {
+		if quietNow && !item.Urgent {
+			continue
+		}
 		if !override && item.Room != "" && slices.Contains(p.MutedRooms, item.Room) {
 			continue
 		}

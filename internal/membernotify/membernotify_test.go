@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/qiangli/yoke/pkg/meet"
 	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/todo"
+	"github.com/qiangli/yoke/pkg/userprefs"
 )
 
 const member = "member-fixture"
@@ -40,6 +42,8 @@ func runNotify(t *testing.T, args ...string) string {
 
 func TestMemberNotifyPendingToDeviceAndReply(t *testing.T) {
 	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv(userprefs.DirEnv, t.TempDir())
+	t.Setenv("TZ", "UTC")
 	t.Setenv("BASHY_MEET_DIR", t.TempDir())
 	t.Setenv(ask.DirEnv, t.TempDir())
 	t.Setenv("BASHY_TODO_DIR", t.TempDir())
@@ -149,8 +153,9 @@ func TestMemberNotifyPendingToDeviceAndReply(t *testing.T) {
 		"web": {available: true},
 	}
 	prefs := preferences{Routes: []string{"desktop", "web"}}
+	daytime := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	for range 2 {
-		if err := deliver(t.Context(), store, prefs, fake, current.Pending, time.Now(), false); err != nil {
+		if err := deliver(t.Context(), store, prefs, fake, current.Pending, daytime, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -342,5 +347,62 @@ func TestWebStatusRendersLatestRouteSnapshot(t *testing.T) {
 	page = request("GET", "browser.invalid", "/fixture")
 	if !strings.Contains(page.Body.String(), "Nothing pending") {
 		t.Fatal("web kept an alert whose item stopped pending")
+	}
+}
+
+func TestQuietTimeFallbackAndUrgentBypass(t *testing.T) {
+	t.Setenv("BASHY_HOME", t.TempDir())
+	t.Setenv("BASHY_PREFS_DIR", t.TempDir())
+	t.Setenv("TZ", "UTC")
+
+	store, err := state.OpenAt(t.TempDir(), "notify", member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	routes := map[string]route{
+		"desktop": {available: true, send: func(_ context.Context, item Item) error {
+			sent = append(sent, item.Ref)
+			return nil
+		}},
+		"web": {available: true},
+	}
+	pending := []Item{
+		{Kind: "room", Ref: "normal-room", Room: "normal-room", State: "unread", Subject: "New room activity"},
+		{Kind: "approval", Ref: "urgent-approval", State: "pending", Subject: "Approval waiting", Urgent: true},
+	}
+	p := preferences{Routes: []string{"desktop", "web"}} // no own QuietHours
+	night := time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC)
+	// Assumed default quiet time (22:00-07:00) suppresses normal alerts, allows urgent ones.
+	if err := deliver(t.Context(), store, p, routes, pending, night, false); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sent, []string{"urgent-approval"}) {
+		t.Fatalf("night deliveries = %v, want only urgent-approval", sent)
+	}
+	// Custom quiet_time from userprefs (e.g. 13:00-14:00) is honored when routes has no own setting.
+	sent = nil
+	if err := os.WriteFile(filepath.Join(store.Dir(), "data", deliveriesFile), []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	noon := time.Date(2026, 11, 30, 13, 30, 0, 0, time.UTC)
+	if err := deliver(t.Context(), store, p, routes, pending[:1], noon, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 1 {
+		t.Fatalf("noon before custom quiet_time = %v, want 1", sent)
+	}
+	sent = nil
+	if err := os.WriteFile(filepath.Join(store.Dir(), "data", deliveriesFile), []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := userprefs.Set(userprefs.SetOptions{Name: userprefs.KeyQuietTime, Value: "13:00-14:00"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliver(t.Context(), store, p, routes, pending[:1], noon, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 0 {
+		t.Fatalf("noon during custom quiet_time = %v, want 0", sent)
 	}
 }

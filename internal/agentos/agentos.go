@@ -122,7 +122,7 @@ import (
 // surface lister) is itself shimmed so it is reachable bare.
 var (
 	alwaysShimVerbs = []string{
-		"weave", "sprint", "todo", "feedback", "handoff", "resume", "claim", "chat", "fix", "delegate", "coach", "meet", "director", "mcp", "capability", "foreman", "supervise", "agent", "sdlc", "web", "dag", "schedule", "secret", "account", "ask", "bus", "feed", "standing", "herald", "search", "sota", "genie", "stats", "skill", "craft", "kb", "lexicon", "define", "refer", "tool", "model", "person", "whois", "inbox", "instance", "notify", "activity", "memory", "run", "agentic", "commands", "inspect", "adapt", "adapter", "infra", "token", "fleet", "member", "directory", "profile", "contacts", "group", "superadmin", "suite", "desktop", "journey", "satellite", "reproduce", "paired-host", "offer", "files", "resource", "otel", "upkeep", "self", "src", "shape", "check", "gate", "pair", "judge", "conform", "selftest", "dhnt", "release", "app", "transpile", "transcribe", "providers",
+		"weave", "sprint", "todo", "feedback", "handoff", "resume", "claim", "chat", "fix", "delegate", "coach", "meet", "director", "mcp", "capability", "foreman", "supervise", "agent", "sdlc", "web", "dag", "schedule", "secret", "account", "ask", "bus", "feed", "standing", "herald", "search", "sota", "genie", "stats", "skill", "craft", "kb", "lexicon", "define", "refer", "tool", "model", "person", "whois", "inbox", "instance", "notify", "prefs", "activity", "memory", "run", "agentic", "commands", "inspect", "adapt", "adapter", "infra", "token", "fleet", "member", "directory", "profile", "contacts", "group", "superadmin", "suite", "desktop", "journey", "satellite", "reproduce", "paired-host", "offer", "files", "resource", "otel", "upkeep", "self", "src", "shape", "check", "gate", "pair", "judge", "conform", "selftest", "dhnt", "release", "app", "transpile", "transcribe", "providers",
 		"git", "gh", "act", "act-runner", "rclone", "oci", "podman", "ollama",
 		"loom", "zot", "seaweedfs", "kopia", "mirror",
 		"kubectl", "helm", "sphere", "peer", "tessaro", "login", "dks",
@@ -455,6 +455,8 @@ func newBusFrontDoorCmd(name string) (*cobra.Command, string, bool) {
 		membernotify.Mount(cmd, bashySelfPath())
 		wrapAuthoredClaimErrors(cmd)
 		return cmd, "notify", true
+	case "prefs":
+		return newPrefsFrontDoorCmd(), "prefs", true
 	case "standing":
 		return standing.NewCmd(), "standing", true
 	case "feed":
@@ -1299,7 +1301,7 @@ Go source also accepts --go-file, --go-test-file, --go-xtest-file,
 	case "inbox":
 		bus.AdHocIdentity = true
 		dispatchExit(runCommandAdapter("yoke", "inbox", os.Args[1], os.Args[2:]))
-	case "notify", "instance", "feed", "standing":
+	case "notify", "prefs", "instance", "feed", "standing":
 		// The host communication front doors all share pkg/bus's fleet seams:
 		// identity, role/name resolution, and fleet selection. Mounting the
 		// command without this wire-up makes the feature look present while

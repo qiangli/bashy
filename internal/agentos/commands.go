@@ -636,6 +636,7 @@ var verbSynopsis = map[string]string{
 	"inbox":              "read/watch every inbound source, or query an explicit durable agent/human mailbox",
 	"instance":           "conversations on a family: list, open (prints the BASHY_PRINCIPAL/BASHY_INSTANCE export line), retire",
 	"notify":             "send one subject-only notification to an agent or role",
+	"prefs":              "show or set your personal preferences across all agents",
 	"activity":           "activity-event contract: subscribe to system activity, see why an event reached you",
 	"memory":             "named-agent memory: show the brief, add a note, edit notes for a role, agent or private chat",
 	"foreman":            "drive a persistent, steerable agent session (chat elevated)",
