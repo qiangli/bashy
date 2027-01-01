@@ -98,3 +98,13 @@
   effort: 2
   status: tbd
   intent: A site MCP tool that restores a named version, matching the CLI restore verb (KI-3).
+- id: db-forward-only
+  effort: 3
+  status: verified
+  critical: true
+  intent: Database changes go forward only; undo and restore across a database migration change are refused across all callers while non-database changes still undo cleanly.
+  acceptance:
+    - S-73 and S-74 confirm shape undo and shape restore across a database change are refused, name the change and forward repair, and leave state unchanged.
+    - S-75 confirms shape undo of a later non-database change still works even with an older database change behind it.
+    - S-76, S-77 and S-78 confirm console app undo, site MCP shape_undo and autonomy incident undo refuse across a database change and leave state unchanged.
+    - S-79 confirms common migration folders are recognized without false positives on unchanged migrations, queries, testdata, fixtures, docs, markdown, tests or supabase/types.ts.

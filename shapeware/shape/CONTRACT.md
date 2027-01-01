@@ -36,6 +36,7 @@ Behavioural specification for the `shape` surface (`bashy shape` plus the site M
 - **Scope administration.** The local owner can persist a `shape` grant naming a circle. A separate `scope ls` reads the same grant (S-31, S-32).
 - **Source proposals.** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve` (S-34). The wish names the commit it builds on and the command that moves it (S-35). The proposal's title is the request's first line, its author is the shaping agent (S-36), and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given (S-37); `verify` and `approve` refuse a proposal whose recorded test failed (S-38). `approve` merges the proposal into the checkout's `local` branch and leaves `pristine` unchanged (S-39). `--test` on an app is refused with the source form named (S-40). `undo src/REPO` closes the newest open proposal when one is open (S-43); when none is open it reverts the last approved proposal on `local` by a new commit on top that keeps history and `pristine` unchanged and records `undone`, `undone_by`, `undone_at` and `undo_sha` on the proposal, with a second `undo` reverting the proposal approved before it (S-41). If un-undone commits sit on `local` above that proposal, `undo` refuses and names them (S-42); with neither an open nor an approved proposal on `local`, `undo` refuses and names what to do (S-44). `wish src/REPO --rework ID NOTE` sends an open proposal back to the agent that authored it in an isolated clone of the proposal's own head, adds the new commit to the proposal, reruns its recorded test to replace the old result, keeps the proposal's ID, title and author, and leaves the live checkout untouched until `approve` (S-45). A rework whose test fails is recorded as `fail` and refused by `verify` and `approve` (S-46); rework of a proposal that is not `open` is refused with the fix named (S-47); `--rework` on an app is refused with the source form named (S-48).
 - **Group shaping evidence.** The group loop above (member wish, owner approval, a second candidate from an old base refused naming both revisions, pull/edit/push with replay refusal) is proven only in a sandbox with a stub agent and synthetic accounts (KI-1).
+- **Database changes go forward only.** Undo or restore across a change that added or edited a database migration in a recognized migration folder (`supabase/migrations/`, `migrations/`, `db/migrations/`, `prisma/migrations/`, `drizzle/`, `alembic/versions/`, `sql/migrations/`, `schema.prisma`, `drizzle.config.*`) is refused across `shape undo`, `shape restore`, console undo/restore, site MCP `shape_undo` and autonomy, naming the change and the forward repair (`make a new change that repairs it`), and changes nothing (S-73, S-74, S-76, S-77, S-78). Undo of a later change without a database part still works even when an older database change lies before it (S-75). Unchanged base migrations, `queries/*.sql`, `testdata/`, `fixtures/`, `docs/`, `*.md`, `*_test.*` and `supabase/types.ts` are not treated as database changes (S-79).
 
 ### S-01
 Refuse `status` for an unregistered app, as plain text on stderr with exit 1.
@@ -685,6 +686,60 @@ $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildUnconfi
 PASS TestVerifyBuildUnconfinedRefusesBeforeDependencies
 ```
 exit: 0
+
+### S-73
+`shape undo` across a database change is refused, names the change and the forward repair, and leaves the active revision and state unchanged.
+```console
+$ session gotest ./internal/agentos TestShapeUndoAcrossDatabaseChangeRefused
+PASS TestShapeUndoAcrossDatabaseChangeRefused
+```
+exit: 0
+
+### S-74
+`shape restore` across a database change is refused, names the change and the forward repair, and leaves the active revision and state unchanged.
+```console
+$ session gotest ./internal/agentos TestShapeRestoreAcrossDatabaseChangeRefused
+PASS TestShapeRestoreAcrossDatabaseChangeRefused
+```
+exit: 0
+
+### S-75
+`shape undo` of a later change without a database part still works, even when an older database change lies before it.
+```console
+$ session gotest ./internal/agentos TestShapeUndoNonDatabaseChangeAfterMigrationWorks
+PASS TestShapeUndoNonDatabaseChangeAfterMigrationWorks
+```
+exit: 0
+
+### S-76
+App undo and restore in the console across a database change are refused, name the change and the forward repair, and leave the active revision and state unchanged.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShapeHistoryUndoAcrossDatabaseChangeRefused
+PASS TestShapeHistoryUndoAcrossDatabaseChangeRefused
+```
+exit: 0
+
+### S-77
+Site MCP `shape_undo` across a database change is refused, names the change and the forward repair, and leaves the active revision and state unchanged.
+```console
+$ session gotest ./internal/agentos TestSiteMCPShapeUndoAcrossDatabaseChangeRefused
+PASS TestSiteMCPShapeUndoAcrossDatabaseChangeRefused
+```
+exit: 0
+
+### S-78
+Autonomy incident undo across a database change is refused, names the change and the forward repair, and leaves the active revision and state unchanged.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape TestAutoIncidentUndoAcrossDatabaseChangeRefused
+PASS TestAutoIncidentUndoAcrossDatabaseChangeRefused
+```
+exit: 0
+
+### S-79
+Common migration folders are recognized while unchanged base migrations, `queries/*.sql`, `testdata/`, `fixtures/`, `docs/`, `*.md`, `*_test.*` and `supabase/types.ts` are not wrongly refused.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestMigrationRecognitionAndGuards
+PASS TestMigrationRecognitionAndGuards
 
 ### S-86
 A candidate that gives its app the first build script says so with the exact
