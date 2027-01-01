@@ -375,7 +375,7 @@ PASS TestRecordCarriesNoChat
 exit: 0
 
 ### A-11
-Each message gets one answer from one run of the assistant. Two messages that arrive together are answered one after the other, and the second run knows the first. Follow transcript order even when the clock repeats or moves backward. Exclude later questions from each turn. The assistant exits when the turn and its background work finish.
+For the explicit command-line turn runner only, each message gets one answer from one run of the assistant. Brief uses live delivery under A-233. Two messages that arrive together are answered one after the other, and the second run knows the first. Follow transcript order even when the clock repeats or moves backward. Exclude later questions from each turn. The assistant exits when the turn and its background work finish.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatStartsAndStops
 PASS TestAssistantChatStartsAndStops
@@ -464,7 +464,7 @@ PASS TestTodayChatRealHandlerSecurity
 exit: 0
 
 ### A-22
-A message sent while the assistant still answers the one before it waits for its turn, and is then asked with that answer in view.
+In the explicit command-line turn runner, a message sent while the assistant still answers the one before it waits for its turn, and is then asked with that answer in view.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatWaitingMessageSeesTheAnswerBefore
 PASS TestAssistantChatWaitingMessageSeesTheAnswerBefore
@@ -2299,8 +2299,9 @@ exit: 0
 ### A-233
 The Brief’s Assistant entry sends both successive messages to the current holder’s live conversation, including a holder identified by instance ID. Replies belong to the same Assistant chat. An absent named holder gets one steerable launch. A failed launch or a missing instance never starts a one-shot or sends to a different session. Stop interrupts only the current answer.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/meet TestLiveAssistantChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestLiveAssistantStop
+$ session gotest github.com/qiangli/yoke/pkg/meet TestLiveAssistantChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestLiveAssistantPoolLaunch && session gotest github.com/qiangli/yoke/pkg/webconsole TestLiveAssistantStop
 PASS TestLiveAssistantChat
+PASS TestLiveAssistantPoolLaunch
 PASS TestLiveAssistantStop
 ```
 exit: 0
