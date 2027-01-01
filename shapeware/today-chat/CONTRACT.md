@@ -2307,3 +2307,12 @@ PASS TestLiveAssistantPoolLaunch
 PASS TestLiveAssistantStop
 ```
 exit: 0
+
+### A-234
+When the local owner writes to a stopped Assistant with one saved session, use the same restoration as team start NAME. Never start a new pool conversation after a failed or ambiguous restoration.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestBriefSavedSession && session gotest github.com/qiangli/yoke/pkg/webconsole TestBriefRestoredAssistant
+PASS TestBriefSavedSession
+PASS TestBriefRestoredAssistant
+```
+exit: 0
