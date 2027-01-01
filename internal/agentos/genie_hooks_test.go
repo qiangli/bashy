@@ -118,7 +118,7 @@ func TestGenieMCPNotice(t *testing.T) {
 	if e := st.StartGenie("a", "idea", "Compact after three opens", false); e != nil {
 		t.Fatal(e)
 	}
-	if e := store.Write(st); e != nil {
+	if e := store.SetActive(st, "a", state.Switch{}); e != nil {
 		t.Fatal(e)
 	}
 	site := fakeSite(t)
@@ -143,7 +143,7 @@ func TestGenieLocalCommandNotice(t *testing.T) {
 	if err = st.StartGenie("a", "compact", "Compact after three opens", false); err != nil {
 		t.Fatal(err)
 	}
-	if err = store.Write(st); err != nil {
+	if err = store.SetActive(st, "a", state.Switch{}); err != nil {
 		t.Fatal(err)
 	}
 	next := genieCommandNotice(func(context.Context, string, mcpsdk.Request) (mcpsdk.Result, error) {

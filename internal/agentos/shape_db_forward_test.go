@@ -151,8 +151,13 @@ func (f dbForwardFixture) activateFor(t *testing.T, principal, base, rev, req st
 	if err != nil || !proof.Passed() {
 		t.Fatalf("verify %s: %v %+v", req, err, proof.Record)
 	}
+	// The person's acceptance, as the shape service records it.
+	var accepted *state.DatabaseAcceptance
+	if d, _ := verify.DiffMigrations(f.app.Source, base, rev); d.Any() {
+		accepted = &state.DatabaseAcceptance{Rev: rev, Files: d.All(), By: principal}
+	}
 	if _, err := src.Activate(f.home, f.app.Name, rev, principal, src.ActivateOptions{
-		ExpectedBase: base, Request: req, Gate: shapegate.New(f.home, proof.Path),
+		ExpectedBase: base, Request: req, Gate: shapegate.New(f.home, proof.Path), Accepted: accepted,
 	}); err != nil {
 		t.Fatalf("activate %s: %v", req, err)
 	}
