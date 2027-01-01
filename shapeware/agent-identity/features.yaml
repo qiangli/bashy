@@ -43,6 +43,7 @@
     - A-74 makes a session an agent starts without a name an agent that holds nothing, never the person.
     - A-75 applies the same naming at a sprint worker, takeover, gateway worker and background start, and to WEAVE_CONDUCTOR.
     - A-76 applies the contact scope to an agent named by any agent signal, and leaves the person at their own terminal unrestricted.
+    - A-77 refuses the name of A-74 at sprint take, story claim, the saved lease token and the inbox reader, and says how to start a named session.
 - id: consistent-agent-identity
   effort: 5
   status: tbd

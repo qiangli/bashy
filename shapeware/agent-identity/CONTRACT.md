@@ -37,7 +37,9 @@ seat, roster entry, contact rule, claim or message is held under that name
 (A-74). The same holds at every other start: a sprint worker, its successor
 after a takeover, a gateway worker and a background run, and for the name in
 `WEAVE_CONDUCTOR` (A-75). The contact scope limits an agent whichever
-signal names it, not `BASHY_AGENT` alone (A-76). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
+signal names it, not `BASHY_AGENT` alone (A-76). The verbs that take or read
+something under a name alone refuse `unnamed-agent` and say how to start a
+session with a name (A-77). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
 `BASHY_ADHOC_IDENTITY=off` switch keeps anonymous `claim list` available
@@ -638,5 +640,14 @@ The contact scope applies to a caller that is an agent by any signal: `BASHY_AGE
 $ session gotest github.com/qiangli/yoke/pkg/contacts/book TestScopeAgentIsNamedByAnyAgentSignal && session gotest github.com/qiangli/yoke/pkg/contacts TestContactBook
 PASS TestScopeAgentIsNamedByAnyAgentSignal
 PASS TestContactBook
+```
+exit: 0
+
+### A-77
+Nothing is taken or read under the one name of A-74: sprint take and story claim refuse it as an owner, the lease token saved under it is not read by a name match, and the inbox is not read under it, also when the name is registered as an agent or given by hand. The refusal says how to start the session with a name of its own.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne && session gotest github.com/qiangli/yoke/pkg/inboxcmd TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne
+PASS TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne
+PASS TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne
 ```
 exit: 0
