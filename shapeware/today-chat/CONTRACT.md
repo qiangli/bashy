@@ -2457,7 +2457,7 @@ PASS TestDOMRoomStoppedToStillGetsOtherReplies
 exit: 0
 
 ### A-244
-Each turn in a group created by New message is read-only (ReadOnly=true, AllowUnsafe=false), including retries, follow-ups and warm or steered turns. The stored kind decides. An unreadable record or unknown kind value gives read-only authority. No request or page control can widen it.
+Each turn in a group created by New message is read-only (ReadOnly=true, AllowUnsafe=false), including retries and follow-ups. No group turn is warm or steered. The stored kind decides. An unreadable record or unknown kind value gives read-only authority. No request or page control can widen it.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestGroupTurnReadOnly
 PASS TestGroupTurnReadOnly
@@ -2565,5 +2565,13 @@ Until its read-only delegation check and real turn pass, members using opencode 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestLocalChatExcludesOpencode
 PASS TestLocalChatExcludesOpencode
+```
+exit: 0
+
+### A-258
+Every read-only group turn runs once without interaction in an empty private working directory made for that conversation under BASHY_HOME with mode 0700. It never uses the caller’s project or a warm session, steering or ACP. The prompt carries only the conversation’s own context. The same read-only launch and permission rules apply. A refused tool request does not discard an otherwise valid answer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupOneShotPrivateDirectory
+PASS TestGroupOneShotPrivateDirectory
 ```
 exit: 0
