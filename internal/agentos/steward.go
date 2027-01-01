@@ -21,6 +21,7 @@ import (
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/role"
 	"github.com/qiangli/yoke/pkg/steward"
 )
 
@@ -1078,6 +1079,7 @@ func stewardBootstrapBrief(sess *stewardSession, opt stewardStartOptions) (strin
 	b.WriteString("instructions and rebuild the turn TODO; those instructions may replace the task or the TODO itself.\n")
 	b.WriteString("Only then inspect state and derive the remaining task-specific supervisory checklist.\n\n")
 
+	b.WriteString(role.DeliveryBrief)
 	b.WriteString("FIRST, LOAD THE ROLE:\n")
 	b.WriteString("    bashy steward skill        # your operating contract — read it before acting\n")
 	b.WriteString("    bashy steward status       # the seat, its liveness, and the board\n\n")
@@ -1135,7 +1137,7 @@ func stewardBootstrapBrief(sess *stewardSession, opt stewardStartOptions) (strin
 	}
 
 	b.WriteString("THEN RUN YOUR LOOP (the skill has the full version):\n")
-	b.WriteString("  reconcile → read messages → partition authority → appoint conductors → monitor → verify → record.\n")
+	b.WriteString("  read owner messages → reconcile → partition authority → appoint conductors → monitor → verify → record.\n")
 	b.WriteString("Record what you do as you go — `bashy steward record`, `bashy steward decide`. A claim with\n")
 	b.WriteString("nothing to point at projects as UNKNOWN, and a claim nobody checked projects as ASSERTED.\n")
 	b.WriteString("Only `bashy steward verify` makes something verified.\n\n")
@@ -1170,6 +1172,7 @@ func stewardInvestigationBlock() string {
 func stewardWrapUpInstruction(sess *stewardSession) string {
 	var b strings.Builder
 	b.WriteString("STAND DOWN. Your steward session is ending now. Do exactly one thing before you stop:\n\n")
+	b.WriteString("Include open assignments, checkpoints and evidence. Personal execution permission ends on transfer.\n")
 	b.WriteString("Record the handoff note for the next steward — which may well be you, cold, with none of\n")
 	b.WriteString("this context. Run it as a COMMAND; prose in this conversation dies with the session:\n\n")
 	b.WriteString("    bashy handoff --as role:steward \\\n")

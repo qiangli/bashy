@@ -19,6 +19,7 @@ import (
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/principal"
+	"github.com/qiangli/yoke/pkg/role"
 	"github.com/qiangli/yoke/pkg/steward"
 )
 
@@ -760,7 +761,7 @@ func (w *stewardMsgWatch) render() (notice string, newSeat, newBoard []bus.Pendi
 	if w.nBoard > 0 {
 		parts = append(parts, fmt.Sprintf("%d new on the MESSAGE BOARD — `bashy mb`", w.nBoard))
 	}
-	return "[bashy] " + strings.Join(parts, "; ") +
+	return "[bashy] " + role.OwnerFirst + " " + strings.Join(parts, "; ") +
 			". Read them yourself — this notice is a pointer, not the messages themselves, and the read is only recorded when you look.",
 		w.newSeat, w.newBoard
 }
