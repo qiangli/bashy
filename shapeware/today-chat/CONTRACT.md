@@ -2559,3 +2559,11 @@ $ session gotest github.com/qiangli/yoke/pkg/meet TestGroupPermissionStopsTurn
 PASS TestGroupPermissionStopsTurn
 ```
 exit: 0
+
+### A-257
+Until its read-only delegation check and real turn pass, members using opencode remain available for direct chat but are absent from group To and Cc. Local group creation by command or page enforces the same limit.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestLocalChatExcludesOpencode
+PASS TestLocalChatExcludesOpencode
+```
+exit: 0
