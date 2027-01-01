@@ -10,6 +10,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qiangli/yoke/pkg/agentpool"
+	"github.com/qiangli/yoke/pkg/dispatch"
+	"github.com/qiangli/yoke/pkg/team"
 )
 
 // The dhnt sentences are the fixed commands an agent of any vendor is taught
@@ -37,13 +41,14 @@ type sentenceFixture struct {
 	after   []sentenceCheck   // run after the sentence, to prove what its reply promises
 }
 
-// sentenceCheck is one bashy command run after a sentence. "@ID" in argv is
+// sentenceCheck is one fixture step after a sentence. "@ID" in argv is
 // replaced as in slots; agent, when set, is the stand-in agent it runs as.
 type sentenceCheck struct {
-	argv  []string
-	agent string
-	exit  int
-	match string // regexp the combined reply must match
+	seatAssistant string // setup only, without a terminal or a live agent
+	argv          []string
+	agent         string
+	exit          int
+	match         string // regexp the combined reply must match
 }
 
 var dhntSentenceFixtures = map[string]sentenceFixture{
@@ -108,7 +113,7 @@ var dhntSentenceFixtures = map[string]sentenceFixture{
 	"P7": {mode: "run", slots: map[string]string{"QUESTION": "Hand sprint 7 off unattended?"}, capture: `(?m)^([0-9a-f]{16,})$`,
 		after: []sentenceCheck{
 			{argv: []string{"approve", "show", "@P7"}, match: `(?m)^link:\s+owner\b`},
-			{argv: []string{"team", "assign", "assistant", "--to", "gate-assistant"}, match: `.`},
+			{seatAssistant: "gate-assistant"},
 			{argv: []string{"approve", "allow", "@P7", "--option", "yes", "--on-instruction", "yes, hand it off unattended"}, agent: "gate-assistant", exit: 1,
 				match: `carries risk security, which only \S+ can allow, even on instruction`},
 			{argv: []string{"approve", "show", "@P7"}, match: `(?m)^state:\s+pending\b`},
@@ -246,6 +251,30 @@ func fillSlots(text string, slots, captured map[string]string) string {
 	return text
 }
 
+// The sentence gate has no person at a terminal to authorize a team
+// change. Seat the fixture through the package in P7's private store.
+func seatSentenceAssistant(t *testing.T, name string) {
+	t.Helper()
+	dir, err := agentpool.DefaultDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := agentpool.Pool{
+		Dir:     dir,
+		Agents:  []dispatch.Agent{{Name: name}},
+		Backend: struct{ agentpool.Backend }{}, // binding never starts a worker
+	}
+	if _, err := pool.Bind(t.Context(), name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := team.AssignAssistant("owner", name); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := team.CurrentAssistant(); got != name {
+		t.Fatalf("assistant = %q, want %q", got, name)
+	}
+}
+
 func TestDhntSentencesRun(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs about fifty bashy commands")
@@ -332,6 +361,9 @@ func TestDhntSentencesRun(t *testing.T) {
 			continue
 		}
 		t.Run(s.id+"_"+fx.mode, func(t *testing.T) {
+			if s.id == "P7" {
+				t.Setenv("BASHY_HOME", t.TempDir())
+			}
 			for _, word := range sentenceSlotRE.FindAllString(s.text, -1) {
 				covered := false
 				for k := range fx.slots {
@@ -410,6 +442,10 @@ func TestDhntSentencesRun(t *testing.T) {
 					captured[s.id] = m[1]
 				}
 				for _, c := range fx.after {
+					if c.seatAssistant != "" {
+						seatSentenceAssistant(t, c.seatAssistant)
+						continue
+					}
 					argv := make([]string, len(c.argv))
 					for i, a := range c.argv {
 						if strings.HasPrefix(a, "@") {
