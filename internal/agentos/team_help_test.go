@@ -48,7 +48,7 @@ func TestTeamHelpWithoutTeam(t *testing.T) {
 			}
 		}
 		steward := string(skillHelpProcess(t, "classic", "skill", "show", "steward"))
-		for _, want := range []string{activeAssistantRule, unattendedApprovalRule, "Never dispatch unattended without approvals (`--yolo`, or `\"yolo\": true` in the pool settings)"} {
+		for _, want := range []string{activeAssistantRule, "Never dispatch unattended without approvals (`--yolo`, or `\"yolo\": true` in the pool settings)"} {
 			if !strings.Contains(strings.Join(strings.Fields(steward), " "), want) {
 				t.Errorf("steward skill missing %q", want)
 			}

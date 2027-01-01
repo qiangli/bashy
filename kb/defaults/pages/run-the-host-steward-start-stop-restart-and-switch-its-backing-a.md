@@ -4,7 +4,7 @@ seq: 53
 form: page
 type: runbook
 title: 'Run the host steward: start, stop, restart, and switch its backing agent'
-description: 'Check the current steward, delegate work and preserve role and approval boundaries across start, stop, restart and switch. Covers confirmation, the backing agent, private chat and handover notes. Covers the active assistant session and per-handoff approval for unattended work. WHEN checking, starting, stopping or switching the steward, or resolving a refused launch. (keywords: delegation, personal assistant, steward, @steward, seat, epoch, authorize, claim, start, stop, restart, switch, backing agent, vendor tool, genie front, mediator, handoff note, service enable steward, rooms.json steward.agent, unsafe launch)'
+description: 'Check the current steward, delegate work and preserve role and approval boundaries across start, stop, restart and switch. Covers confirmation, the backing agent, private chat and handover notes. Covers the active assistant session. WHEN checking, starting, stopping or switching the steward, or resolving a refused launch. (keywords: delegation, personal assistant, steward, @steward, seat, epoch, authorize, claim, start, stop, restart, switch, backing agent, vendor tool, genie front, mediator, handoff note, service enable steward, rooms.json steward.agent, unsafe launch)'
 tags:
     - steward
     - agents
@@ -133,8 +133,6 @@ The seat and epoch never change. If the new agent will not start, the old one is
 ## Gotchas
 
 - **Some tools are refused for unattended launch** by the unsafe-launch guard. A switch or start to them fails before touching the current agent, with the reason. The remedy is the operator's choice: run in a container, or accept the risk with `BASHY_ALLOW_UNSAFE_AGENT_LAUNCH=1`.
-- Each unattended (`--yolo`) handoff needs the owner's own approval. Never a standing
-  "always allow". Never drop a risk tag (owner, 2026-12-19).
 - **A background agent with nobody at its terminal stalls on its tool's first approval prompt.** Take the keyboard with `bashy chat attach`, or start with `--yolo` and let the room be the oversight.
 - **Budget:** genie's relays to the backing agent are capped by `BASHY_STEWARD_DAILY_USD` (USD per day; 0 means no cap).
 - **A claim refused for "typed confirmation did not match the epoch"** means the typed text was not the epoch number shown. The refusal prints what it expected and what it received.

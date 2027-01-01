@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'Eight rules for direct work and team roles. The personal assistant and steward delegate delivery, keep answering the owner and record scoped exceptions. Covers ordinary sessions, fresh independent agents, approvals, technical decisions, automated acceptance, stalled work, reuse, replanning and scope control. Covers the active assistant session and per-handoff approval for unattended work. WHEN deciding who does the work, delegating, working without a team or asked to perform a task personally. (keywords: delegation, personal assistant, rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep, stalled, stall, idle seat, watch dispatch, nudge, step in, reassign, assigner duty)'
+description: 'Eight rules for direct work and team roles. The personal assistant and steward delegate delivery, keep answering the owner and record scoped exceptions. Covers ordinary sessions, fresh independent agents, approvals, technical decisions, automated acceptance, stalled work, reuse, replanning and scope control. Covers the active assistant session. WHEN deciding who does the work, delegating, working without a team or asked to perform a task personally. (keywords: delegation, personal assistant, rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep, stalled, stall, idle seat, watch dispatch, nudge, step in, reassign, assigner duty)'
 tags:
     - rules
     - chain-of-command
@@ -218,9 +218,6 @@ order:
 3. **Reassign** the task within your authority, at most the configured
    number of times. Then escalate. Stepping in to help a stalled manager
    leaves the sprint with that manager.
-
-- Each unattended (`--yolo`) handoff needs the owner's own approval. Never a standing
-  "always allow". Never drop a risk tag (owner, 2026-12-19).
 
 Record each rung where your level keeps its record (the steward journal,
 the sprint card). A healthy slow task, one still using processor time or

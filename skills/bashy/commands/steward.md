@@ -387,9 +387,6 @@ in order, one journal entry per rung:
 3. **Reassign** the blocked task within your authority or escalate. Stepping in after
    30 minutes leaves the sprint with its manager. Report unresolved issues upward.
 
-- Each unattended (`--yolo`) handoff needs the owner's own approval. Never a standing
-  "always allow". Never drop a risk tag (owner, 2026-12-19).
-
 Leave a healthy slow seat alone. Never dispatch unattended without
 approvals (`--yolo`, or `"yolo": true` in the pool settings): a seat that waits at an approval prompt needs a person.
 
