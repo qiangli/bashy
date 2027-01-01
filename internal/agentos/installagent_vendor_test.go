@@ -111,3 +111,44 @@ func TestInstallAgentCopilotHookEnvelope(t *testing.T) {
 		t.Fatalf("invalid copilot hook output %v: %s", err, stdout.String())
 	}
 }
+
+func TestInstallAgentDetectsManagedToolsWithoutPATH(t *testing.T) {
+	home := setupAllHome(t)
+	emptyPath := t.TempDir()
+	t.Setenv("PATH", emptyPath)
+	for _, name := range []string{"claude", "codex", "opencode", "agy", "muse"} {
+		t.Run(name, func(t *testing.T) {
+			override := "BASHY_TOOL_BINARY_" + strings.ToUpper(name)
+			t.Setenv(override, "")
+			if agentToolInstalled(name) {
+				t.Fatalf("%s reported installed with empty PATH and no managed binary", name)
+			}
+			bin := filepath.Join(home, "managed-"+name)
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(override, bin)
+			if !agentToolInstalled(name) {
+				t.Fatalf("%s not detected via managed binary %s", name, bin)
+			}
+			if got, ok := vendorCLIPath(name); !ok || got != bin {
+				t.Fatalf("vendorCLIPath(%s) = (%q, %v), want (%q, true)", name, got, ok, bin)
+			}
+		})
+	}
+	// claudeMCPWriter resolves the managed claude binary even when claude is absent from PATH.
+	marker := filepath.Join(home, "claude-args.txt")
+	fakeClaude := filepath.Join(home, "managed-claude-mcp")
+	if err := os.WriteFile(fakeClaude, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" > "+marker+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_TOOL_BINARY_CLAUDE", fakeClaude)
+	withFakeSelfExe(t)
+	if _, err := claudeMCPWriter().install(false); err != nil {
+		t.Fatalf("claudeMCPWriter().install with managed claude: %v", err)
+	}
+	got, err := os.ReadFile(marker)
+	if err != nil || !strings.Contains(string(got), "mcp add -s user bashy") {
+		t.Fatalf("managed claude not invoked: %q (%v)", string(got), err)
+	}
+}

@@ -700,7 +700,7 @@ func (c *composer) approvals(group string) []item {
 }
 
 func (c *composer) needsBox() []item {
-	_ = c.approvals("") // keep cross-owner request delivery on each look
+	approvals := c.approvals("") // keep cross-owner request delivery on each look
 	var agenda struct {
 		Result struct {
 			Needs struct {
@@ -718,7 +718,7 @@ func (c *composer) needsBox() []item {
 	c.read(&agenda, "sprint", "agenda", "--json")
 	needs := agenda.Result.Needs
 	if needs.Count == 0 {
-		return nil
+		return approvals
 	}
 	mixed := fmt.Sprintf("Needs you: %d, %s", needs.Count, strings.ToUpper(needs.Severity))
 	// The requests waiting on the owner's decision come first, from the same

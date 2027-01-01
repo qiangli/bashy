@@ -1150,10 +1150,11 @@ func claudeMCPWriter() mcpWriter {
 		return []string{"mcp", "remove", "-s", claudeMCPScope(project), mcpServerName}
 	}
 	runClaude := func(args []string) error {
-		if _, err := exec.LookPath("claude"); err != nil {
+		bin, ok := vendorCLIPath("claude")
+		if !ok {
 			return fmt.Errorf("claude CLI not found on PATH")
 		}
-		if out, err := exec.Command("claude", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
 			return fmt.Errorf("claude %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 		}
 		return nil
@@ -2359,14 +2360,17 @@ var agentAllSpecs = map[string]agentAllSpec{
 	},
 }
 
-// agentToolInstalled checks the managed launch when declared, or PATH for
-// tools installed outside Bashy.
+// agentToolInstalled checks the managed launch when declared, or the fleet
+// tool's managed cache and PATH so tools installed by bashy match PATH tools.
 func agentToolInstalled(name string) bool {
-	if detect := agentAllSpecs[name].Detect; detect != nil {
-		return detect()
+	spec := agentAllSpecs[name]
+	if spec.Detect != nil {
+		return spec.Detect()
 	}
-	_, err := installAgentLookPath(name)
-	return err == nil
+	if spec.SkillTool != "" {
+		name = spec.SkillTool
+	}
+	return vendorCLIInstalled(name)
 }
 
 func formatPartCheckStatus(spec agentAllSpec, p installAgentPart, status string) string {

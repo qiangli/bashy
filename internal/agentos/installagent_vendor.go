@@ -16,20 +16,26 @@ import (
 
 // Status must not provision anything. Explicit launch overrides take precedence
 // even when broken. A standalone CLI can also be wired before first launch.
-func vendorCLIInstalled(name string) bool {
+func vendorCLIPath(name string) (string, bool) {
 	if t, ok := fleet.New().Tool(name); ok {
 		if path, override := t.ManagedOverride(os.Getenv); override {
-			_, err := installAgentLookPath(path)
-			return err == nil
+			p, err := installAgentLookPath(path)
+			return p, err == nil
 		}
 		if path, cached := t.ManagedCached(); cached {
-			_, err := installAgentLookPath(path)
-			return err == nil
+			if p, err := installAgentLookPath(path); err == nil {
+				return p, true
+			}
 		}
 		name = t.Binary()
 	}
-	_, err := installAgentLookPath(name)
-	return err == nil
+	p, err := installAgentLookPath(name)
+	return p, err == nil
+}
+
+func vendorCLIInstalled(name string) bool {
+	_, ok := vendorCLIPath(name)
+	return ok
 }
 
 func copilotDir(project bool) string {

@@ -316,6 +316,41 @@ func TestTodayCaughtUpOmitsOpenQuestions(t *testing.T) {
 	if strings.Contains(strings.ToLower(out.String()), "caught up") {
 		t.Fatalf("html view shows caught up beside limited/refused reads:\n%s", out.String())
 	}
+
+	// When sprint agenda is still updating, pending approvals from approve list must still appear.
+	pendingHome := t.TempDir()
+	t.Setenv("HOME", pendingHome)
+	t.Setenv("USERPROFILE", pendingHome)
+	out.Reset()
+	if err := run([]string{"--json"}, &out, func(args ...string) ([]byte, error) {
+		switch strings.Join(args, " ") {
+		case "sprint agenda --json":
+			return nil, errUpdating
+		case "approve list --json":
+			return []byte(` + "`" + `{"approvals":[{"id":"req-blue","created":"2026-12-30T15:55:00Z","prompt":"Paint widget blue?","need":{"title":"Paint widget blue?","recommend":"blue"}}]}` + "`" + `), nil
+		}
+		return withoutOpen(args...)
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	doc = document{}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var gotApproval bool
+	for _, s := range doc.Sections {
+		if s.ID != "needs_you" {
+			continue
+		}
+		for _, it := range s.Items {
+			if it.ID == "approve:req-blue" && strings.Contains(it.Title, "Paint widget blue?") && it.Next == "bashy approve show req-blue" {
+				gotApproval = true
+			}
+		}
+	}
+	if !gotApproval {
+		t.Fatalf("pending approval missing while sprint agenda is updating: %s", out.String())
+	}
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "caught_up_test.go"), []byte(testSrc), 0600); err != nil {
