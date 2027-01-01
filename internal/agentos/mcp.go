@@ -28,6 +28,7 @@ import (
 	"github.com/qiangli/yoke/pkg/atlas"
 	"github.com/qiangli/yoke/pkg/broker"
 	"github.com/qiangli/yoke/pkg/chat"
+	"github.com/qiangli/yoke/pkg/kb"
 	"github.com/qiangli/yoke/pkg/kbmemory"
 	"github.com/qiangli/yoke/pkg/offer"
 	"github.com/qiangli/yoke/pkg/policy/audit"
@@ -594,6 +595,7 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 		selectedNames := slices.Clone(opts.Tools)
 		exposeDB := profile == "all" || slices.Contains(selectedNames, "db_lifecycle") || slices.Contains(selectedNames, "db")
 		exposeMemory := profile == "all" || slices.Contains(selectedNames, "kb_memory")
+		exposeSearch := profile == "all" || slices.Contains(selectedNames, "kb_search")
 		// Retrieval rides the kb_memory family selector (both verbs live in
 		// the `kb memory` tree) and is also selectable by its own tool name.
 		exposeRetrieve := exposeMemory || slices.Contains(selectedNames, "kb_memory_retrieve")
@@ -602,7 +604,7 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 		// Direct registered tools are selected through Registered, not the
 		// core command list passed to Yoke's registry lookup.
 		opts.Tools = slices.DeleteFunc(opts.Tools, func(name string) bool {
-			return name == "db_lifecycle" || name == "kb_memory" || name == "kb_memory_retrieve" || name == "kb_memory_index_sync" || name == "kb_memory_maintain"
+			return name == "db_lifecycle" || name == "kb_search" || name == "kb_memory" || name == "kb_memory_retrieve" || name == "kb_memory_index_sync" || name == "kb_memory_maintain"
 		})
 		for _, command := range last {
 			if slices.Contains(selectedNames, command.Name) {
@@ -642,6 +644,9 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 		if exposeDB {
 			direct = append(direct, dbcmd.MCPCommand)
 		}
+		if exposeSearch {
+			direct = append(direct, kb.MCPSearchCommand)
+		}
 		if exposeMemory {
 			direct = append(direct, kbmemory.MCPCommand)
 		}
@@ -670,7 +675,7 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 		// both surfaces share one parser, one Run and one exit code. The
 		// retrieval tools run the same `kb memory retrieve` / `kb memory
 		// index-sync` commands the CLI dispatches.
-		out := append(registered(), dbcmd.MCPCommand(), kbmemory.MCPCommand(),
+		out := append(registered(), dbcmd.MCPCommand(), kb.MCPSearchCommand(), kbmemory.MCPCommand(),
 			kbmemory.MCPRetrieveCommand(), kbmemory.MCPSyncIndexCommand(), kbmemory.MCPMaintainCommand(),
 			mcpTypedCalls["agent"](), mcpTypedCalls["llm"](), mcpTypedCalls["offer_ledger"](), mcpTypedCalls["offer_usage_totals"]())
 		return append(out, socialMCPCommands()...)

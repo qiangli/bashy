@@ -30,6 +30,7 @@ import (
 	dbcmd "github.com/qiangli/yoke/cmds/db"
 	yokemcp "github.com/qiangli/yoke/mcp"
 	"github.com/qiangli/yoke/pkg/coopauth"
+	"github.com/qiangli/yoke/pkg/kb"
 	"github.com/qiangli/yoke/pkg/kbmemory"
 	"github.com/qiangli/yoke/pkg/policy/audit"
 	"github.com/qiangli/yoke/pkg/secrets"
@@ -263,7 +264,7 @@ type mcpHosted struct {
 // and read its own home. A hosted call may not see the runner's state, so the
 // profile does not serve them.
 func mcpHostedInProcess() []string {
-	return []string{dbcmd.MCPCommand().Name, kbmemory.MCPCommand().Name, kbmemory.MCPRetrieveCommand().Name,
+	return []string{dbcmd.MCPCommand().Name, kb.MCPSearchCommand().Name, kbmemory.MCPCommand().Name, kbmemory.MCPRetrieveCommand().Name,
 		kbmemory.MCPSyncIndexCommand().Name, kbmemory.MCPMaintainCommand().Name}
 }
 
