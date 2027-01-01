@@ -707,3 +707,15 @@ $ session gotest github.com/qiangli/bashy/internal/agentos TestShapeCLIShowsAdde
 PASS TestShapeCLIShowsAddedBuildCommand
 ```
 exit: 0
+
+### S-96
+At autonomy level auto, a change that gives its app the first build script is
+not activated by itself. It waits for a person, and what the person is told
+carries the build line of S-86. This holds whether autonomy verifies the
+candidate then or it was verified earlier. A change that adds no build script
+still activates by itself.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape TestAutoFirstBuildCommandWaitsForPerson
+PASS TestAutoFirstBuildCommandWaitsForPerson
+```
+exit: 0
