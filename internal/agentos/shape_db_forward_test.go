@@ -16,7 +16,9 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/qiangli/yoke/pkg/fleet"
+	"github.com/qiangli/yoke/pkg/principal"
 	"github.com/qiangli/yoke/pkg/shape"
+	"github.com/qiangli/yoke/pkg/shape/appserver"
 	shapegate "github.com/qiangli/yoke/pkg/shape/gate"
 	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/shape/verify"
@@ -267,5 +269,89 @@ func TestSiteMCPShapeUndoAcrossDatabaseChangeRefused(t *testing.T) {
 	}
 	if tipAfter := f.historyTipFor(t, siteTestHostOwner); tipAfter != tipBefore {
 		t.Fatalf("history tip changed after refused site MCP shape_undo: %s -> %s", tipBefore, tipAfter)
+	}
+}
+
+func TestDatabaseChangeAcceptanceWhoMayAccept(t *testing.T) {
+	f := newDBForwardFixture(t)
+	// Configure shaped.json with approve scope for approvers circle.
+	work := t.TempDir()
+	if _, err := gogit.PlainClone(work, false, &gogit.CloneOptions{URL: f.app.Source}); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.RemoveAll(filepath.Join(work, ".git"))
+	if err := os.MkdirAll(filepath.Join(work, "drizzle"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "drizzle", "0000_init.sql"), []byte("create table t (id int);\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "shaped.json"), []byte(`{"scopes":{"approve":{"circles":["approvers"]},"shape":{"circles":["shapers"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	svc := shape.Service{
+		App: shape.App{
+			Name:      f.app.Name,
+			SourceDir: f.app.Source,
+			Owner:     f.owner,
+			Scopes: &appserver.Scopes{
+				Approve: &appserver.Audience{Circles: []string{"approvers"}},
+				Shape:   &appserver.Audience{Circles: []string{"shapers"}},
+			},
+		},
+		Options: shapeServiceOptions(f.home),
+	}
+	ownerCaller := shape.Caller{Principal: f.owner, Actor: "owner", RepresentedUser: f.owner, Tier: "owner"}
+	cand, err := svc.Import(context.Background(), ownerCaller, shape.Wish{Request: "Add drizzle migration"}, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Ensure CLI caller identity seam is restored.
+	oldIdent := shapeCallerIdentity
+	t.Cleanup(func() { shapeCallerIdentity = oldIdent })
+
+	// 1. Agent session by itself running `bashy shape accept-db` is refused.
+	shapeCallerIdentity = func() principal.CallerIdentity {
+		return principal.CallerIdentity{Agent: "claude-opus"}
+	}
+	cmd := bashyShapeCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"accept-db", f.app.Name, cand.ID, "--user", f.owner})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "agent cannot accept") {
+		t.Fatalf("agent CLI accept-db err = %v", err)
+	}
+
+	// 2. Member without approve scope is refused.
+	shaper := shape.Caller{Principal: "shaper@example.com", Actor: "shaper", Tier: "member", Circle: "shapers"}
+	if _, err := svc.AcceptDatabaseChange(context.Background(), shaper, cand.ID); err == nil || !strings.Contains(err.Error(), "approve scope") {
+		t.Fatalf("shaper without approve scope accept-db err = %v", err)
+	}
+
+	// 3. Human with approve scope (not an agent) is allowed to accept.
+	approver := shape.Caller{Principal: "approver@example.com", Actor: "approver", Tier: "member", Circle: "approvers"}
+	if got, err := svc.AcceptDatabaseChange(context.Background(), approver, cand.ID); err != nil || got.DatabaseAcceptance == nil || got.DatabaseAcceptance.By != "approver" {
+		t.Fatalf("approve-scoped person accept-db = %+v, err=%v", got, err)
+	}
+
+	// 4. Owner human (CLI with non-agent CallerIdentity) can also accept a fresh candidate and approve it.
+	cand2, err := svc.Import(context.Background(), ownerCaller, shape.Wish{Request: "Add drizzle migration 2"}, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shapeCallerIdentity = func() principal.CallerIdentity {
+		return principal.CallerIdentity{Person: "owner"}
+	}
+	cmd2 := bashyShapeCmd()
+	cmd2.SetOut(&bytes.Buffer{})
+	cmd2.SetErr(&bytes.Buffer{})
+	cmd2.SetArgs([]string{"accept-db", f.app.Name, cand2.ID, "--user", f.owner, "--json"})
+	if err := cmd2.Execute(); err != nil {
+		t.Fatalf("human owner CLI accept-db err = %v", err)
+	}
+	approved, err := svc.Approve(context.Background(), ownerCaller, cand2.ID)
+	if err != nil || approved.Status != shape.Approved || approved.DatabaseChange == nil || !strings.Contains(approved.DatabaseChange.Message, "npx drizzle-kit migrate") {
+		t.Fatalf("owner approve after accept-db = %+v, err=%v", approved, err)
 	}
 }

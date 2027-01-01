@@ -169,7 +169,7 @@ func shapeRemoteOperation(r shapeCLIRequest) (string, string, any, error) {
 		return "GET", "/candidates/" + id, nil, nil
 	case "diff":
 		return "GET", "/candidates/" + id + "/diff", nil, nil
-	case "verify", "approve", "reject":
+	case "verify", "accept-db", "approve", "reject":
 		return "POST", "/candidates/" + id + "/" + r.Verb, map[string]any{}, nil
 	case "incident":
 		if r.Request != "" {

@@ -85,6 +85,7 @@ func bashyShapeCmd() *cobra.Command {
 		{"verify", "verify APP ID", "Run the trusted verifier", 2, 2},
 		{"preview", "preview APP ID [-- ARGS...]", "Preview an isolated candidate", 2, -1},
 		{"spec-review", "spec-review APP ID", "Owner: mark a candidate's spec change reviewed so it is graded against its own spec", 2, 2},
+		{"accept-db", "accept-db APP ID", "Person who may approve: accept a candidate's irreversible database migration change for this one revision", 2, 2},
 		{"approve", "approve APP ID", "Verify again and activate explicitly", 2, 2},
 		{"reject", "reject APP ID", "Discard a candidate without activation", 2, 2},
 		{"suggest", "suggest APP", "Suggest requests for the current app", 1, 1},
@@ -295,6 +296,9 @@ func writeShapeResult(w io.Writer, result any, asJSON bool) error {
 	}
 	if l, ok := result.(shape.Ledger); ok && !asJSON {
 		result = l.Text()
+	}
+	if c, ok := result.(shape.Candidate); ok && !asJSON && c.DatabaseChange != nil {
+		fmt.Fprintln(w, c.DatabaseChange.Message)
 	}
 	if text, ok := result.(string); ok && !asJSON {
 		_, err := fmt.Fprintln(w, text)

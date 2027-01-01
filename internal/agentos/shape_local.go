@@ -12,11 +12,14 @@ import (
 	"github.com/qiangli/yoke/pkg/capability"
 	"github.com/qiangli/yoke/pkg/fleet"
 	"github.com/qiangli/yoke/pkg/issue"
+	"github.com/qiangli/yoke/pkg/principal"
 	"github.com/qiangli/yoke/pkg/shape"
 	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/todo"
 	"github.com/qiangli/yoke/pkg/webconsole"
 )
+
+var shapeCallerIdentity = principal.ResolveCaller
 
 // preferredShapingAgent resolves the machine's preferred worker the same
 // way chat picks one when none is named: the fleet `roles` roster's worker
@@ -369,6 +372,11 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 		return c, err
 	case "spec-review":
 		return svc.ReviewSpec(ctx, caller, r.ID)
+	case "accept-db":
+		if r.Caller == nil && shapeCallerIdentity().IsAgent() {
+			return nil, fmt.Errorf("%w: an agent cannot accept a database change by itself; the person who may approve must run `bashy shape accept-db %s %s` or accept it in the console", shape.ErrUnauthorized, app.Name, r.ID)
+		}
+		return svc.AcceptDatabaseChange(ctx, caller, r.ID)
 	case "approve":
 		return svc.Approve(ctx, caller, r.ID)
 	case "undo":
