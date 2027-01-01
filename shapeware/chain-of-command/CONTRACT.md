@@ -1945,3 +1945,133 @@ PASS TestReplyTextIsNoGate
 PASS TestTaskCaptureRotation
 ```
 exit: 0
+
+### A-206
+A named stop, start, restart or status selects one agent across its sessions. Unknown, blank or ambiguous names fail. The owner or a superior can stop one agent. A command inside its own target names the command for the supervisor or personal assistant to run so that the countdown can finish. A trusted agent working directly with the owner can ask for the owner’s yes once for that named action. A named stop can be cancelled by the same authority. A computer stop takes precedence and keeps the notes. A named order leaves siblings and the computer start gate alone. No named start bypasses a computer stop.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedTeamScope && session gotest github.com/qiangli/yoke/pkg/teamrun TestNamedCountdown && session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedSelf && session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedCancel && session gotest github.com/qiangli/yoke/pkg/teamrun TestWholeStopWins
+PASS TestNamedTeamScope
+PASS TestNamedCountdown
+PASS TestNamedSelf
+PASS TestNamedCancel
+PASS TestWholeStopWins
+```
+exit: 0
+
+### A-207
+Ask for a note and preserve roles, launch limits and conversation evidence. A stopped manager’s independent workers may finish their current work. Show their outcomes on return. Wait only on work for that manager in that sprint. A handover or removal frees the worker. A restart waits for the stop and checks for a running copy. Resume a weave job from its own checkpoint. Never claim to have restored a conversation without evidence.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedRestart && session gotest github.com/qiangli/yoke/pkg/agentpool TestNamedWorkerWaitsForManager && session gotest github.com/qiangli/yoke/pkg/agentpool TestNamedWorkerHandoff
+PASS TestNamedRestart
+PASS TestNamedWorkerWaitsForManager
+PASS TestNamedWorkerHandoff
+```
+exit: 0
+
+### A-208
+Status shows open and saved sessions, activity and background work without starting anything. Team offers the same named actions to the local owner. A phone gains no new rights.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamNamedActions && session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedStatus && session gotest github.com/qiangli/yoke/pkg/webconsole TestNamedActionReturnsBeforeCompletion
+PASS TestTeamNamedActions
+PASS TestNamedStatus
+PASS TestNamedActionReturnsBeforeCompletion
+```
+exit: 0
+
+### A-209
+The owner can act at the terminal or give one explicit yes through a trusted agent. Check membership, eligibility and availability again after an approval, including for role assignments. The owner can use team member add or rm with a name under the same eligibility rules as the Team page. A stop keeps membership. The existing commands for custom roles still work.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestMemberCommands && session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedOwnerThroughChat
+PASS TestMemberCommands
+PASS TestNamedOwnerThroughChat
+```
+exit: 0
+
+### A-210
+A trusted agent needs the owner’s own yes naming the change. The owner can use team assign assistant --to NAME with the Team handover, including the assistant note request.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamRoleCommands && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeAssistant
+PASS TestTeamRoleCommands
+PASS TestTeamChangeAssistant
+```
+exit: 0
+
+### A-211
+A trusted agent needs the owner’s own yes naming the change. The owner can use team assign steward --to NAME with the same handover as Team. Check the required number before asking the owner and verify the current steward and number again after approval.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamRoleCommands && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeSteward && session gotest github.com/qiangli/yoke/pkg/teamctl TestOrderEligibility
+PASS TestTeamRoleCommands
+PASS TestTeamChangeSteward
+PASS TestOrderEligibility
+```
+exit: 0
+
+### A-212
+A trusted agent needs the owner’s own yes naming the change. The owner can use team assign conductor:N --to NAME with the same handover as Team. Keep the sprint reviewer and handoff checks.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamRoleCommands && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeManager
+PASS TestTeamRoleCommands
+PASS TestTeamChangeManager
+```
+exit: 0
+
+### A-213
+Pause NAME follows the authority of stop NAME. It keeps each conversation open, bars new work and shows a request until that session confirms a safe point. A late answer cannot confirm a newer request. An unreachable session is named. Stopping the computer still takes precedence.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedPauseStatus && session gotest github.com/qiangli/yoke/pkg/teamctl TestPauseGeneration && session gotest github.com/qiangli/yoke/pkg/agentpool TestNamedPauseLease
+PASS TestNamedPauseStatus
+PASS TestPauseGeneration
+PASS TestNamedPauseLease
+```
+exit: 0
+
+### A-214
+Resume NAME withdraws a pending pause or continues the same open session. For a stopped agent it uses start NAME, with the same recovery checks and worker report.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestResumeSaved && session gotest github.com/qiangli/yoke/pkg/teamctl TestGroupPauseReturn
+PASS TestResumeSaved
+PASS TestGroupPauseReturn
+```
+exit: 0
+
+### A-215
+Stop, start, restart, pause and resume with --with-team require NAME and one explicit yes from the owner naming the people involved. Close admission before rechecking the team. Skip finished workers. A new worker requires a fresh question. Stop or pause workers before their manager. A live worker that fails to stop or pause leaves the manager running. Restore the manager first, then only workers affected by the order. A restart finishes stopping before any start.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestRequireTeamName && session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamOrderApproval && session gotest github.com/qiangli/yoke/pkg/teamctl TestGroupIncludesLease && session gotest github.com/qiangli/yoke/pkg/teamctl TestGroupRestartOrder
+PASS TestRequireTeamName
+PASS TestTeamOrderApproval
+PASS TestGroupIncludesLease
+PASS TestGroupRestartOrder
+```
+exit: 0
+
+### A-216
+After 30 awake minutes of continuous absence on an open sprint, ask the steward once to look after running work and answer worker questions within existing authority. The manager keeps the sprint and lease. Only the owner may approve a proposed replacement. The manager continues on return. A return, transfer or completed sprint clears the old timer. Keep elapsed time across Bashy restarts. Sleep, a computer-wide pause or stop, and a failed read cannot establish absence. An idle live manager is present. If the steward is unavailable, tell the assistant or, if both are away, the owner.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestManagerCover && session gotest github.com/qiangli/yoke/pkg/team TestManagerCoverAcrossStop && session gotest github.com/qiangli/yoke/pkg/team TestBlockedCover && session gotest github.com/qiangli/yoke/pkg/team TestCutOffManager
+PASS TestManagerCover
+PASS TestManagerCoverAcrossStop
+PASS TestBlockedCover
+PASS TestCutOffManager
+```
+exit: 0
+
+### A-217
+New and pending worker questions follow the recorded chain. During cover an eligible steward may answer. Skip an absent steward or assistant and reach the owner when both are away. Keep the same request, approval rights and risk restrictions. Retrying delivery must neither duplicate a notice nor answer the question.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestQuestionsSkipAway && session gotest github.com/qiangli/yoke/pkg/ask TestManagerQuestionsDuringCover && session gotest github.com/qiangli/yoke/pkg/ask TestClimbRetriesOwnerNotice
+PASS TestQuestionsSkipAway
+PASS TestManagerQuestionsDuringCover
+PASS TestClimbRetriesOwnerNotice
+```
+exit: 0
+
+### A-219
+Team and the command show pause progress separately from open or saved sessions and activity. Missing activity stays unknown. An idle agent can have background work. The local owner sees the affected names before a group order. A phone retains chat and Needs you without gaining direct controls.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedStatus && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamNamedActions && session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedPauseStatus
+PASS TestNamedStatus
+PASS TestTeamNamedActions
+PASS TestNamedPauseStatus
+```
+exit: 0

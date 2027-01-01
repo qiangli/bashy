@@ -11,6 +11,6 @@ import (
 // agents of this computer: those reach live sessions, which package team cannot import.
 func newTeamCmd() *cobra.Command {
 	cmd := team.NewTeamCmd()
-	cmd.AddCommand(teamctl.Commands()...)
+	teamctl.Register(cmd)
 	return cmd
 }

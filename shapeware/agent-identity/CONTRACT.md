@@ -571,3 +571,14 @@ $ session gotest ./internal/agentos TestGatewayPullAuditOutput
 PASS TestGatewayPullAuditOutput
 ```
 exit: 0
+
+### A-71
+Handoff notes, board mail and chat shell shims follow BASHY_HOME unless an explicit directory overrides it. If you already set BASHY_HOME elsewhere, your old board mail and handoff notes remain in ~/.bashy/mb and ~/.bashy/handoff and are not moved automatically.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/handoff TestTrialHome && session gotest github.com/qiangli/yoke/pkg/bus TestTrialHome && session gotest github.com/qiangli/yoke/pkg/principal TestTrialHome && session gotest github.com/qiangli/yoke/pkg/chat TestTrialHome
+PASS TestTrialHome
+PASS TestTrialHome
+PASS TestTrialHome
+PASS TestTrialHome
+```
+exit: 0
