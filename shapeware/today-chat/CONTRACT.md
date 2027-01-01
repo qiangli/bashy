@@ -2455,3 +2455,59 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomStoppedToStil
 PASS TestDOMRoomStoppedToStillGetsOtherReplies
 ```
 exit: 0
+
+### A-244
+Each turn in a group created by New message is read-only (ReadOnly=true, AllowUnsafe=false), including retries, follow-ups and warm or steered turns. The stored kind decides. An unreadable kind gives read-only authority. No request or page control can widen it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupTurnReadOnly
+PASS TestGroupTurnReadOnly
+```
+exit: 0
+
+### A-245
+Reloading a group preserves its read-only turns.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupReloadReadOnly
+PASS TestGroupReloadReadOnly
+```
+exit: 0
+
+### A-246
+Command-line posts to a group keep the same read-only authority.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupCommandReadOnly
+PASS TestGroupCommandReadOnly
+```
+exit: 0
+
+### A-247
+A direct one-to-one chat keeps its existing authority.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDirectTurnAuthorityUnchanged
+PASS TestDirectTurnAuthorityUnchanged
+```
+exit: 0
+
+### A-248
+Explicit meetings and sprint rooms retain their existing authority and BASHY_MEET_READONLY still applies.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestExplicitRoomAuthorityUnchanged
+PASS TestExplicitRoomAuthorityUnchanged
+```
+exit: 0
+
+### A-249
+Stand-in Claude, agy and opencode programs record the actual arguments for group turns. None receives an unattended flag.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupVendorArguments
+PASS TestGroupVendorArguments
+```
+exit: 0
+
+### A-250
+Before sending to a group the page says that agents start fresh without private 1:1 chats and shows “Agents here read and answer. To have work done, write to one agent.”
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomFreshAgentsNotice
+PASS TestDOMRoomFreshAgentsNotice
+```
+exit: 0
