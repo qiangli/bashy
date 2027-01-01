@@ -685,3 +685,25 @@ $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildUnconfi
 PASS TestVerifyBuildUnconfinedRefusesBeforeDependencies
 ```
 exit: 0
+
+### S-86
+A candidate that gives its app the first build script says so with the exact
+command: the verification record carries it, and every surface that offers
+Approve shows the line `This change adds a build command: ...` as plain text,
+escaped, cut at 200 characters with a sign that it was cut. Until a record of
+the candidate names the command, Approve is refused and not offered, and the
+reason stands in its place. The console's draft Save shows the line first and
+saves on the next Save.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyRecordsAddedBuild
+PASS TestVerifyRecordsAddedBuild
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestBuildLineIsEscapedAndCut
+PASS TestBuildLineIsEscapedAndCut
+$ session gotest github.com/qiangli/yoke/pkg/shape TestApproveShowsAddedBuildCommand
+PASS TestApproveShowsAddedBuildCommand
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDraftSaveShowsAddedBuildCommand
+PASS TestDraftSaveShowsAddedBuildCommand
+$ session gotest github.com/qiangli/bashy/internal/agentos TestShapeCLIShowsAddedBuildCommand
+PASS TestShapeCLIShowsAddedBuildCommand
+```
+exit: 0
