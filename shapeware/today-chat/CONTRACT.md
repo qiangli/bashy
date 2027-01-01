@@ -2316,3 +2316,79 @@ PASS TestBriefSavedSession
 PASS TestBriefRestoredAssistant
 ```
 exit: 0
+
+### A-235
+One name in To with no Cc is the existing 1:1 chat of that seat, not a room: the same conversation, the last 24 hours in front, older lines through the existing link to Messages, and nothing deleted. The page creates no room for it and `bashy meet dm assistant` and its seats keep their commands.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatSingleToReusesDirectChat
+PASS TestTodayChatSingleToReusesDirectChat
+```
+exit: 0
+
+### A-236
+Browser. Any reader beyond one name in To — a second name in To or any name in Cc — opens one fresh local room whose roster is exactly the selected team members plus the sender, nobody else. Cc names are readers: they are never asked for an answer, and a Cc-only name never answers by itself. The To line of a message in a room names its addressees.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestRoomForAdditionalReaderHasExactRoster && session gotest github.com/qiangli/yoke/pkg/webconsole TestRoomCcNeverAnswers
+PASS TestRoomForAdditionalReaderHasExactRoster
+PASS TestRoomCcNeverAnswers
+```
+exit: 0
+
+### A-237
+In a room, only the distinct names in the To line answer a person's message, each at most once, and only a person's message may start an agent turn: an agent's reply never addresses or wakes another agent, so no cascade runs. A To line that repeats a name answers once, not once per copy.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestRoomDistinctToAnswerOncePerHumanMessage && session gotest github.com/qiangli/yoke/pkg/meet TestRoomAgentReplyStartsNoOtherAgent && session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomPostAddressesTo
+PASS TestRoomDistinctToAnswerOncePerHumanMessage
+PASS TestRoomAgentReplyStartsNoOtherAgent
+PASS TestDOMRoomPostAddressesTo
+```
+exit: 0
+
+### A-238
+A new room starts with an empty transcript: no line of any 1:1 chat or of any other room is copied into it, a member who is not a party to a 1:1 never reads it through the room, and the room routes keep hiding and 404-ing direct chats. Chat text stays out of `bashy today --json` and the hosted copy as before (A-10).
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestRoomCreatedWithEmptyTranscript && session gotest github.com/qiangli/yoke/pkg/meet TestRoomRoutesHideDirectChats && session gotest github.com/qiangli/yoke/pkg/webconsole TestRoomNeverShowsDirectChatLines
+PASS TestRoomCreatedWithEmptyTranscript
+PASS TestRoomRoutesHideDirectChats
+PASS TestRoomNeverShowsDirectChatLines
+```
+exit: 0
+
+### A-239
+A room agent's turn is one separate local turn built only from that room's transcript: never steered into a live 1:1 session, never carrying the private chat's memory. Before the first send the room page shows a plain visible notice that its agents start fresh, without the 1:1 memory.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestRoomTurnBuiltFromRoomTranscriptOnly && session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomFreshAgentsNotice
+PASS TestRoomTurnBuiltFromRoomTranscriptOnly
+PASS TestDOMRoomFreshAgentsNotice
+```
+exit: 0
+
+### A-240
+Browser. A room survives reload: the same room is open with its own roster and transcript, the writing draft keeps the rules of A-168, and reload never starts a new room or an agent turn.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomPersistsAfterReload
+PASS TestDOMRoomPersistsAfterReload
+```
+exit: 0
+
+### A-241
+With rooms added, everything the chat already does keeps its assertion and its test: the Team and Sprint chat links (A-74, A-174), the paired-phone scopes (A-08), the terminal rules and status lines (A-190 through A-195, A-230), the stopped agent (A-63, A-234), unsent words (A-168) and privacy across surfaces (A-10, A-238).
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMSprintManagerChatOpensTodaySeat && session gotest github.com/qiangli/yoke/pkg/webconsole TestChatDeviceScope && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayTerminalAvailability && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayStartAgent && session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayKeepsUnsentText && session gotest ./bundled/today TestRecordCarriesNoChat
+PASS TestDOMSprintManagerChatOpensTodaySeat
+PASS TestChatDeviceScope
+PASS TestTodayTerminalAvailability
+PASS TestTodayStartAgent
+PASS TestTodayKeepsUnsentText
+PASS TestRecordCarriesNoChat
+```
+exit: 0
+
+
+### A-242
+The local page and commands use one team list. The person chooses one or more To names and optional Cc readers. Creating a group, sending to it and reading it work with JSON from the command line. Only selected team members and the sender belong. A Cc reader cannot answer. One To and no Cc keeps direct chat.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestLocalChatCommandsJSON
+PASS TestLocalChatCommandsJSON
+```
+exit: 0
