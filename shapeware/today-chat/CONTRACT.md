@@ -2511,3 +2511,19 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomFreshAgentsNo
 PASS TestDOMRoomFreshAgentsNotice
 ```
 exit: 0
+
+### A-251
+A direct chat with a live terminal keeps the Chat and Terminal switch at desktop and phone widths when the person has permission.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDirectChatTerminalSwitch
+PASS TestDirectChatTerminalSwitch
+```
+exit: 0
+
+### A-252
+In a group the person can select a participant name to open that agent’s existing direct chat with Terminal selected. If no screen is available the existing explanation appears. The same access rules apply, including phone permission and no access through a relay. Only the person types in a terminal. Group turns remain read-only.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestGroupParticipantTerminal
+PASS TestGroupParticipantTerminal
+```
+exit: 0
