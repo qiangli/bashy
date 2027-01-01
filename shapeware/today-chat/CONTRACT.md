@@ -2543,3 +2543,19 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestNewMessageKeepsDirec
 PASS TestNewMessageKeepsDirectDraft
 ```
 exit: 0
+
+### A-255
+A group turn never sets up vendor trust. Existing trust or permission files in the home and working folder stay unchanged through startup, answer and stop with stand-ins. Absent files stay absent. Direct chats and explicit rooms retain their startup rules.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupTrustFilesUnchanged
+PASS TestGroupTrustFilesUnchanged
+```
+exit: 0
+
+### A-256
+When a group participant needs permission the turn ends without accepting the prompt. The conversation shows “NAME did not answer (needs your permission first)” and the other participants can still answer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupPermissionStopsTurn
+PASS TestGroupPermissionStopsTurn
+```
+exit: 0
