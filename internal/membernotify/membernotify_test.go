@@ -396,7 +396,11 @@ func TestQuietTimeFallbackAndUrgentBypass(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(store.Dir(), "data", deliveriesFile), []byte("[]"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := userprefs.Set(userprefs.SetOptions{Name: userprefs.KeyQuietTime, Value: "13:00-14:00"}); err != nil {
+	owner, err := userprefs.HostPerson()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := userprefs.Set(userprefs.SetOptions{Name: userprefs.KeyQuietTime, Value: "13:00-14:00", CallerHuman: owner}); err != nil {
 		t.Fatal(err)
 	}
 	duringQuiet := time.Date(2026, 11, 30, 13, 30, 0, 0, time.UTC)

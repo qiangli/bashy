@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qiangli/yoke/pkg/shape/state"
+	"github.com/qiangli/yoke/pkg/webconsole"
 )
 
 var waitingNow = time.Now
@@ -74,8 +75,11 @@ func WaitNotice() func(context.Context, string) error {
 	}
 	return func(ctx context.Context, text string) error {
 		_, w, err := readWaiting()
-		if err != nil || !w.on() || w.quiet(waitingNow()) {
+		if err != nil || !w.on() {
 			return err
+		}
+		if w.quiet(waitingNow()) {
+			return webconsole.ErrWaitNoticeHeld
 		}
 		return r.send(ctx, Item{Subject: text})
 	}

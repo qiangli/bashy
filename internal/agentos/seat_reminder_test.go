@@ -101,7 +101,11 @@ func TestSessionStartIncludesUserPrefs(t *testing.T) {
 
 	t.Setenv(userprefs.DirEnv, t.TempDir())
 	t.Setenv("TZ", "UTC")
-	if _, err := userprefs.Set(userprefs.SetOptions{Name: "reports", Value: "as a table"}); err != nil {
+	owner, err := userprefs.HostPerson()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := userprefs.Set(userprefs.SetOptions{Name: "reports", Value: "as a table", CallerHuman: owner}); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
