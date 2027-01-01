@@ -660,3 +660,17 @@ $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildUsesOnl
 PASS TestVerifyBuildUsesOnlyInstalledDependencies
 ```
 exit: 0
+
+### S-73
+A build runs candidate code, so it runs only confined: no network, no home
+folder or keychains, writes only in its own clone, a fresh environment, and
+limits on time, memory and processes. A `package.json` that is a link is
+refused. Where a build cannot be confined (today: every system but macOS) the
+candidate is refused with that reason, never built open and never passed.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildIsConfined
+PASS TestVerifyBuildIsConfined
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildRefusesLinkedPackage
+PASS TestVerifyBuildRefusesLinkedPackage
+```
+exit: 0
