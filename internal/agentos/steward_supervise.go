@@ -127,7 +127,7 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 	opt.ResumeConversation = ""
 	agentSession, err := startStewardChat(sessCtx, sess.Agent, launch)
 	if err != nil {
-		if line := steward.ReleaseRoom(sess.Agent); line != "" {
+		if line := sess.releaseRoleRoom(); line != "" {
 			fmt.Fprint(errW, line)
 		}
 		if sess.SeatHeld && sess.Epoch > 0 && !opt.KeepSeat {
@@ -147,7 +147,7 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 	dutyCtx, stopDuties := context.WithCancel(stopCtx)
 	defer stopDuties()
 	var dutyWG sync.WaitGroup
-	if len(stewardDuties) > 0 {
+	if sess.SeatHeld && len(stewardDuties) > 0 {
 		digest := sess.SeatHeld
 		dutyWG.Go(func() { watchStewardDuties(dutyCtx, errW, stewardDuties, digest) })
 	}
@@ -160,7 +160,7 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 		// THE SIDECAR. It is the existing bus sidecar, hosted here rather than
 		// reimplemented — see stewardRunSidecar for why this process is where it
 		// belongs.
-		if opt.Sidecar {
+		if sess.SeatHeld && opt.Sidecar {
 			bgWG.Add(1)
 			go func() {
 				defer bgWG.Done()
@@ -285,6 +285,9 @@ func stewardWatch(ctx, bgCtx context.Context, bgWG *sync.WaitGroup, errW io.Writ
 // at a turn boundary. It never returns a stop reason — it cannot end the
 // session, only inform it.
 func stewardWatchMessages(ctx context.Context, errW io.Writer, s stewardChatSession, sess *stewardSession, opt stewardStartOptions) {
+	if !sess.SeatHeld {
+		return
+	}
 	// OPEN THE BOARD CURSOR FIRST, and note WHICH name it opens under.
 	//
 	// The message board addresses AGENTS by name (`bashy mb send codex-gpt-5.5
@@ -527,6 +530,11 @@ func stewardWrapUp(errW io.Writer, s stewardChatSession, sess *stewardSession, o
 // to give up the seat.
 func stewardCollectNote(errW io.Writer, s stewardChatSession, sess *stewardSession, opt stewardStartOptions, reason string) *stewardStopOutcome {
 	out := &stewardStopOutcome{Agent: sess.Agent, StoppedAt: time.Now().UTC(), Detail: reason}
+	// Do not ask for a role note or adopt a concurrent holder's note.
+	if !sess.SeatHeld {
+		out.NoteDetail = "--no-seat: no steward handoff"
+		return out
+	}
 	since := time.Now().UTC().Add(-time.Second)
 
 	switch {
@@ -602,7 +610,7 @@ func stewardWrapUpRetryInstruction() string {
 func stewardStandDown(errW io.Writer, sess *stewardSession, opt stewardStartOptions, reason string, out *stewardStopOutcome) error {
 	// The room closes before the seat is released, so there is never a moment
 	// where the host advertises a channel to a seat nobody holds.
-	if line := steward.ReleaseRoom(sess.Agent); line != "" {
+	if line := sess.releaseRoleRoom(); line != "" {
 		out.RoomClosed = !strings.Contains(line, "could not be closed")
 		fmt.Fprint(errW, line)
 	}

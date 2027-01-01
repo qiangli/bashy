@@ -18,7 +18,6 @@ import (
 
 	"github.com/qiangli/yoke/pkg/chat"
 	"github.com/qiangli/yoke/pkg/meet"
-	"github.com/qiangli/yoke/pkg/steward"
 )
 
 // THE CONTROL CHANNEL: how `steward stop` and `steward switch` reach a running
@@ -284,11 +283,11 @@ func stewardSwitchInPlace(ctx context.Context, errW io.Writer, current stewardCh
 	current.Close()
 
 	prev := *sess
-	if line := steward.ReleaseRoom(prev.Agent); line != "" {
+	if line := prev.releaseRoleRoom(); line != "" {
 		fmt.Fprint(errW, line)
 	}
 	applyStewardCandidate(sess, next, sel.Why)
-	if line := steward.EnsureRoom(sess.Agent); line != "" {
+	if line := sess.ensureRoleRoom(); line != "" {
 		fmt.Fprint(errW, line)
 	}
 	brief, state := stewardBootstrapBrief(sess, opt)
@@ -310,12 +309,12 @@ func stewardSwitchInPlace(ctx context.Context, errW io.Writer, current stewardCh
 	// resumes from it.
 	res.Error = fmt.Sprintf("%s would not start: %v", next.Name, err)
 	fmt.Fprintf(errW, "steward: %s — relaunching %s\n", res.Error, prev.Agent)
-	if line := steward.ReleaseRoom(sess.Agent); line != "" {
+	if line := sess.releaseRoleRoom(); line != "" {
 		fmt.Fprint(errW, line)
 	}
 	restored := prev
 	*sess = restored
-	if line := steward.EnsureRoom(sess.Agent); line != "" {
+	if line := sess.ensureRoleRoom(); line != "" {
 		fmt.Fprint(errW, line)
 	}
 	brief, state = stewardBootstrapBrief(sess, opt)

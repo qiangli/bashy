@@ -1024,7 +1024,7 @@ func TestStewardWrapUpSetsRoleStewardAndUpdatesIndex(t *testing.T) {
 			},
 		}
 
-		sess := &stewardSession{Agent: "old-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
+		sess := &stewardSession{SeatHeld: true, Agent: "old-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
 		if err := stewardWrapUp(io.Discard, fakeChat, sess, stewardStartOptions{StopTimeout: time.Second}, "switch"); err != nil {
 			t.Fatalf("stewardWrapUp: %v", err)
 		}
@@ -1051,7 +1051,7 @@ func TestStewardWrapUpSetsRoleStewardAndUpdatesIndex(t *testing.T) {
 		}
 
 		// Successor started on switch receives that handoff via agentmem.Brief(role:steward).
-		nextBrief, _ := stewardBootstrapBrief(&stewardSession{Agent: "new-steward", Binding: "codex:gpt-5.5", Topic: "steward.host"}, stewardStartOptions{StaleAfter: time.Hour})
+		nextBrief, _ := stewardBootstrapBrief(&stewardSession{Agent: "new-steward", Binding: "codex:gpt-5.5", SeatHeld: true, Topic: "steward.host"}, stewardStartOptions{StaleAfter: time.Hour})
 		if !strings.HasPrefix(nextBrief, "## Latest handoff\n\nhanded over during steward switch") {
 			t.Fatalf("successor bootstrap brief missing prepended handoff:\n%s", nextBrief)
 		}
@@ -1064,7 +1064,7 @@ func TestStewardWrapUpSetsRoleStewardAndUpdatesIndex(t *testing.T) {
 		t.Cleanup(func() { steward.CloseRoom = oldClose })
 
 		fakeChat := &fakeStewardChatSession{live: false}
-		sess := &stewardSession{Agent: "dead-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
+		sess := &stewardSession{SeatHeld: true, Agent: "dead-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
 		if err := stewardWrapUp(io.Discard, fakeChat, sess, stewardStartOptions{StopTimeout: time.Second}, "crashed"); err != nil {
 			t.Fatalf("stewardWrapUp fallback: %v", err)
 		}
@@ -1116,7 +1116,7 @@ func TestStewardCollectNoteRetriesOnceInOneLine(t *testing.T) {
 		}
 	}
 	var errBuf bytes.Buffer
-	sess := &stewardSession{Agent: "codex-steward", Cwd: t.TempDir()}
+	sess := &stewardSession{SeatHeld: true, Agent: "codex-steward", Cwd: t.TempDir()}
 	out := stewardCollectNote(&errBuf, fakeChat, sess, stewardStartOptions{StopTimeout: time.Second}, "stop requested")
 	if len(asks) != 2 || strings.Contains(asks[1], "\n") || !strings.Contains(asks[1], "bashy handoff --as role:steward") {
 		t.Fatalf("asks = %q, want the full instruction then a one-line retry", asks)

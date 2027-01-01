@@ -2143,3 +2143,23 @@ $ session gotest ./internal/agentos TestStewardGuidanceByProfile
 PASS TestStewardGuidanceByProfile
 ```
 exit: 0
+```console
+$ session gotest ./internal/agentos TestStewardScratchSkipsRoleHandoff && session gotest ./internal/agentos TestTeamHelpWithoutTeam && session gotest ./internal/agentos TestDefaultKBRoleDelegation
+PASS TestStewardScratchSkipsRoleHandoff
+PASS TestTeamHelpWithoutTeam
+PASS TestDefaultKBRoleDelegation
+```
+exit: 0
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryProfileRoleResolution && session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryProfileOrderScope && session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryProfileStewardSession
+PASS TestDeliveryProfileRoleResolution
+PASS TestDeliveryProfileOrderScope
+PASS TestDeliveryProfileStewardSession
+```
+exit: 0
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestDeliveryFollowsLocalRole && session gotest github.com/qiangli/yoke/pkg/teamctl TestResumeBriefOnlyForOwnerFacingRoles
+PASS TestDeliveryFollowsLocalRole
+PASS TestResumeBriefOnlyForOwnerFacingRoles
+```
+exit: 0
