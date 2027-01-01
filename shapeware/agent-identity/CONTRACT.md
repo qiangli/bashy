@@ -39,7 +39,8 @@ after a takeover, a gateway worker and a background run, and for the name in
 `WEAVE_CONDUCTOR` (A-75). The contact scope limits an agent whichever
 signal names it, not `BASHY_AGENT` alone (A-76). The verbs that take or read
 something under a name alone refuse `unnamed-agent` and say how to start a
-session with a name (A-77). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
+session with a name (A-77). A started session has an episode of its own,
+never its starter's, and keeps it when it is resumed (A-78). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
 `BASHY_ADHOC_IDENTITY=off` switch keeps anonymous `claim list` available
@@ -649,5 +650,15 @@ Nothing is taken or read under the one name of A-74: sprint take and story claim
 $ session gotest github.com/qiangli/yoke/pkg/weave TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne && session gotest github.com/qiangli/yoke/pkg/inboxcmd TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne
 PASS TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne
 PASS TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne
+```
+exit: 0
+
+### A-78
+A session started through chat (a one-shot, an interactive session, a team or standing session) has an episode of its own in `BASHY_EPISODE` and its starter's in `BASHY_PARENT_EPISODE`, as a sprint worker has. It is not its starter to a holder comparison that accepts an equal episode. The episode follows the session's instance, else its own name, so a resumed or restored session keeps its own episode whoever starts it again; sessions with neither never share one.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestStartedSessionHasItsOwnEpisode && session gotest github.com/qiangli/yoke/pkg/chat TestResumedSessionKeepsItsOwnEpisode && session gotest github.com/qiangli/yoke/pkg/policy/coord TestStartedEnvGivesAnEpisodeOfItsOwn
+PASS TestStartedSessionHasItsOwnEpisode
+PASS TestResumedSessionKeepsItsOwnEpisode
+PASS TestStartedEnvGivesAnEpisodeOfItsOwn
 ```
 exit: 0
