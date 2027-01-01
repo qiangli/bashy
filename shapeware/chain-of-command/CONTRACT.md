@@ -1947,7 +1947,7 @@ PASS TestTaskCaptureRotation
 exit: 0
 
 ### A-206
-A named stop, start, restart or status selects one agent across its sessions. Unknown, blank or ambiguous names fail. The owner or a superior can stop one agent. A command inside its own target redirects the caller to another terminal so that the countdown can finish. A trusted agent working directly with the owner can ask for the owner’s yes once for that named action. A named stop can be cancelled by the same authority. A computer stop takes precedence and keeps the notes. A named order leaves siblings and the computer start gate alone. No named start bypasses a computer stop.
+A named stop, start, restart or status selects one agent across its sessions. Unknown, blank or ambiguous names fail. The owner or a superior can stop one agent. A command inside its own target names the command for the supervisor or personal assistant to run so that the countdown can finish. A trusted agent working directly with the owner can ask for the owner’s yes once for that named action. A named stop can be cancelled by the same authority. A computer stop takes precedence and keeps the notes. A named order leaves siblings and the computer start gate alone. No named start bypasses a computer stop.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedTeamScope && session gotest github.com/qiangli/yoke/pkg/teamrun TestNamedCountdown && session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedSelf && session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedCancel && session gotest github.com/qiangli/yoke/pkg/teamrun TestWholeStopWins
 PASS TestNamedTeamScope
@@ -1979,7 +1979,7 @@ PASS TestNamedActionReturnsBeforeCompletion
 exit: 0
 
 ### A-209
-The owner can act at the terminal or give one explicit yes through a trusted agent. The owner can use team member add or rm with a name under the same eligibility rules as the Team page. A stop keeps membership. The existing commands for custom roles still work.
+The owner can act at the terminal or give one explicit yes through a trusted agent. Check membership, eligibility and availability again after an approval, including for role assignments. The owner can use team member add or rm with a name under the same eligibility rules as the Team page. A stop keeps membership. The existing commands for custom roles still work.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/teamctl TestMemberCommands && session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedOwnerThroughChat
 PASS TestMemberCommands
@@ -1997,11 +1997,12 @@ PASS TestTeamChangeAssistant
 exit: 0
 
 ### A-211
-A trusted agent needs the owner’s own yes naming the change. The owner can use team assign steward --to NAME with the same handover as Team. Keep the current steward and number checks.
+A trusted agent needs the owner’s own yes naming the change. The owner can use team assign steward --to NAME with the same handover as Team. Check the required number before asking the owner and verify the current steward and number again after approval.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamRoleCommands && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeSteward
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamRoleCommands && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamChangeSteward && session gotest github.com/qiangli/yoke/pkg/teamctl TestOrderEligibility
 PASS TestTeamRoleCommands
 PASS TestTeamChangeSteward
+PASS TestOrderEligibility
 ```
 exit: 0
 
