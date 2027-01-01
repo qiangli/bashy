@@ -611,8 +611,10 @@ func spawnStewardSupervisor(opt stewardStartOptions, logPath string) (int, error
 		return 0, err
 	}
 	pid := cmd.Process.Pid
-	// Release, never Wait: this process exits and the supervisor must outlive it.
-	_ = cmd.Process.Release()
+	// Reap an early failure while the caller polls for readiness. Releasing
+	// without waiting leaves a zombie that signal 0 reports as alive.
+	// A live supervisor still outlives this command.
+	go func() { _ = cmd.Wait() }()
 	return pid, nil
 }
 
