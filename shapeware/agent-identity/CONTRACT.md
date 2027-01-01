@@ -40,7 +40,7 @@ after a takeover, a gateway worker and a background run, and for the name in
 signal names it, not `BASHY_AGENT` alone (A-76). The verbs that take or read
 something under a name alone refuse `unnamed-agent` and say how to start a
 session with a name (A-77). A started session has an episode of its own,
-never its starter's, and keeps it when it is resumed (A-78). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
+never its starter's, also under its starter's name; two one-shots of one name are two holders, and only a session that is resumed or restored keeps its episode (A-78). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
 `BASHY_ADHOC_IDENTITY=off` switch keeps anonymous `claim list` available
@@ -654,11 +654,14 @@ PASS TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne
 exit: 0
 
 ### A-78
-A session started through chat (a one-shot, an interactive session, a team or standing session) has an episode of its own in `BASHY_EPISODE` and its starter's in `BASHY_PARENT_EPISODE`, as a sprint worker has. It is not its starter to a holder comparison that accepts an equal episode. The episode follows the session's instance, else its own name, so a resumed or restored session keeps its own episode whoever starts it again; sessions with neither never share one.
+A session started through chat (a one-shot, an interactive session, a team or standing session) has an episode of its own in `BASHY_EPISODE` and its starter's in `BASHY_PARENT_EPISODE`, as a sprint worker has. It is not its starter to a holder comparison that accepts an equal episode, also when it is started under its starter's own name. Only a session that is opened again keeps its episode whoever starts it: a session with an instance has the episode of that instance, and a standing session restored under its name has the episode of that name. Every other start gets a fresh episode: a one-shot and a team session are never resumed, so two of them under one name are two holders, whoever starts them. Whatever the start, an episode that would equal the starter's is replaced by a fresh one.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/chat TestStartedSessionHasItsOwnEpisode && session gotest github.com/qiangli/yoke/pkg/chat TestResumedSessionKeepsItsOwnEpisode && session gotest github.com/qiangli/yoke/pkg/policy/coord TestStartedEnvGivesAnEpisodeOfItsOwn
+$ session gotest github.com/qiangli/yoke/pkg/chat TestStartedSessionHasItsOwnEpisode && session gotest github.com/qiangli/yoke/pkg/chat TestResumedSessionKeepsItsOwnEpisode && session gotest github.com/qiangli/yoke/pkg/chat TestSessionsOfOneNameAreSeparateHolders && session gotest github.com/qiangli/yoke/pkg/chat TestSessionStartedUnderItsStartersNameIsNotItsStarter && session gotest github.com/qiangli/yoke/pkg/policy/coord TestStartedEnvGivesAnEpisodeOfItsOwn && session gotest github.com/qiangli/yoke/pkg/policy/coord TestStartedEnvNeverGivesTheStartersEpisode
 PASS TestStartedSessionHasItsOwnEpisode
 PASS TestResumedSessionKeepsItsOwnEpisode
+PASS TestSessionsOfOneNameAreSeparateHolders
+PASS TestSessionStartedUnderItsStartersNameIsNotItsStarter
 PASS TestStartedEnvGivesAnEpisodeOfItsOwn
+PASS TestStartedEnvNeverGivesTheStartersEpisode
 ```
 exit: 0
