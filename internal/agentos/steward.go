@@ -356,6 +356,10 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 				"seat exists to prevent. Reach them first (`bashy steward ping`), or `--force` to stop them and take the post",
 				live.Agent, live.SupervisorPID, live.StartedAt.Local().Format(time.RFC3339))
 		}
+		fmt.Fprintf(errW, "steward: --force — stopping %s before taking the post\n", live.Agent)
+		if _, err := stopStewardSession(errW, live, opt.StopTimeout, false); err != nil {
+			return fmt.Errorf("steward: the incumbent could not be stopped: %w", err)
+		}
 	}
 
 	front, err := resolveStewardFront(opt.Front)
@@ -375,18 +379,6 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 	if opt.RandomSelection && strings.TrimSpace(opt.AgentName) == "" {
 		if err := randomizeStewardSelection(sel); err != nil {
 			return err
-		}
-	}
-	// Validate the actual selection before --force can stop the incumbent.
-	if !opt.NoSeat {
-		if err := bus.CheckRoleSession(sel.Chosen.Name); err != nil {
-			return err
-		}
-	}
-	if live != nil {
-		fmt.Fprintf(errW, "steward: --force — stopping %s before taking the post\n", live.Agent)
-		if _, err := stopStewardSession(errW, live, opt.StopTimeout, false); err != nil {
-			return fmt.Errorf("steward: the incumbent could not be stopped: %w", err)
 		}
 	}
 	writeStewardSelection(errW, sel)
