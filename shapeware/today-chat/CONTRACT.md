@@ -2535,3 +2535,11 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestChatSoundBell
 PASS TestChatSoundBell
 ```
 exit: 0
+
+### A-254
+The original agent dropdown keeps its appearance and behavior, with Conversations appended. Beside it a plus button named New message, titled Write to several agents and at least 44 by 44 pixels on a phone, opens a clean draft with the current direct recipient already in To. No direct history or unsent words appear in it. Cancel returns to that direct chat with its unsent words intact. Sending to just one To without Cc still uses the direct conversation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestNewMessageKeepsDirectDraft
+PASS TestNewMessageKeepsDirectDraft
+```
+exit: 0
