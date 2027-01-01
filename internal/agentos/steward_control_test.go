@@ -36,7 +36,15 @@ type controlHarness struct {
 
 func newControlHarness(t *testing.T, first string) *controlHarness {
 	t.Helper()
+	return controlHarnessWithSetup(t, first, nil)
+}
+
+func controlHarnessWithSetup(t *testing.T, first string, beforeStart func()) *controlHarness {
+	t.Helper()
 	meetDir := hermeticStewardEnv(t)
+	if beforeStart != nil {
+		beforeStart()
+	}
 	writeTestRoomsJSON(t, meetDir, []meet.PermanentRoomConfig{{Name: "steward", Topic: "Steward", Agent: first}})
 	h := &controlHarness{t: t, chats: map[string]*fakeStewardChatSession{}, refuse: map[string]bool{}, done: make(chan error, 1)}
 

@@ -32,6 +32,10 @@ leadership, with clear scope, authority, and reporting. Delegation transfers
 execution, not accountability: owner retains lease, integration sequencing,
 independent final verification, continuity, and cleanup responsibility.
 
+Managers, the steward and the personal assistant need a session that takes
+messages. If a member runs only a one-shot task, use `bashy chat -i --agent NAME`
+to open a conversation for that member first. Workers can run one-shot tasks.
+
 The recorded sprint owner name is the coordination identity. A successor uses that
 same name for mb/Meet/chat/ping, or changes the sprint owner before adopting a new
 name. A Bashy-managed successor receives input through its control transport. An
