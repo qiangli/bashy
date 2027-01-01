@@ -2135,3 +2135,11 @@ PASS TestResumeBriefOnlyForOwnerFacingRoles
 PASS TestStewardSkillDelegatesDelivery
 ```
 exit: 0
+
+### A-223
+Bashy ships the delegation rule for every user's current assistant and steward, independent of provider, alias or team size. A fresh profile can find the rule in team help without setting up a team. Ordinary chats and independent delegates do not inherit a coordinating role. A change of holder or user cannot carry personal execution authority to the next holder or user. A steward scratch session has no role assignment. Replies, research and ordinary delegation need no extra approval.
+```console
+$ session gotest ./internal/agentos TestStewardGuidanceByProfile
+PASS TestStewardGuidanceByProfile
+```
+exit: 0
