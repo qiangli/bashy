@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -72,8 +73,19 @@ func TestInstallProbeTimeoutRegression(t *testing.T) {
 		}
 		members[name] = path
 	}
+	// A freshly written script can be slow to start on macOS. Warm the
+	// quick fixtures before timing the deliberately sleeping bash probe.
+	for _, name := range []string{"outpost", "bashy", "sh"} {
+		args := []string{"--version"}
+		if name == "outpost" {
+			args = []string{"version", "--json"}
+		}
+		if err := exec.CommandContext(t.Context(), members[name], args...).Run(); err != nil {
+			t.Fatalf("warm %s fixture: %v", name, err)
+		}
+	}
 	_, err := probeProductWithBudgets(context.Background(), members, 2*time.Second, 2*time.Second)
-	if err == nil || !strings.Contains(err.Error(), "bash") || !strings.Contains(err.Error(), "timed out") || !strings.Contains(err.Error(), "re-run the installer") {
+	if err == nil || !strings.Contains(err.Error(), "probe bash timed out") || !strings.Contains(err.Error(), "re-run the installer") {
 		t.Fatalf("timeout error = %v", err)
 	}
 }
