@@ -2527,3 +2527,11 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestGroupParticipantTerm
 PASS TestGroupParticipantTerminal
 ```
 exit: 0
+
+### A-253
+In chat a bell means sound is on and a crossed-out bell means off. The button keeps the accessible name Sound, title, pressed state, stored preference and arrival behavior. It is at least 44 by 44 pixels on a phone. Check both states at 390 and 1280 pixels.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestChatSoundBell
+PASS TestChatSoundBell
+```
+exit: 0
