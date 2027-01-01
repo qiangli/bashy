@@ -2096,3 +2096,11 @@ PASS TestAssistantOwnerConfirmation
 PASS TestPhoneAnswersRequests
 ```
 exit: 0
+
+### A-222
+The personal assistant and steward answer the owner first. They route delivery through managers or appoint a fresh independent agent for one recorded task. Record scope, reporting route, checkpoint and evidence. Keep responsibility until acknowledgement and delivery. Missing delegates require replacement or escalation. Neither seat automatically manages, implements, tests, integrates, releases or performs a detailed review. Only an explicit personal request from the owner for the current holder and task allows that work. Completion, cancellation or transfer ends the exception. Review remains independent and owner-only decisions stay with the owner.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryMandate
+PASS TestDeliveryMandate
+```
+exit: 0
