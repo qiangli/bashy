@@ -1556,7 +1556,7 @@ PASS TestTeamChoiceSurvivesRefresh
 exit: 0
 
 ### A-166
-Browser. A member has one state on `/team/`: working, stopped, limit reached or free. Working means a task in hand, or a role whose holder runs. The chain and the list show the same word for it, with a mark that does not depend on colour. A holder of a role who is not a member and is not seen running has no mark, as nobody here knows. Working members stand first in the list and the count at the top agrees with it. Only work that the team started has a button to end it. No name, role or state is cut off on a phone.
+Browser. A member has one state on `/team/`: working, idle, stopped, limit reached or free. A live role holder can be idle. Working requires evidence of activity. The chain and the list show the same word for it, with a mark that does not depend on colour. A holder of a role who is not a member and is not seen running has no mark, as nobody here knows. Working members stand first in the list and the count at the top agrees with it. Only work that the team started has a button to end it. No name, role or state is cut off on a phone.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamPageStates
 PASS TestTeamPageStates
@@ -1917,5 +1917,31 @@ A team order gives the owner 24 hours to answer on the phone. If the waiting com
 $ session gotest github.com/qiangli/yoke/pkg/ask TestTeamOrderQuestionLifetime && session gotest github.com/qiangli/yoke/pkg/ask TestOwnerYes
 PASS TestTeamOrderQuestionLifetime
 PASS TestOwnerYes
+```
+exit: 0
+
+### A-203
+Browser. Team and Sprint agree on counts before and after a transfer. Keep the board column, the live manager and the agent’s activity separate. A historical owner cannot fill an unowned sprint.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamSprintStatusBrowser
+PASS TestTeamSprintStatusBrowser
+```
+exit: 0
+
+### A-204
+Only a signed-in owner on this computer can view a background window. A phone cannot use it. Show the exact child and its available input or output. Detaching leaves that child running.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestBackgroundWindowLocalOnly && session gotest github.com/qiangli/yoke/pkg/webconsole TestChildTerminalBrowser
+PASS TestBackgroundWindowLocalOnly
+PASS TestChildTerminalBrowser
+```
+exit: 0
+
+### A-205
+A reply that quotes a question never blocks the next message. A real terminal prompt still does. The bounded output of a running task keeps updating when full, including with a viewer open.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestReplyTextIsNoGate && session gotest github.com/qiangli/yoke/pkg/chat TestTaskCaptureRotation
+PASS TestReplyTextIsNoGate
+PASS TestTaskCaptureRotation
 ```
 exit: 0
