@@ -575,23 +575,6 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 	if event == "" {
 		event = "SessionStart"
 	}
-	kbHint := ""
-	if event == "SessionStart" {
-		var input struct {
-			Task   string `json:"task"`
-			Prompt string `json:"prompt"`
-			CWD    string `json:"cwd"`
-		}
-		_ = json.Unmarshal(payload, &input)
-		task := input.Task
-		if task == "" {
-			task = input.Prompt
-		}
-		if task == "" {
-			task = os.Getenv("BASHY_KB_TASK")
-		}
-		kbHint = kbSessionContext(task, input.CWD)
-	}
 	reader, retired, err := resolveHintReader(strings.TrimSpace(*as))
 	if err != nil || retired || reader == "" {
 		if err != nil {
@@ -599,15 +582,12 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 		} else if retired {
 			fmt.Fprintf(stderr, "inbox-hook: identity is retired; staying silent\n")
 		}
-		if retired {
+		if retired || (err != nil && strings.Contains(err.Error(), "retired")) || event != "SessionStart" {
 			return quiet()
 		}
-		if kbHint == "" {
-			return quiet()
-		}
-		return writeInboxHookHint(fmtName, event, kbHint, stdout)
+		reader = ""
 	}
-	if session == "" && len(payload) > 0 {
+	if reader != "" && session == "" && len(payload) > 0 {
 		var input struct {
 			SessionID      string `json:"session_id"`
 			CamelSessionID string `json:"sessionId"`
@@ -622,23 +602,28 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 			}
 		}
 	}
-	hint := sessionUnreadHint(reader, session)
+	hint := ""
+	if reader != "" {
+		hint = sessionUnreadHint(reader, session)
+	}
 	if event == "SessionStart" {
-		if seat := seatReminderAfter(sniffHookSource(payload), reader); seat != "" {
-			hint = strings.TrimSpace(seat + "\n" + hint)
+		if reader != "" {
+			if seat := seatReminderAfter(sniffHookSource(payload), reader); seat != "" {
+				hint = strings.TrimSpace(seat + "\n" + hint)
+			}
+			if prefs := userprefs.StartText(); prefs != "" {
+				hint = strings.TrimSpace(prefs + "\n" + hint)
+			}
 		}
-		if prefs := userprefs.StartText(); prefs != "" {
-			hint = strings.TrimSpace(prefs + "\n" + hint)
+		if isKBSessionOwner() {
+			if kbHint := sessionStartKBContext(payload); kbHint != "" {
+				hint = strings.TrimSpace(hint + "\n" + kbHint)
+			}
 		}
-		hint = strings.TrimSpace(hint + "\n" + kbHint)
 	}
 	if hint == "" {
 		return quiet()
 	}
-	return writeInboxHookHint(fmtName, event, hint, stdout)
-}
-
-func writeInboxHookHint(fmtName, event, hint string, stdout io.Writer) int {
 	if fmtName == inboxHookFormatInjectSteps {
 		fmt.Fprintln(stdout, injectStepsHookEnvelope(hint))
 		return 0

@@ -401,6 +401,14 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 		}
 	}
 
+	if !activeSlot && folder == "yoke" && entry == "kb" && len(args) > 0 && args[0] == "session-context" {
+		if guardErr != nil {
+			fmt.Fprintln(os.Stderr, guardErr)
+			return 126
+		}
+		return runKBSessionContextCLI(args[1:], os.Stdout, os.Stderr)
+	}
+
 	if !activeSlot && folder == "yoke" && starterAdapter(entry, args) && coldStarterAdapter(entry) {
 		return runStarterAdapter(entry, args)
 	}

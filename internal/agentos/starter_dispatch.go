@@ -104,6 +104,8 @@ func skipStarterUpdate(args []string) bool {
 		return len(args) > 1 && args[1] == "context"
 	case "claim":
 		return true
+	case "kb":
+		return len(args) > 1 && args[1] == "session-context" || starterAdapter("kb", args[1:])
 	case "messages":
 		return starterAdapter("mb", args[1:])
 	case "todo", "approve":
