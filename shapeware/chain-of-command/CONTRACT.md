@@ -2163,3 +2163,18 @@ PASS TestDeliveryFollowsLocalRole
 PASS TestResumeBriefOnlyForOwnerFacingRoles
 ```
 exit: 0
+
+### A-225
+Every minute in the console background sweep, without an agent or tokens, live sessions that take messages are checked against the configured stall thresholds. When the last completed turn ended more than 20 minutes ago and the session has no open message and no task, Team shows it as free with the time, without flagging a fault, and its manager or the steward is told once per free period. When a tool gives no real turn signal, nothing is done and its state is shown as unknown, never as a fault or free. Every step is recorded with time and reason and shown as the last step in `bashy team status --json`. A general switch and a per-session switch turn the check off.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealFreeAndUnknown
+PASS TestHealFreeAndUnknown
+```
+exit: 0
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamHealSwitchAndStatusJSON
+PASS TestTeamHealSwitchAndStatusJSON
+```
+exit: 0
