@@ -605,7 +605,7 @@ codex:
   title: Codex CLI
   level: L2
   kind: cli
-  level_note: 'Local stdio verified 2027-01-01 with Codex CLI 0.177.4 on macOS arm64: `bashy install-agent codex --all --yes` wrote `[mcp_servers.bashy]` and `codex mcp list` reports enabled; sprint/todo/handover verified. Remote gateway sign-in unverified.'
+  level_note: 'Local stdio connected (1 Jan 2027), a tool call not shown yet, with Codex CLI 0.177.4 on macOS arm64: `bashy install-agent codex --all --yes` wrote `[mcp_servers.bashy]` and `codex mcp list` reports enabled; sprint/todo/handover verified. Remote gateway sign-in unverified.'
   reference: https://learn.chatgpt.com/docs/extend/mcp
   cli:
     argv: [codex, mcp, add, bashy-shapeware, --url, "{endpoint}"]
@@ -626,8 +626,8 @@ codex:
       elicitation: form+url
       cards: unverified
       push: "no"
-      install: L2. Local stdio verified 2027-01-01 with Codex CLI 0.177.4 on macOS arm64 (`bashy install-agent codex --all --yes` + `codex mcp list`). Use bashy install-agent codex --mcp for the local server, or add the gateway URL with codex mcp add.
-      verified: live 2027-01-01
+      install: L2. Local stdio connected (1 Jan 2027), a tool call not shown yet, with Codex CLI 0.177.4 on macOS arm64 (`bashy install-agent codex --all --yes` + `codex mcp list`). Use bashy install-agent codex --mcp for the local server, or add the gateway URL with codex mcp add.
+      verified: docs 2027-01-01
       sources: ["https://learn.chatgpt.com/docs/extend/mcp?surface=cli", https://learn.chatgpt.com/docs/changelog]
     - id: desktop-agent
       door: both
@@ -666,7 +666,7 @@ opencode:
   title: OpenCode
   level: L2
   kind: cli
-  level_note: 'Local stdio verified live 2027-01-01 with OpenCode 1.18.35 on macOS arm64: `bashy install-agent opencode --all --yes` wrote `opencode.json` and `opencode mcp list` connected; sprint/todo/handover verified.'
+  level_note: 'Local stdio connected (1 Jan 2027), a tool call not shown yet, with OpenCode 1.18.35 on macOS arm64: `bashy install-agent opencode --all --yes` wrote `opencode.json` and `opencode mcp list` connected; sprint/todo/handover verified.'
   reference: https://opencode.ai/docs/mcp-servers/
   cli:
     argv: [opencode, mcp, add, bashy-shapeware, --global, --url, "{endpoint}"]
@@ -903,7 +903,7 @@ agy:
   title: Antigravity CLI
   level: L0
   kind: cli
-  level_note: Local stdio and loopback HTTP verified with agy 1.5.25 on macOS arm64, 2026-12-06 (story 9a47658f9127); local stdio and sprint/todo/handover re-verified 2027-01-01 with agy 1.6.5 on macOS arm64. Remote sign-in remains unverified (G2 and G2h).
+  level_note: Local stdio and loopback HTTP verified with agy 1.5.25 on macOS arm64, 2026-12-06 (story 9a47658f9127); stdio configuration checked and sprint/todo/handover verified 2027-01-01 with agy 1.6.5 on macOS arm64; no new MCP tool call or HTTP retest shown. Remote sign-in remains unverified (G2 and G2h).
   reference: https://antigravity.google/docs/mcp/
   note: Use serverUrl or url for Streamable HTTP. For local stdio, `bashy install-agent agy --mcp` configures `bashy mcp serve`. The default MCP tool call timeout is 180 seconds. For longer synchronous builds, set a higher timeoutSeconds in the Bashy server entry.
   cli:
@@ -922,8 +922,8 @@ agy:
       approval_fixture: none
       cards: unverified
       push: "no"
-      install: L0. Local stdio and loopback HTTP verified with agy 1.5.25 on macOS arm64, 2026-12-06 (story 9a47658f9127), and re-verified 2027-01-01 with agy 1.6.5 on macOS arm64. Remote sign-in remains unverified (G2 and G2h). Use the stdio command or a loopback serverUrl in the terminal. Native Bashy app review is unverified.
-      verified: live 2027-01-01
+      install: L0. Local stdio and loopback HTTP verified with agy 1.5.25 on macOS arm64, 2026-12-06 (story 9a47658f9127), stdio configuration checked 2027-01-01 with agy 1.6.5 on macOS arm64, with no new MCP tool call or HTTP retest shown. Remote sign-in remains unverified (G2 and G2h). Use the stdio command or a loopback serverUrl in the terminal. Native Bashy app review is unverified.
+      verified: live 2026-12-06
       sources: ["https://antigravity.google/docs/mcp/", "https://github.com/qiangli/bashy/blob/main/docs/inbound-tool-approval.md"]
     - id: desktop-agent
       door: both
