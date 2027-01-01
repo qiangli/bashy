@@ -25,7 +25,9 @@ delegate. Everything else is unattributed.
 
 Environment names and session IDs are display hints. They cannot establish
 or replace the speaker. Attribution gives no authority to confirm a
-person-only action. An ordinary shell without a harness stays usable.
+person-only action. A decided request records the person's own answer
+apart from every answer an agent gave for them, and an agent cannot write
+that record (A-72). An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
 `BASHY_ADHOC_IDENTITY=off` switch keeps anonymous `claim list` available
@@ -580,5 +582,13 @@ PASS TestTrialHome
 PASS TestTrialHome
 PASS TestTrialHome
 PASS TestTrialHome
+```
+exit: 0
+
+### A-72
+An agent's answer is never recorded as the person's own: not a delegate's, not the assistant's on the person's words, not with the record supplied by the caller.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestPersonAnswerIsThePersonsOwn
+PASS TestPersonAnswerIsThePersonsOwn
 ```
 exit: 0

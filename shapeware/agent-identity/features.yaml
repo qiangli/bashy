@@ -38,6 +38,7 @@
     - A-35 refuses a detached change and A-36 exercises the suggested recovery.
     - A-36 through A-40 verify the account and channel on each change.
     - A-41 checks that team authorship grants no owner transfer.
+    - A-72 keeps the record of the person's own answer off every answer an agent gave.
 - id: consistent-agent-identity
   effort: 5
   status: tbd

@@ -51,6 +51,7 @@
     - A-23 refuses another person; A-05 and A-37 refuse a second answer.
     - session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardAnswerSignedInOwner => PASS TestBoardAnswerSignedInOwner
     - session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardAnswerRefusesUnsignedCloudCaller => PASS TestBoardAnswerRefusesUnsignedCloudCaller
+    - A-28, A-88 and A-89 record when the person answered themselves and on which way; no answer given for the person carries that record, and no caller supplies it.
 - id: external-channels
   effort: 13
   status: tbd
