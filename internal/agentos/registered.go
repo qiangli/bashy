@@ -274,6 +274,9 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 	}
 	args = bound[1:]
 	rec = healRegisteredScript(rec, os.Stderr)
+	if registeredScriptGone(rec) {
+		return 127 // said above; --help must not end well either
+	}
 	delegate, err := nextDelegation(rec.Name)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

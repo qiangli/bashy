@@ -72,6 +72,21 @@ func registeredScriptIndex(execv []string) int {
 	return -1
 }
 
+// registeredScriptGone reports whether the script rec would start is not
+// there, after following a moved source checkout as the run does. A relative
+// path is left to the run, which knows the directory.
+func registeredScriptGone(rec fleet.Command) bool {
+	i := registeredScriptIndex(rec.Exec)
+	if i < 0 {
+		return false
+	}
+	script := rec.Exec[i]
+	if argv := rec.Argv("", "", nil); i < len(argv) {
+		script = argv[i]
+	}
+	return filepath.IsAbs(script) && !isRegularFile(script)
+}
+
 // movedDefaultsScript reports whether script is where our own source kept
 // bashy-defaults.bsh before it moved to bundled/.
 func movedDefaultsScript(script string) bool {
