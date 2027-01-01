@@ -1909,3 +1909,12 @@ $ session gotest github.com/qiangli/yoke/pkg/teamrun TestEmptyForemanStopsImmedi
 PASS TestEmptyForemanStopsImmediately
 ```
 exit: 0
+
+### A-202
+A team order gives the owner 24 hours to answer on the phone. If the waiting command ends early, the same order can find the same open question. After expiry say that another attempt asks a new question. An owner's yes can be used once, within 15 minutes of the answer. Never extend the life of an earlier question or accept an answer made after it expired.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestTeamOrderQuestionLifetime && session gotest github.com/qiangli/yoke/pkg/ask TestOwnerYes
+PASS TestTeamOrderQuestionLifetime
+PASS TestOwnerYes
+```
+exit: 0
