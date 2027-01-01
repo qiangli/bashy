@@ -875,6 +875,9 @@ exit: 0
 `bashy app run APP [--port P] [--yes]` binds loopback (`127.0.0.1`) only behind
 `hostguard` and the console's auth gate, and asks once with the estimated
 download size before the first large container download unless `--yes` is given.
+Ordinary console serving never downloads or implicitly pulls an uncached build
+image (`--pull=never`); without a cached image it refuses with zero container
+runs and directs the user to `bashy app run APP`.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestViteLoopbackAndAuth
 PASS TestViteLoopbackAndAuth
@@ -884,6 +887,12 @@ exit: 0
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppRunDownloadConfirmation
 PASS TestAppRunDownloadConfirmation
+```
+exit: 0
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestViteServeRequiresCachedImage
+PASS TestViteServeRequiresCachedImage
 ```
 exit: 0
 
