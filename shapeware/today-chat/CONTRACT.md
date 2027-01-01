@@ -375,7 +375,7 @@ PASS TestRecordCarriesNoChat
 exit: 0
 
 ### A-11
-For the explicit command-line turn runner only, each message gets one answer from one run of the assistant. Brief uses live delivery under A-233. Two messages that arrive together are answered one after the other, and the second run knows the first. Follow transcript order even when the clock repeats or moves backward. Exclude later questions from each turn. The assistant exits when the turn and its background work finish.
+For the explicit command-line turn runner only, each message gets one answer from one run of the assistant. Local and hosted Brief use live delivery under A-233. The separate Meet DM endpoint has its own delivery rules. Two messages that arrive together are answered one after the other, and the second run knows the first. Follow transcript order even when the clock repeats or moves backward. Exclude later questions from each turn. The assistant exits when the turn and its background work finish.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestAssistantChatStartsAndStops
 PASS TestAssistantChatStartsAndStops
@@ -890,10 +890,11 @@ PASS TestTodayAssistantChange
 exit: 0
 
 ### A-75
-The local assignment handler refuses an assistant change during an active turn.
+For a live answer with an interrupt control, ask the owner to stop the answer first. When the window only has an inbox, allow reassignment and mark pending questions stopped.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayAssistantFinishesFirst
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayAssistantFinishesFirst && session gotest github.com/qiangli/yoke/pkg/meet TestAssistantInboxChange
 PASS TestTodayAssistantFinishesFirst
+PASS TestAssistantInboxChange
 ```
 exit: 0
 
@@ -988,10 +989,11 @@ PASS TestTodayPhonePass
 exit: 0
 
 ### A-86
-Only direct mail to a running seat may be sent. Refuse a stopped seat or a one-shot assistant before writing. Never reinterpret text as a command selecting a different seat.
+A paired phone with chat write permission may send direct mail to the running Assistant. Refuse read-only devices and absent, stopped or one-shot targets. Phone chat cannot launch, assign or stop the Assistant. Never reinterpret text as a command selecting a different seat.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayPhoneDelivery
+$ session gotest github.com/qiangli/yoke/pkg/meet TestTodayPhoneDelivery && session gotest github.com/qiangli/yoke/pkg/webconsole TestPhoneLiveAssistant
 PASS TestTodayPhoneDelivery
+PASS TestPhoneLiveAssistant
 ```
 exit: 0
 
