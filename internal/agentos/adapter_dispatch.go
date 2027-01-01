@@ -486,13 +486,13 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 
 	self := bashySelfPath()
 	cmdArgs := make([]string, 0, 2+len(args))
-	cmdArgs = append(cmdArgs, "--bashsharp", scriptPath)
+	cmdArgs = append(cmdArgs, "--bashsharp", scriptArg(scriptPath))
 	cmdArgs = append(cmdArgs, args...)
 
 	cmd := exec.Command(self, cmdArgs...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
-	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptPath)
+	cmd.Env = append(appendAdapterEnv(os.Environ(), invokedAs, true), "BASHY_SCRIPT_PATH="+scriptArg(scriptPath))
 	cmd.Env = delegate.env(cmd.Env)
 	cacheBin := adapterCachedBinary(cmd.Env, folder, entry)
 	wait := os.Getenv(adapterNoWaitEnv) == ""

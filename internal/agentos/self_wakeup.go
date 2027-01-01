@@ -28,7 +28,7 @@ func selfInstallWakeup(parent context.Context, target string, fresh bool, out io
 	script := materializeEmbeddedAdapter("bundled/wakeup/wakeup.bsh")
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, target, "--bashsharp", script, "--json")
+	cmd := exec.CommandContext(ctx, target, "--bashsharp", scriptArg(script), "--json")
 	cmd.Env = os.Environ()
 	for _, key := range []string{"BASH_ENV", "ENV", "WAKEUP_HOME", "BASHY_WAKEUP_TOOL_KEY"} {
 		cmd.Env = stripEnvKey(cmd.Env, key)

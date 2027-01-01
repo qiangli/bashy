@@ -330,7 +330,7 @@ func shippedSetupCommand(t shippedTool, checkout string) string {
 		if checkout == "" {
 			return "bashy src fetch bashy, then bashy \"$(bashy src path bashy)\"/" + t.Source
 		}
-		return "bashy " + filepath.Join(checkout, filepath.FromSlash(t.Source))
+		return "bashy " + scriptArg(filepath.Join(checkout, filepath.FromSlash(t.Source)))
 	}
 }
 
@@ -416,7 +416,7 @@ var shippedRunMechanism = func(t shippedTool, checkout string, w io.Writer) erro
 	case shippedDefault:
 		cmd = exec.Command(self, "bashy-defaults", "apply")
 	default:
-		cmd = exec.Command(self, filepath.Join(checkout, filepath.FromSlash(t.Source)))
+		cmd = exec.Command(self, scriptArg(filepath.Join(checkout, filepath.FromSlash(t.Source))))
 	}
 	cmd.Dir = checkout
 	env := appendAdapterEnv(os.Environ(), t.Name, true)
@@ -534,3 +534,17 @@ func shippedRegisterPathOf(name string) string {
 	}
 	return ""
 }
+
+// slashScriptPath is the spelling of a shipped script's path that bashy is
+// started with, on a system whose path separator is sep. A script finds its
+// own folder from BASH_SOURCE or $0 by cutting at "/", so a path written with
+// backslashes leaves it working in the current folder.
+func slashScriptPath(p string, sep rune) string {
+	if sep == '/' {
+		return p
+	}
+	return strings.ReplaceAll(p, string(sep), "/")
+}
+
+// scriptArg is slashScriptPath for this system.
+func scriptArg(p string) string { return slashScriptPath(p, filepath.Separator) }

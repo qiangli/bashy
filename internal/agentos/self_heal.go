@@ -165,7 +165,7 @@ func spawnDefaultsRepair(home string) error {
 		return err
 	}
 	defer logf.Close()
-	cmd := exec.Command(exe, "--bashsharp", script, "merge")
+	cmd := exec.Command(exe, "--bashsharp", scriptArg(script), "merge")
 	cmd.Env = append(os.Environ(), "BASHY_HINTS=off", updateCheckChildEnv+"=1")
 	cmd.Stdout, cmd.Stderr = logf, logf
 	stewardDetach(cmd)

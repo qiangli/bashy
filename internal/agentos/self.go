@@ -554,7 +554,7 @@ func selfDefaultsHome() (string, error) {
 // selfApplyDefaults applies the defaults command in script and checks that it
 // set them all up: apply names what failed and still exits 0.
 func selfApplyDefaults(bashy, script string, run func(name string, arg ...string) error) error {
-	if err := run(bashy, "--bashsharp", script, "apply"); err != nil {
+	if err := run(bashy, "--bashsharp", scriptArg(script), "apply"); err != nil {
 		return err
 	}
 	home, _ := selfDefaultsHome()

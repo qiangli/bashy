@@ -66,7 +66,7 @@ var gatewayAppsRun = func(ctx context.Context, args []string) (string, string, i
 	if err != nil {
 		return "", err.Error(), 126
 	}
-	return mcpVerbExec(ctx, append([]string{bashySelfPath(), "--bashsharp", script}, args...), "", filepath.Dir(script))
+	return mcpVerbExec(ctx, append([]string{bashySelfPath(), "--bashsharp", scriptArg(script)}, args...), "", filepath.Dir(script))
 }
 
 type gatewayAppsProgress struct {
@@ -92,7 +92,7 @@ var gatewayAppsRunProgress = func(ctx context.Context, args []string, report fun
 	if err != nil {
 		return "", err.Error(), 126
 	}
-	cmd := exec.CommandContext(ctx, bashySelfPath(), append([]string{"--bashsharp", script}, args...)...)
+	cmd := exec.CommandContext(ctx, bashySelfPath(), append([]string{"--bashsharp", scriptArg(script)}, args...)...)
 	cmd.Dir = filepath.Dir(script)
 	cmd.Env = os.Environ()
 	if report != nil {
