@@ -5,6 +5,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Shared desk modules come from the local Go module proxy, never a sibling path.
 . "$here/../register-modules.sh"
 bin=${XDG_CACHE_HOME:-$HOME/.cache}/bashy/desk-viewer/viewer
+# go.exe would write a /c/... output below C:\c.
+bin=$(desk_host_path "$bin")
 mkdir -p "$(dirname "$bin")"
 (cd "$here" && GOWORK=off CGO_ENABLED=0 go build -trimpath -o "$bin" .)
 

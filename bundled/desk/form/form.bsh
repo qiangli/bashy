@@ -155,7 +155,10 @@ set -euo pipefail
 export BASHY_HINTS=off
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Shared desk modules resolve from the local Go module proxy (desk/register-modules.sh publishes them).
-export GOPROXY="file://${BASHY_GOMOD_PROXY:-${BASHY_HOME:-$HOME/.bashy}/gomod-proxy},${GOPROXY:-https://proxy.golang.org,direct}"
+desk_proxy=${BASHY_GOMOD_PROXY:-${BASHY_HOME:-$HOME/.bashy}/gomod-proxy}
+desk_url=file://$desk_proxy
+[[ ! -f "$here/../register-modules.sh" ]] || desk_url=$(. "$here/../register-modules.sh" --proxy-url "$desk_proxy")
+export GOPROXY="$desk_url,${GOPROXY:-https://proxy.golang.org,direct}"
 export GONOSUMDB="${GONOSUMDB:+$GONOSUMDB,}github.com/qiangli/bashy/examples"
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/bashy/form
 exe=""
