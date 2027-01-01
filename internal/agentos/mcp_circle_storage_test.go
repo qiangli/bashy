@@ -37,7 +37,9 @@ func TestMCPCircleStorageRepairs(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	t.Setenv("BASHY_HOME", home)
 	t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
+	// The owner: no agent name and no agent principal (see runAgentOSTests).
 	t.Setenv("BASHY_AGENT", "")
+	t.Setenv("BASHY_PRINCIPAL", "")
 	const address = "https://github.com/fixture/example.git"
 	const owner = "owner@example.invalid"
 	repo := filepath.Join(t.TempDir(), "example.git")

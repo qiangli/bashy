@@ -190,7 +190,9 @@ func runAgentOSTests(m *testing.M) int {
 	// Only in the top-level process: helper re-execs inherit the cleared
 	// environment plus whatever a test set on purpose (AI_AGENT=1).
 	if os.Getenv("BASHY_TEST_AGENT_ENV_CLEARED") == "" {
-		for _, k := range append([]string{"BASHY_AGENT", "BASHY_AGENT_ID", "WEAVE_AGENT", "BASHY_INSTANCE", "BASHY_INSTANCE_UUID"}, fleet.MarkerEnvs()...) {
+		// BASHY_PRINCIPAL too: an agent principal alone names an agent to the
+		// caller resolver and to the contact scope, also with every name empty.
+		for _, k := range append([]string{"BASHY_AGENT", "BASHY_AGENT_ID", "WEAVE_AGENT", "BASHY_PRINCIPAL", "BASHY_INSTANCE", "BASHY_INSTANCE_UUID"}, fleet.MarkerEnvs()...) {
 			os.Unsetenv(k)
 		}
 		// The rest of a live agent session (story 2c0c0c11): its session,

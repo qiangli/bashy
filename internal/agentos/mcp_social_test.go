@@ -382,7 +382,10 @@ func configureMCPSocialFixture(t *testing.T, home, hub, owner, pairing string) {
 	t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
 	t.Setenv("BASHY_CLOUDBOX_URL", hub)
 	t.Setenv("BASHY_FLEET_TOKEN", "unrelated-shell-credential")
+	// The caller is the owner: no agent name and no agent principal. The
+	// suite clears the other agent signals (runAgentOSTests).
 	t.Setenv("BASHY_AGENT", "")
+	t.Setenv("BASHY_PRINCIPAL", "")
 	t.Setenv("BASHY_API_KEY", "")
 	dir := filepath.Join(home, "outpost")
 	if err := os.Mkdir(dir, 0o700); err != nil {
