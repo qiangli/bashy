@@ -2014,3 +2014,43 @@ PASS TestTeamRoleCommands
 PASS TestTeamChangeManager
 ```
 exit: 0
+
+### A-213
+Pause NAME follows the authority of stop NAME. It keeps each conversation open, bars new work and shows a request until that session confirms a safe point. A late answer cannot confirm a newer request. An unreachable session is named. Stopping the computer still takes precedence.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedPauseStatus && session gotest github.com/qiangli/yoke/pkg/teamctl TestPauseGeneration && session gotest github.com/qiangli/yoke/pkg/agentpool TestNamedPauseLease
+PASS TestNamedPauseStatus
+PASS TestPauseGeneration
+PASS TestNamedPauseLease
+```
+exit: 0
+
+### A-214
+Resume NAME withdraws a pending pause or continues the same open session. For a stopped agent it uses start NAME, with the same recovery checks and worker report.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestResumeSaved && session gotest github.com/qiangli/yoke/pkg/teamctl TestGroupPauseReturn
+PASS TestResumeSaved
+PASS TestGroupPauseReturn
+```
+exit: 0
+
+### A-215
+Stop, start, restart, pause and resume with --with-team require NAME and one explicit yes from the owner naming the people involved. Close admission before rechecking the team. Skip finished workers. A new worker requires a fresh question. Stop or pause workers before their manager. A live worker that fails to stop or pause leaves the manager running. Restore the manager first, then only workers affected by the order. A restart finishes stopping before any start.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestRequireTeamName && session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamOrderApproval && session gotest github.com/qiangli/yoke/pkg/teamctl TestGroupIncludesLease && session gotest github.com/qiangli/yoke/pkg/teamctl TestGroupRestartOrder
+PASS TestRequireTeamName
+PASS TestTeamOrderApproval
+PASS TestGroupIncludesLease
+PASS TestGroupRestartOrder
+```
+exit: 0
+
+### A-219
+Team and the command show pause progress separately from open or saved sessions and activity. Missing activity stays unknown. An idle agent can have background work. The local owner sees the affected names before a group order. A phone retains chat and Needs you without gaining direct controls.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedStatus && session gotest github.com/qiangli/yoke/pkg/webconsole TestTeamNamedActions && session gotest github.com/qiangli/yoke/pkg/teamctl TestNamedPauseStatus
+PASS TestNamedStatus
+PASS TestTeamNamedActions
+PASS TestNamedPauseStatus
+```
+exit: 0
