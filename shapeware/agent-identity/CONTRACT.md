@@ -27,7 +27,11 @@ Environment names and session IDs are display hints. They cannot establish
 or replace the speaker. Attribution gives no authority to confirm a
 person-only action. A decided request records the person's own answer
 apart from every answer an agent gave for them, and an agent cannot write
-that record (A-72). An ordinary shell without a harness stays usable.
+that record (A-72). A session that another session starts gets its own
+name or none: the starter's name, instance and session claim do not pass
+to it in `BASHY_AGENT`, `BASHY_AGENT_ID`, `WEAVE_AGENT` or `BASHY_PRINCIPAL`,
+so its messages name it and it does not sit in its starter's seat (A-73).
+The person's name in `BASHY_PRINCIPAL` still passes. An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
 `BASHY_ADHOC_IDENTITY=off` switch keeps anonymous `claim list` available
@@ -590,5 +594,14 @@ An agent's answer is never recorded as the person's own: not a delegate's, not t
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/ask TestPersonAnswerIsThePersonsOwn
 PASS TestPersonAnswerIsThePersonsOwn
+```
+exit: 0
+
+### A-73
+A session started by an agent carries its own name or none, at a one-shot start, an interactive start and a team session start. Started with a name, it posts under that name and is not its starter at the starter's seat; started without one, it carries no agent name at all. The person's name passes unchanged.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestStartedSessionCarriesItsOwnNameOrNone && session gotest github.com/qiangli/yoke/pkg/chat TestStartedAgentSpeaksAndSitsAsItself
+PASS TestStartedSessionCarriesItsOwnNameOrNone
+PASS TestStartedAgentSpeaksAndSitsAsItself
 ```
 exit: 0
