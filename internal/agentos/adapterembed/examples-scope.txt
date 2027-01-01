@@ -17,6 +17,8 @@ brainstorm|none|first-party code without outside parts
 brave|out|it calls the Brave Search service
 calendar|none|first-party calendar on this computer; the default command of this name is a first-party door
 cast|record|docs/example-licence-records.md
+challenge-finder|out|it reads the challenge pages of dev.to and devfolio.co
+challenge-guide|out|it is a draft and has not been accepted yet
 chrome|out|it installs and drives Google Chrome
 chrome-open|out|it installs and drives Google Chrome
 clips|record|docs/example-licence-records.md
