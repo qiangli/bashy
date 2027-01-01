@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -353,5 +354,28 @@ func TestDatabaseChangeAcceptanceWhoMayAccept(t *testing.T) {
 	approved, err := svc.Approve(context.Background(), ownerCaller, cand2.ID)
 	if err != nil || approved.Status != shape.Approved || approved.DatabaseChange == nil || !strings.Contains(approved.DatabaseChange.Message, "npx drizzle-kit migrate") {
 		t.Fatalf("owner approve after accept-db = %+v, err=%v", approved, err)
+	}
+
+	// 5. Remote accept-db succeeds when CallerIdentity is a human (non-agent).
+	remoteSeen := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		remoteSeen = true
+		if r.URL.Path != "/api/shape/site/candidates/c-rem/accept-db" {
+			t.Fatalf("unexpected remote path: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"c-rem","status":"ready"}`))
+	}))
+	defer srv.Close()
+	cookie := filepath.Join(t.TempDir(), "cookie")
+	if err := os.WriteFile(cookie, []byte("synthetic-human-session"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmdRemote := bashyShapeCmd()
+	cmdRemote.SetOut(&bytes.Buffer{})
+	cmdRemote.SetErr(&bytes.Buffer{})
+	cmdRemote.SetArgs([]string{"--remote", srv.URL, "--cookie-file", cookie, "accept-db", "site", "c-rem"})
+	if err := cmdRemote.Execute(); err != nil || !remoteSeen {
+		t.Fatalf("human remote accept-db err=%v seen=%v", err, remoteSeen)
 	}
 }

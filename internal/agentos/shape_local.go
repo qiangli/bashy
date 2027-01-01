@@ -119,6 +119,13 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	if r.Verb == "status" && r.All {
 		return executeShapeStatusAll(ctx, r)
 	}
+	if r.Verb == "accept-db" {
+		isAgent := (r.Caller == nil && shapeCallerIdentity().IsAgent()) ||
+			(r.Caller != nil && (strings.EqualFold(strings.TrimSpace(r.Caller.Tier), "agent") || strings.EqualFold(strings.TrimSpace(r.Caller.Actor), "autonomy")))
+		if isAgent {
+			return nil, fmt.Errorf("%w: an agent cannot accept a database change by itself; the person who may approve must run `bashy shape accept-db %s %s` or accept it in the console", shape.ErrUnauthorized, r.App, r.ID)
+		}
+	}
 	if r.Source.Kind == "genie" && (r.Remote != "" || strings.HasPrefix(r.App, shapeSrcPrefix) || shape.IsBashyTarget(r.App)) {
 		return nil, fmt.Errorf("shape: genie requires a local shaped app; list apps with bashy app list")
 	}
@@ -373,9 +380,6 @@ func executeShapeCLI(ctx context.Context, r shapeCLIRequest) (any, error) {
 	case "spec-review":
 		return svc.ReviewSpec(ctx, caller, r.ID)
 	case "accept-db":
-		if r.Caller == nil && shapeCallerIdentity().IsAgent() {
-			return nil, fmt.Errorf("%w: an agent cannot accept a database change by itself; the person who may approve must run `bashy shape accept-db %s %s` or accept it in the console", shape.ErrUnauthorized, app.Name, r.ID)
-		}
 		return svc.AcceptDatabaseChange(ctx, caller, r.ID)
 	case "approve":
 		return svc.Approve(ctx, caller, r.ID)

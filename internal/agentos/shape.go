@@ -297,8 +297,12 @@ func writeShapeResult(w io.Writer, result any, asJSON bool) error {
 	if l, ok := result.(shape.Ledger); ok && !asJSON {
 		result = l.Text()
 	}
-	if c, ok := result.(shape.Candidate); ok && !asJSON && c.DatabaseChange != nil {
-		fmt.Fprintln(w, c.DatabaseChange.Message)
+	if c, ok := result.(shape.Candidate); ok && !asJSON {
+		if c.DatabaseChange != nil {
+			fmt.Fprintln(w, c.DatabaseChange.Message)
+		} else if c.DatabaseScope != "" {
+			fmt.Fprintf(w, "no recognized database change flagged (%s)\n", c.DatabaseScope)
+		}
 	}
 	if text, ok := result.(string); ok && !asJSON {
 		_, err := fmt.Fprintln(w, text)
