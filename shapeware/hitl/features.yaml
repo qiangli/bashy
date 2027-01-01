@@ -52,6 +52,7 @@
     - session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardAnswerSignedInOwner => PASS TestBoardAnswerSignedInOwner
     - session gotest github.com/qiangli/yoke/pkg/webconsole TestBoardAnswerRefusesUnsignedCloudCaller => PASS TestBoardAnswerRefusesUnsignedCloudCaller
     - A-28, A-88 and A-89 record when the person answered themselves and on which way; no answer given for the person carries that record, and no caller supplies it.
+    - A-90 holds the owner's yes to a team order and to supervision to the page and the terminal.
 - id: external-channels
   effort: 13
   status: tbd
