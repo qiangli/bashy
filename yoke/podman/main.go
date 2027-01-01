@@ -41,8 +41,7 @@ func run(args []string) int {
 		}
 	}
 	applyPodmanHelperEnv()
-	applyManagedPodmanEnv(bin)
-	return execEnginePassthrough(bin, args)
+	return execEnginePassthrough(bin, applyManagedPodmanEnv(bin, args))
 }
 
 const (

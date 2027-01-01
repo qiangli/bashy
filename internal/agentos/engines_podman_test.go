@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/qiangli/yoke/pkg/nfthelper"
+	"github.com/qiangli/yoke/pkg/podstore"
 )
 
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -80,7 +82,7 @@ func TestProvisionPodmanRepairsMissingDarwinHelpersOnCacheHit(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Dispatch resolves a flat cached binary without calling provisionPodman.
-	applyManagedPodmanEnv(podman)
+	applyManagedPodmanEnv(podman, nil)
 	for name := range darwinHelperAssets {
 		if !isExecutable(filepath.Join(cache, podmanHelperDirName, name)) {
 			t.Errorf("missing repaired %s helper", name)
@@ -156,16 +158,16 @@ func TestManagedPodmanNftHelperOnlyForEmbeddedEngine(t *testing.T) {
 	}
 
 	t.Setenv("BASHY_PODMAN_SYSTEM", "1")
-	applyManagedPodmanEnv(bin)
+	applyManagedPodmanEnv(bin, nil)
 	if os.Getenv(nfthelper.EnvName) != "" || strings.Contains(os.Getenv("PATH"), nfthelper.Dir()) {
 		t.Fatal("system Podman inherited the private nft helper")
 	}
 	t.Setenv("BASHY_PODMAN_SYSTEM", "")
-	applyManagedPodmanEnv("/usr/bin/podman")
+	applyManagedPodmanEnv("/usr/bin/podman", nil)
 	if os.Getenv(nfthelper.EnvName) != "" || strings.Contains(os.Getenv("PATH"), nfthelper.Dir()) {
 		t.Fatal("host Podman inherited the private nft helper")
 	}
-	applyManagedPodmanEnv(bin)
+	applyManagedPodmanEnv(bin, nil)
 	if os.Getenv(nfthelper.EnvName) != "1" {
 		t.Fatalf("managed Podman missing %s", nfthelper.EnvName)
 	}
@@ -186,5 +188,59 @@ func TestPodmanLinuxPathAddsSystemSbinWithoutReordering(t *testing.T) {
 	want := []string{"/candidate/bin", "/usr/bin", "/bin", "/usr/sbin", "/usr/local/sbin", "/sbin"}
 	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("podmanLinuxPath() = %q, want %q", got, want)
+	}
+}
+
+// One computer, one container store: the pinned engine is started in three
+// places (this package, the podman adapter, yoke's engine package). Each must
+// take the store and its lock type from podstore.Apply and from nowhere else.
+func TestPodmanStoreIsTheSameInEveryPlace(t *testing.T) {
+	yokeDir, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/qiangli/yoke").Output()
+	if err != nil {
+		t.Fatalf("go list -m github.com/qiangli/yoke: %v", err)
+	}
+	for _, k := range []string{"HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
+		t.Setenv(k, t.TempDir())
+	}
+	t.Setenv("CONTAINERS_STORAGE_CONF", "")
+	t.Setenv("CONTAINERS_CONF_OVERRIDE", "")
+	root := t.TempDir()
+	for _, tc := range []struct {
+		mode string
+		args []string
+		own  string // "yes", "no", or "" when the computer's default store decides
+	}{
+		{"own", []string{"run", "--rm", "x"}, "yes"},
+		{"shared", []string{"ps"}, "no"},
+		{"own", []string{"--root", "/x", "ps"}, "no"},
+		{"", []string{"--log-level", "error", "ps"}, ""},
+	} {
+		t.Setenv("BASHY_PODMAN_STORE", tc.mode)
+		wantArgs, wantConf := podstore.Apply(tc.args, podmanConfOverrideLinux(root))
+		p, gotArgs, err := writePodmanConfOverride(root, tc.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotConf, _ := os.ReadFile(p)
+		own := strings.Contains(wantConf, "lock_type = \"file\"")
+		if strings.Join(gotArgs, " ") != strings.Join(wantArgs, " ") || string(gotConf) != wantConf ||
+			own != (len(wantArgs) == len(tc.args)+8) || own != (filepath.Base(p) == podmanOwnConfOverrideName) {
+			t.Errorf("%q %q: args %q, want %q; file %s:\n%s", tc.mode, tc.args, gotArgs, wantArgs, p, gotConf)
+		}
+		if tc.own != "" && own != (tc.own == "yes") {
+			t.Errorf("%q %q: own store = %v", tc.mode, tc.args, own)
+		}
+	}
+	for _, f := range []string{"engines_podman.go", filepath.Join("..", "..", "yoke", "podman", "podman_runtime.go"),
+		filepath.Join(strings.TrimSpace(string(yokeDir)), "external", "podman", "engine", "cli.go")} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(b)
+		calls := regexp.MustCompile(`podstore\.[A-Z]\w*\(`).FindAllString(src, -1)
+		if len(calls) != 1 || !strings.Contains(src, "podstore.Apply(args, ") || strings.Contains(src, "lock_type") || strings.Contains(src, "--runroot") {
+			t.Errorf("%s: store and lock type must come from exactly one podstore.Apply(args, ...) call", f)
+		}
 	}
 }

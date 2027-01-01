@@ -16,6 +16,7 @@ import (
 
 	"github.com/qiangli/yoke/pkg/binmgr"
 	"github.com/qiangli/yoke/pkg/nfthelper"
+	"github.com/qiangli/yoke/pkg/podstore"
 )
 
 // The lean binary provisions podman the way it already provisions ollama and
@@ -45,6 +46,9 @@ const (
 	vfkitRepo              = "crc-org/vfkit"
 	podmanHelperDirName    = "podman-helpers" // darwin: gvproxy + vfkit land here
 	podmanConfOverrideName = "containers.conf"
+	// The own store (pkg/podstore) has its own override file: a container
+	// started on the other store keeps the lock type it was started with.
+	podmanOwnConfOverrideName = "containers-own.conf"
 )
 
 // podmanAsset is one pinned upstream download.
@@ -217,7 +221,8 @@ func managedPodmanRoot(bin string) string {
 // newuidmap/newgidmap + /etc/subuid — are NOT papered over: podman reports them.
 //
 // darwin: helper_binaries_dir → the dir holding gvproxy + vfkit.
-func applyManagedPodmanEnv(bin string) {
+func applyManagedPodmanEnv(bin string, args []string) (out []string) {
+	out = args
 	// Rootful netavark shells out to the host firewall tools (iptables/nft),
 	// which distributions commonly install in /usr/sbin. Minimal service and
 	// validation PATHs often contain only /usr/bin:/bin; keep their precedence,
@@ -244,11 +249,12 @@ func applyManagedPodmanEnv(bin string) {
 			fmt.Fprintf(os.Stderr, "bashy podman: stage nft helper: %v\n", err)
 			return
 		}
-		conf, err := writePodmanConfOverride(root)
+		conf, storeArgs, err := writePodmanConfOverride(root, args)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "bashy podman: %v\n", err)
 			return
 		}
+		out = storeArgs
 		setenvDefault("CONTAINERS_CONF_OVERRIDE", conf)
 		setenvDefault("CONTAINERS_REGISTRIES_CONF", filepath.Join(root, "etc", "containers", "registries.conf"))
 		setenvDefault("CONTAINERS_STORAGE_CONF", filepath.Join(root, "etc", "containers", "storage.conf"))
@@ -273,6 +279,7 @@ func applyManagedPodmanEnv(bin string) {
 		}
 		setenvDefault("CONTAINERS_CONF_OVERRIDE", conf)
 	}
+	return out
 }
 
 func podmanLinuxPath(current string) string {
@@ -337,13 +344,20 @@ func podmanConfOverrideLinux(root string) string {
 		"network_backend = \"netavark\"\n"
 }
 
-func writePodmanConfOverride(root string) (string, error) {
+// writePodmanConfOverride writes the override and returns the podman words to
+// run. podstore.Apply alone decides the store and its lock type, here as in
+// every other place that starts the pinned engine; it must run before this
+// process sets a CONTAINERS_* variable.
+func writePodmanConfOverride(root string, args []string) (string, []string, error) {
+	storeArgs, want := podstore.Apply(args, podmanConfOverrideLinux(root))
 	p := filepath.Join(root, podmanConfOverrideName)
-	want := podmanConfOverrideLinux(root)
-	if b, err := os.ReadFile(p); err == nil && string(b) == want {
-		return p, nil
+	if len(storeArgs) != len(args) {
+		p = filepath.Join(root, podmanOwnConfOverrideName)
 	}
-	return p, os.WriteFile(p, []byte(want), 0o644)
+	if b, err := os.ReadFile(p); err == nil && string(b) == want {
+		return p, storeArgs, nil
+	}
+	return p, storeArgs, os.WriteFile(p, []byte(want), 0o644)
 }
 
 func writeDarwinConfOverride() (string, error) {

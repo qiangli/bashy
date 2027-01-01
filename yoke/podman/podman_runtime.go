@@ -18,6 +18,7 @@ import (
 	"github.com/qiangli/bashy/custom/adapter"
 	"github.com/qiangli/yoke/external/podman/winhelper"
 	"github.com/qiangli/yoke/pkg/binmgr"
+	"github.com/qiangli/yoke/pkg/podstore"
 )
 
 const nftHelperEnvName = "BASHY_PODMAN_NFT_HELPER"
@@ -71,6 +72,9 @@ const (
 	vfkitRepo              = "crc-org/vfkit"
 	podmanHelperDirName    = "podman-helpers"
 	podmanConfOverrideName = "containers.conf"
+	// The own store (pkg/podstore) has its own override file: a container
+	// started on the other store keeps the lock type it was started with.
+	podmanOwnConfOverrideName = "containers-own.conf"
 )
 
 type podmanAsset struct {
@@ -283,7 +287,8 @@ func managedPodmanRoot(bin string) string {
 	return strings.TrimSuffix(bin, suffix)
 }
 
-func applyManagedPodmanEnv(bin string) {
+func applyManagedPodmanEnv(bin string, args []string) (out []string) {
+	out = args
 	if runtime.GOOS == "linux" {
 		os.Setenv("PATH", podmanLinuxPath(os.Getenv("PATH")))
 	}
@@ -305,11 +310,12 @@ func applyManagedPodmanEnv(bin string) {
 			fmt.Fprintf(os.Stderr, "bashy podman: stage nft helper: %v\n", err)
 			return
 		}
-		conf, err := writePodmanConfOverride(root)
+		conf, storeArgs, err := writePodmanConfOverride(root, args)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "bashy podman: %v\n", err)
 			return
 		}
+		out = storeArgs
 		setenvDefault("CONTAINERS_CONF_OVERRIDE", conf)
 		setenvDefault("CONTAINERS_REGISTRIES_CONF", filepath.Join(root, "etc", "containers", "registries.conf"))
 		setenvDefault("CONTAINERS_STORAGE_CONF", filepath.Join(root, "etc", "containers", "storage.conf"))
@@ -332,6 +338,7 @@ func applyManagedPodmanEnv(bin string) {
 		}
 		setenvDefault("CONTAINERS_CONF_OVERRIDE", conf)
 	}
+	return out
 }
 
 func podmanLinuxPath(current string) string {
@@ -496,13 +503,20 @@ func procRouteAddr(hex string) (netip.Addr, bool) {
 	return netip.AddrFrom4(a), true
 }
 
-func writePodmanConfOverride(root string) (string, error) {
+// writePodmanConfOverride writes the override and returns the podman words to
+// run. podstore.Apply alone decides the store and its lock type, here as in
+// every other place that starts the pinned engine; it must run before this
+// process sets a CONTAINERS_* variable.
+func writePodmanConfOverride(root string, args []string) (string, []string, error) {
+	storeArgs, want := podstore.Apply(args, podmanConfOverrideLinux(root, podmanDefaultSubnet(readHostRoutes("/proc/net/route"))))
 	p := filepath.Join(root, podmanConfOverrideName)
-	want := podmanConfOverrideLinux(root, podmanDefaultSubnet(readHostRoutes("/proc/net/route")))
-	if b, err := os.ReadFile(p); err == nil && string(b) == want {
-		return p, nil
+	if len(storeArgs) != len(args) {
+		p = filepath.Join(root, podmanOwnConfOverrideName)
 	}
-	return p, os.WriteFile(p, []byte(want), 0o644)
+	if b, err := os.ReadFile(p); err == nil && string(b) == want {
+		return p, storeArgs, nil
+	}
+	return p, storeArgs, os.WriteFile(p, []byte(want), 0o644)
 }
 
 func writeDarwinConfOverride() (string, error) {
