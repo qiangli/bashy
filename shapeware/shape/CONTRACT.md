@@ -33,7 +33,7 @@ Behavioural specification for the `shape` surface (`bashy shape` plus the site M
 - **Site MCP.** The mounted site MCP registers exactly the shaping tools `shape_wish`, `shape_pull`, `shape_push`, `shape_verify`, `shape_preview`, `shape_approve` and `shape_undo`. Verified members with `shape` scope can wish, verify and preview; members with `edit` scope can preview but not verify. For an app that is not a console mount, the preview reply has no address and a note says why. A wish from a member without `shape` scope becomes a request on the owner's queue without running an agent. Approve and undo need the owner or a verified member with `approve` scope; through the gateway's gated route they stay owner-only (S-50). There is no MCP tool that restores a named version (KI-3). Account strangers and anonymous visitors cannot shape or file requests.
 - **App data.** What an app has stored for a person belongs to that person, not to a version. `wish`, `verify`, `approve`, `undo` and `restore` change which version runs; they never remove, roll back or replace that data. So a note written on one version is there on every version selected later, a restored older version included (S-51 through S-55). This covers data that both versions can read; a change of the data's format is not asserted.
 - **An app's own server.** The console builds and starts a server an app declares, and only the console says who a caller is. A request it forwards arrives unchanged, with that caller (S-56). A request made straight to the server's port carries no caller, whatever its headers say (S-57). It is answered when it comes from this computer: a command, or a page opened at that address (S-58). It is refused when it is made to another name (S-59) or comes from another page, sockets included (S-60). A server on which this does not hold is stopped and not served, and the error names the fix (S-61). The key the console uses for this reaches no app code, child program, log or response (S-62). A server built under an older rule is built again (S-63), and an app that selects another Go version is treated the same (S-64). An app run by hand outside the console is not part of this rule.
-- **Vite apps (`bashy app run`).** A brought-in Vite web app (`package.json` with `vite` and root `index.html`, no `public/` or Go server) is built through the shared container builder (`pkg/shape/nodebuild` over `bashy oci`), never at a weaker containment level. The build image is `node:22-slim` pinned by digest (overridable via `BASHY_NODE_BUILD_IMAGE`). Lockfiles whose `resolved` URL is not `https` on `registry.npmjs.org` are refused with the reason, and `.env*` files and symlinks are excluded from the build tree. Phase 1 (`npm ci --ignore-scripts`) is the only step with network, caching `node_modules` by lockfile, architecture and image digest; Phase 2 (`vite build`) runs strictly offline (`--network=none`) with dropped capabilities, read-only rootfs, private `/tmp`, memory/swap/PIDs/time limits, and a copy of cached `node_modules` so a build cannot mutate the cache for another app; timed-out containers are forcibly removed. Built `dist/` is cached by tree hash and served with SPA `index.html` fallback, `genie.js`, and `Cache-Control: no-store` (S-80). After `shape undo`, the prior version's cached `dist/` is served with no manual rebuild, while undo across a database change follows the forward-only rule (S-81). Missing container containment refuses with the fix (S-82). `bashy app run APP [--port P] [--yes]` binds `127.0.0.1` only under `hostguard` and the console's auth gate, and prompts once with the download size before the first large container download unless `--yes` is passed (S-85).
+- **Vite apps (`bashy app run`).** A brought-in Vite web app (`package.json` with `vite` and root `index.html`, no `public/` or Go server) is built through the shared container builder (`pkg/shape/nodebuild` over `bashy oci`), never at a weaker containment level. The build image is `node:22-slim` pinned by digest (overridable via `BASHY_NODE_BUILD_IMAGE`). Lockfiles whose `resolved` URL is not `https` on `registry.npmjs.org` are refused with the reason, and `.env*` files and symlinks are excluded from the build tree. Phase 1 (`npm ci --ignore-scripts`) is the only step with network, caching `node_modules` by lockfile, architecture and image digest; Phase 2 (`vite build`) runs strictly offline (`--network=none`) with dropped capabilities, read-only rootfs, private `/tmp`, memory/swap/PIDs/time limits, and a copy of cached `node_modules` so a build cannot mutate the cache for another app; timed-out containers are forcibly removed. Built `dist/` is cached by tree hash and served with SPA `index.html` fallback, `genie.js`, and `Cache-Control: no-store` (S-90). After `shape undo`, the prior version's cached `dist/` is served with no manual rebuild, while undo across a database change follows the forward-only rule (S-91). Missing container containment refuses with the fix (S-92). `bashy app run APP [--port P] [--yes]` binds `127.0.0.1` only under `hostguard` and the console's auth gate, and prompts once with the download size before the first large container download unless `--yes` is passed (S-95).
 - **Scope administration.** The local owner can persist a `shape` grant naming a circle. A separate `scope ls` reads the same grant (S-31, S-32).
 - **Source proposals.** `wish src/REPO REQUEST` builds in an isolated clone of the managed checkout's local branch and opens a local proposal; the live checkout is untouched until `approve` (S-34). The wish names the commit it builds on and the command that moves it (S-35). The proposal's title is the request's first line, its author is the shaping agent (S-36), and its recorded test is the repository gate followed by the story's own tests when `--test CMD` is given (S-37); `verify` and `approve` refuse a proposal whose recorded test failed (S-38). `approve` merges the proposal into the checkout's `local` branch and leaves `pristine` unchanged (S-39). `--test` on an app is refused with the source form named (S-40). `undo src/REPO` closes the newest open proposal when one is open (S-43); when none is open it reverts the last approved proposal on `local` by a new commit on top that keeps history and `pristine` unchanged and records `undone`, `undone_by`, `undone_at` and `undo_sha` on the proposal, with a second `undo` reverting the proposal approved before it (S-41). If un-undone commits sit on `local` above that proposal, `undo` refuses and names them (S-42); with neither an open nor an approved proposal on `local`, `undo` refuses and names what to do (S-44). `wish src/REPO --rework ID NOTE` sends an open proposal back to the agent that authored it in an isolated clone of the proposal's own head, adds the new commit to the proposal, reruns its recorded test to replace the old result, keeps the proposal's ID, title and author, and leaves the live checkout untouched until `approve` (S-45). A rework whose test fails is recorded as `fail` and refused by `verify` and `approve` (S-46); rework of a proposal that is not `open` is refused with the fix named (S-47); `--rework` on an app is refused with the source form named (S-48).
 - **Group shaping evidence.** The group loop above (member wish, owner approval, a second candidate from an old base refused naming both revisions, pull/edit/push with replay refusal) is proven only in a sandbox with a stub agent and synthetic accounts (KI-1).
@@ -806,7 +806,7 @@ PASS TestShapeCLIShowsAddedBuildCommand
 ```
 exit: 0
 
-### S-80
+### S-90
 A brought-in Vite app (`package.json` declaring `vite` and root `index.html`, no
 `public/` or Go server) builds its active revision through the shared contained
 builder, caches `dist/` by tree hash, serves assets and SPA client routes via
@@ -817,7 +817,7 @@ PASS TestViteBuildAndServeWithSPAFallback
 ```
 exit: 0
 
-### S-81
+### S-91
 After `shape undo`, serving a Vite app switches to the earlier version's cached
 `dist/` with no manual rebuild.
 ```console
@@ -826,7 +826,7 @@ PASS TestViteUndoServesCachedPriorVersion
 ```
 exit: 0
 
-### S-82
+### S-92
 Vite builds require container containment and never downgrade: unavailable
 `bashy oci` returns a typed refusal naming the fix, and a `package-lock.json`
 whose `resolved` URL is not `https://registry.npmjs.org/...` is refused with
@@ -834,12 +834,16 @@ the reason.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestViteRefusesWithoutContainment
 PASS TestViteRefusesWithoutContainment
+```
+exit: 0
+
+```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/nodebuild TestLockfileValidation
 PASS TestLockfileValidation
 ```
 exit: 0
 
-### S-83
+### S-93
 Dependency install (`npm ci --ignore-scripts`) runs in Phase 1 with network only
 on a miss of the `(lockfile, arch, image digest)` cache and without app config
 or source files; Phase 2 (`vite build`) runs strictly offline (`--network=none`)
@@ -851,25 +855,33 @@ PASS TestTwoPhaseIsolationAndCacheIntegrity
 ```
 exit: 0
 
-### S-84
+### S-94
 A hostile `vite.config` attempting to read host secrets, the home folder, or
 open an outbound connection is contained, and a build that exceeds the time
 limit kills and forcibly removes its container so none is left behind.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/nodebuild TestHostileViteConfigContained
 PASS TestHostileViteConfigContained
+```
+exit: 0
+
+```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/nodebuild TestTimeoutCleansUpContainer
 PASS TestTimeoutCleansUpContainer
 ```
 exit: 0
 
-### S-85
+### S-95
 `bashy app run APP [--port P] [--yes]` binds loopback (`127.0.0.1`) only behind
 `hostguard` and the console's auth gate, and asks once with the estimated
 download size before the first large container download unless `--yes` is given.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestViteLoopbackAndAuth
 PASS TestViteLoopbackAndAuth
+```
+exit: 0
+
+```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppRunDownloadConfirmation
 PASS TestAppRunDownloadConfirmation
 ```
