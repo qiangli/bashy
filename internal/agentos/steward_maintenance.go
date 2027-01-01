@@ -66,7 +66,7 @@ func runShippedStewardCheck(ctx context.Context, output io.Writer, name string, 
 		return -1
 	}
 	env := appendAdapterEnv(maintenanceEnv(), name, true)
-	argv := append([]string{"--bashsharp", scriptArg(path)}, args...)
+	argv := append([]string{"--bashsharp", path}, args...)
 	return runStewardCommand(ctx, output, env, argv...)
 }
 
@@ -76,7 +76,7 @@ func runNestedStewardOutpostCheck(ctx context.Context, args ...string) int {
 	if path == "" {
 		return 127
 	}
-	cmd := exec.CommandContext(ctx, bashySelfPath(), append([]string{"--bashsharp", scriptArg(path)}, args...)...)
+	cmd := exec.CommandContext(ctx, bashySelfPath(), append([]string{"--bashsharp", path}, args...)...)
 	cmd.Env = appendAdapterEnv(maintenanceEnv(), "outpost-check", true)
 	cmd.Stdout = os.Stdout
 	if err := cmd.Run(); err != nil {
