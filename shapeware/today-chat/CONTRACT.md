@@ -2318,7 +2318,7 @@ PASS TestBriefRestoredAssistant
 exit: 0
 
 ### A-235
-One To name with no Cc keeps the existing direct conversation and shows its last 24 hours. Earlier messages opens a read-only view in the same chat using only history the person can already read. A line 25 hours old is hidden until the person opens this link, and hidden again on return. In a group the link shows only that conversation's own earlier lines. Nothing is copied to the public board or deleted. Existing direct chat commands and seats keep working.
+One To name with no Cc keeps the existing direct conversation and shows its last 24 hours. Earlier messages opens a read-only view in the same chat using only history the person can already read. A line 25 hours old is hidden until the person opens this link, and hidden again on return. In a group the link appears only when that conversation has earlier lines and shows only those lines. Nothing is copied to the public board or deleted. Existing direct chat commands and seats keep working.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatSingleToReusesDirectChat
 PASS TestTodayChatSingleToReusesDirectChat
