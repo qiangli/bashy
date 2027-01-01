@@ -23,9 +23,11 @@ knowledge pages.
      vocabulary, or vector embeddings (`kb prepare` / `SyncKBVectors`).
    - `kb list` (text and `--json`) and `index.md` (`Store.RebuildIndex`) omit
      approval-rule pages.
-   - `kb doctor` (text and `--json`) ignores approval-rule pages: they are never
-     reported as orphans, missing descriptions, missing form/id, duplicate seq,
-     dangling links, or near-duplicates.
+   - `kb doctor` (text and `--json`) keeps approval-rule pages known as link
+     targets so a kb page or a todo linking to an existing approval rule gets
+     no "dangling link" warning, while omitting the rule pages' own report
+     lines (never reported as orphans, missing descriptions, missing form/id,
+     duplicate seq, dangling links, or near-duplicates).
    - Agent context (`kb context`, `kb recall`, `kb ask`, `recall.Preamble`,
      multi-hop graph walks, and weave `KB.md` injection/diagnosis) excludes
      approval-rule pages before ranking.
@@ -61,8 +63,11 @@ Binding Go contract cases live beside the code in
   not inflate `Diagnose` counts.
 - **R-02 (list & index):** Approval-rule pages do not appear in `kb list`,
   `kb list --json`, or generated `index.md`.
-- **R-03 (doctor & reconcile):** Approval-rule pages are ignored by `kb doctor`
-  (text and `--json`) and do not block `kb add` as near-duplicates.
+- **R-03 (doctor & reconcile):** Approval-rule pages stay known as link targets
+  in `kb doctor` (so kb pages and todos linking to an existing rule get no
+  dangling-link warning), while the rule pages' own report lines stay out of
+  `kb doctor` (text and `--json`) and approval rules do not block `kb add` as
+  near-duplicates.
 - **R-04 (agent context & recall):** Approval-rule pages do not appear in
   `recall.Context`, `recall.Recall`, `recall.Preamble`, or multi-hop expansion.
 - **R-05 (kb show):** `kb show <slug>` and `kb show kb:<slug>` (text and

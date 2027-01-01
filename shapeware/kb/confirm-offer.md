@@ -39,18 +39,20 @@ At the end of a completed story (`todo done`, `todo status <id> done`, or
 
 3. **Nothing is confirmed by itself.**
    - Ending a story never confirms or validates a page automatically.
-   - In non-interactive runs (including piped input and `--json`), the offer
-     lists each candidate and the exact `bashy kb confirm` command to run, and
-     writes no confirmation.
-   - In interactive runs under a proven person, the default answer is No
-     (empty line, `n`, `no`, EOF, or unrecognized input confirms nothing); only
-     an explicit `y`/`yes`/`all` or explicit slug selection confirms the chosen
-     page(s).
+   - Without a person at an interactive terminal (non-interactive runs, piped
+     input, `--json`, or when `PersonCheck` fails), the offer lists each
+     candidate and the exact `bashy kb confirm` command to run, writes no
+     confirmation, and does not wait for input.
+   - With a person at an interactive terminal, the offer waits for the answer.
+     The default answer is No (empty line, `n`, `no`, EOF, or unrecognized
+     input confirms nothing); only an explicit `y`/`yes`/`all` or explicit slug
+     selection confirms the chosen page(s).
+   - The confirmation counts for the text that was shown.
 
 4. **Only a person's confirmation counts as a person's.**
-   - Confirmation always runs through `kb.ConfirmPage` -> `kb.PersonCheck`
-     (the `pkg/ask` `provePerson` check) and `Store.Write(..., "confirm")`,
-     writing `status: validated` and `evidence: person sha256:<hex>`.
+   - Confirmation always runs through `kb.PersonCheck` (the `pkg/ask`
+     `provePerson` check) and writes `status: validated` and
+     `evidence: person sha256:<hex>` via the store's `"confirm"` write path.
    - When `PersonCheck` fails (an agent or non-person process closing a story),
      no interactive confirmation is accepted and no person confirmation is ever
      written — even if `"y"` is supplied on stdin. The offer names the pages
