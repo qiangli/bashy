@@ -2326,7 +2326,7 @@ PASS TestTodayChatSingleToReusesDirectChat
 exit: 0
 
 ### A-236
-Browser. Any reader beyond one name in To — a second name in To or any name in Cc — opens one fresh local room whose roster is exactly the selected team members plus the sender, nobody else. An agent in Cc is not asked and its answers are not taken. The To line of a message in a room names its addressees.
+Browser. Any reader beyond one name in To — a second name in To or any name in Cc — opens one fresh local room whose roster is exactly the selected team members plus the sender, nobody else. An agent in Cc is not asked and its answers are not taken. The chip says “(no answer)” with the title “Gets the conversation when you add it under To”. The To line of a message in a room names its addressees.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestRoomForAdditionalReaderHasExactRoster
 PASS TestRoomForAdditionalReaderHasExactRoster
@@ -2441,7 +2441,7 @@ exit: 0
 
 
 ### A-242
-The local page and commands use one team list. The person chooses one or more To names and optional Cc readers. Creating a group, sending to it and reading it work with JSON from the command line. Only selected team members and the sender belong. An agent in Cc is not asked and its answers are not taken. One To and no Cc keeps direct chat.
+The local page and commands use one team list. The person chooses one or more To names and optional Cc readers. Creating a group, sending to it and reading it work with JSON from the command line. Only selected team members and the sender belong. An agent in Cc is not asked and its answers are not taken. The chip says “(no answer)” with the title “Gets the conversation when you add it under To”. One To and no Cc keeps direct chat.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestLocalChatCommandsJSON
 PASS TestLocalChatCommandsJSON
@@ -2457,7 +2457,7 @@ PASS TestDOMRoomStoppedToStillGetsOtherReplies
 exit: 0
 
 ### A-244
-Each turn in a group created by New message is read-only (ReadOnly=true, AllowUnsafe=false), including retries and follow-ups. No group turn is warm or steered. The stored kind decides. An unreadable record or unknown kind value gives read-only authority. No request or page control can widen it.
+Each turn in a group created by New message is read-only (ReadOnly=true, AllowUnsafe=false), including retries and follow-ups. No group turn is warm or steered. New groups store kind chat. A stored working directory under BASHY_HOME/meet-work also marks a group, even after an older writer drops kind and recipient fields. An unreadable record or unknown kind value gives read-only authority. No request or page control can widen it.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestGroupTurnReadOnly
 PASS TestGroupTurnReadOnly
@@ -2489,7 +2489,7 @@ PASS TestDirectTurnAuthorityUnchanged
 exit: 0
 
 ### A-248
-Explicit meetings and sprint rooms retain their existing authority and BASHY_MEET_READONLY still applies. A readable legacy record without a kind is an older explicit room and keeps its authority. An unreadable record or unknown kind value is read-only. Test both cases.
+Explicit meetings and sprint rooms retain their existing authority and BASHY_MEET_READONLY still applies. A readable legacy record without a kind or group marker is an older explicit room and keeps its authority. An unreadable record or unknown kind value is read-only. Test both cases.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestExplicitRoomAuthorityUnchanged
 PASS TestExplicitRoomAuthorityUnchanged
@@ -2497,7 +2497,7 @@ PASS TestExplicitRoomAuthorityUnchanged
 exit: 0
 
 ### A-249
-Stand-ins record actual group launch arguments and permission settings. Claude receives `--permission-mode plan` and `--disallowedTools=Bash,Edit,Write,NotebookEdit` without acceptEdits. agy receives `--settings` with permissions denying `write_file(*)` and `command(*)`. opencode receives the environment setting `OPENCODE_PERMISSION={"edit":"deny","bash":"deny"}`. None receives an unattended flag. A tool without the required read-only protection cannot run the turn.
+Stand-ins record actual group launch arguments and permission settings. Claude receives `--permission-mode plan` and `--disallowedTools=Bash,Edit,Write,NotebookEdit` without acceptEdits. agy receives `--settings` with permissions denying `write_file(*)` and `command(*)`. opencode receives the environment setting `OPENCODE_PERMISSION={"edit":"deny","bash":"deny"}`. Group launches disable personal connectors and MCP servers. Claude receives --strict-mcp-config with no servers and ENABLE_CLAUDEAI_MCP_SERVERS=false. None receives an unattended flag. A tool without the required read-only protection cannot run the turn.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestGroupVendorArguments
 PASS TestGroupVendorArguments
@@ -2505,7 +2505,7 @@ PASS TestGroupVendorArguments
 exit: 0
 
 ### A-250
-Before sending to a group the page says that agents start fresh without private 1:1 chats and shows “Agents here read and answer. To have work done, write to one agent.”
+Before sending to a group the page says “Agents start fresh here and do not get your private 1:1 chats.” and shows “Agents here read and answer. To have work done, write to one agent.”
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomFreshAgentsNotice
 PASS TestDOMRoomFreshAgentsNotice
