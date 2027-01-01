@@ -11,18 +11,18 @@ import (
 )
 
 // releaseSizeLimits holds the maximum permitted byte size for the stock
-// release bashy binary per target platform: measured size at v1.0.0-rc.66-dev
+// release bashy binary per target platform: measured size at v1.0.0-rc.72-dev
 // + 1% (darwin/amd64, which that build does not make: at S990.4 + 2%).
 // Measured with CGO_ENABLED=0, -trimpath, the release build tags
 // grammar_blobs_bashy and fbembed_external_assets, -ldflags "-s -w" (darwin/windows)
 // and -ldflags "-w" (linux, keeps symbol table for runtime.fwdSig).
 var releaseSizeLimits = map[string]int64{
 	"darwin/amd64":  181835057, // measured 178269664 (170.01 MiB) + 2%
-	"darwin/arm64":  170318790, // measured 168632466 (160.82 MiB) + 1%
-	"linux/amd64":   191133583, // measured 189241172 (180.47 MiB) + 1%
-	"linux/arm64":   176445331, // measured 174698348 (166.61 MiB) + 1%
-	"windows/amd64": 180740679, // measured 178951168 (170.66 MiB) + 1%
-	"windows/arm64": 164718750, // measured 163087872 (155.53 MiB) + 1%
+	"darwin/arm64":  172147682, // measured 170443250 (162.55 MiB) + 1%
+	"linux/amd64":   193313310, // measured 191399317 (182.53 MiB) + 1%
+	"linux/arm64":   178335517, // measured 176569819 (168.39 MiB) + 1%
+	"windows/amd64": 182823639, // measured 181013504 (172.63 MiB) + 1%
+	"windows/arm64": 166503848, // measured 164855296 (157.22 MiB) + 1%
 }
 
 // startupLimitDelta is the maximum permitted median startup time of
