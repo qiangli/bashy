@@ -1892,3 +1892,12 @@ PASS TestStewardResumeAtLaunch
 PASS TestStewardResumeProof
 ```
 exit: 0
+
+### A-200
+Mail sent to a named foreman reaches its running session even when the name contains dots. An earlier window without a live reader cannot take the message. An explicit address still selects only its own window, and two live windows require a choice. Team stop retires only the instance of an interactive window it ended, preserving its mail.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/bus TestForemanNamedMail && session gotest github.com/qiangli/yoke/pkg/teamctl TestStoppedMailbox
+PASS TestForemanNamedMail
+PASS TestStoppedMailbox
+```
+exit: 0
