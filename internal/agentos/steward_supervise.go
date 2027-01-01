@@ -120,7 +120,11 @@ func runStewardSupervisor(ctx context.Context, errW io.Writer, opt stewardStartO
 
 	fmt.Fprintf(errW, "steward: launching %s (%s) as the host steward\n", sess.Agent, sess.Binding)
 
-	agentSession, err := startStewardChat(sessCtx, sess.Agent, stewardChatOptions(sess, opt, brief))
+	launch := stewardChatOptions(sess, opt, brief)
+	// A later in-place handover must start its own conversation.
+	launch.ResumeConversation = opt.ResumeConversation
+	opt.ResumeConversation = ""
+	agentSession, err := startStewardChat(sessCtx, sess.Agent, launch)
 	if err != nil {
 		if line := steward.ReleaseRoom(sess.Agent); line != "" {
 			fmt.Fprint(errW, line)

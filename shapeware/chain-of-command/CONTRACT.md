@@ -1883,3 +1883,12 @@ PASS TestOldAssistantIsAskedForItsNote
 PASS TestNewAssistantReadsTheNote
 ```
 exit: 0
+
+### A-199
+When restarting a steward with a saved conversation, Bashy opens that exact conversation at launch, before giving the steward its first task. The new session must identify the saved conversation before Bashy reports success. An idle screen, a delivered command or the ID in the request proves nothing. If the tool cannot resume or the session identifies a different conversation or none, report the failure, keep the saved entry for retry and withhold the handoff. Ordinary new starts and later changes of steward inherit no resume request.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/teamctl TestStewardResumeAtLaunch && session gotest github.com/qiangli/yoke/pkg/chat TestStewardResumeProof
+PASS TestStewardResumeAtLaunch
+PASS TestStewardResumeProof
+```
+exit: 0

@@ -736,6 +736,15 @@ func (f *fakeStewardChatSession) Quit() error                                   
 func (f *fakeStewardChatSession) Close()                                        { f.closed = true }
 
 func TestStewardStartForegroundRunsInProcessWithoutSpawningAndKeepsSeat(t *testing.T) {
+	testStewardLaunch(t, "")
+}
+
+func TestStewardResumeBeforeBrief(t *testing.T) {
+	testStewardLaunch(t, "12345678-abcd-4000-9000-123456789abc")
+}
+
+func testStewardLaunch(t *testing.T, resume string) {
+	t.Helper()
 	meetDir := hermeticStewardEnv(t)
 	writeTestRoomsJSON(t, meetDir, []meet.PermanentRoomConfig{
 		{Name: "steward", Topic: "Steward", Agent: "foreground-steward"},
@@ -793,7 +802,7 @@ func TestStewardStartForegroundRunsInProcessWithoutSpawningAndKeepsSeat(t *testi
 	var chatAgent string
 	startStewardChat = func(_ context.Context, agent string, opts chat.SessionOptions) (stewardChatSession, error) {
 		chatAgent = agent
-		if opts.Mode != "steward" || opts.Attended {
+		if opts.Mode != "steward" || opts.Attended || opts.ResumeConversation != resume || opts.Prompt == "" {
 			t.Fatalf("unexpected chat options: %+v", opts)
 		}
 		var err error
@@ -810,7 +819,13 @@ func TestStewardStartForegroundRunsInProcessWithoutSpawningAndKeepsSeat(t *testi
 	var out, errBuf bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errBuf)
-	cmd.SetArgs([]string{"--foreground", "--agent-from-config", "--sidecar=false", "--mediator=false"})
+	args := []string{"--foreground", "--sidecar=false", "--mediator=false"}
+	if resume != "" {
+		args = append(args, "--agent", "foreground-steward", "--resume-conversation", resume)
+	} else {
+		args = append(args, "--agent-from-config")
+	}
+	cmd.SetArgs(args)
 	if err := cmd.ExecuteContext(ctx); err != nil {
 		t.Fatalf("foreground steward start failed: %v\nstderr:\n%s", err, errBuf.String())
 	}

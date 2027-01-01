@@ -45,10 +45,11 @@ import (
 // bus, `bashy chat attach`, and `bashy coach attach`.
 
 type stewardStartOptions struct {
-	AgentName       string
-	AgentFromConfig bool
-	Tool            string
-	Band            int
+	ResumeConversation string
+	AgentName          string
+	AgentFromConfig    bool
+	Tool               string
+	Band               int
 
 	Foreground         bool
 	Force              bool
@@ -135,6 +136,9 @@ incumbent (asking it for a note first) before taking over.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if opt.ResumeConversation != "" && (opt.AgentName == "" || askOwner || opt.Force || opt.AgentFromConfig) {
+				return fmt.Errorf("restoring a conversation requires one explicit steward and no replacement")
+			}
 			if askOwner {
 				return fileStewardQuestion(cmd.OutOrStdout(), opt)
 			}
@@ -178,6 +182,8 @@ incumbent (asking it for a note first) before taking over.`,
 	f.DurationVar(&opt.NudgeWait, "nudge-wait", 10*time.Minute, "how long a message notice waits for a turn boundary before trying again")
 	f.StringVar(&opt.Cwd, "cwd", "", "working directory for the steward agent (default: here)")
 	f.BoolVar(&opt.AsJSON, "json", false, "emit the bashy-steward-session-v1 envelope")
+	f.StringVar(&opt.ResumeConversation, "resume-conversation", "", "internal: restore this steward conversation at launch")
+	_ = f.MarkHidden("resume-conversation")
 	f.BoolVar(&supervise, "supervise", false, "internal: run as the supervisor process (spawned by start)")
 	_ = f.MarkHidden("supervise")
 	return cmd
@@ -327,7 +333,7 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		live = nil
 	}
 	if live != nil {
-		if opt.conditionalAcquire != nil {
+		if opt.conditionalAcquire != nil || opt.ResumeConversation != "" {
 			return fmt.Errorf("steward: %s already has a running session", live.Agent)
 		}
 		same, err := sameStewardAgent(live.Agent, opt)
@@ -557,6 +563,9 @@ func spawnStewardSupervisor(opt stewardStartOptions, logPath string) (int, error
 		return 0, err
 	}
 	args := []string{"steward", "start", "--supervise"}
+	if opt.ResumeConversation != "" {
+		args = append(args, "--resume-conversation", opt.ResumeConversation)
+	}
 	if opt.AgentName != "" {
 		args = append(args, "--agent", opt.AgentName)
 	}
