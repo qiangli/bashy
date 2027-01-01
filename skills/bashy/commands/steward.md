@@ -349,8 +349,9 @@ duty — not an afterthought.**
   corrupt each other's index and branch state, silently. Agents work in isolated
   workspaces or worktrees; each conductor owns isolation within its workstream, and you own
   it for independent delegations.
-- **Hygiene follows ownership.** Each conductor cleans its workspaces, branches, and
-  Require independent delegates to clean up and verify host-wide boundaries.
+- **Hygiene follows ownership.** Each conductor cleans up its workspaces and branches
+  after repository integration. Require independent delegates to clean up their own
+  workspaces and branches. Verify host-wide boundaries.
 - **Separate observations from hypotheses.** Delegate tests to confirm a diagnosis.
 - **Guard disclosure.** Never put exploit or unfixed-vulnerability detail in a committed
   surface (the issue register is committed). Sensitive findings go to a private channel
