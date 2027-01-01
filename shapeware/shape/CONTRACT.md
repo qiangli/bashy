@@ -618,3 +618,45 @@ $ session gotest ./internal/agentos TestPreferredShapingAgentSkipsRetired
 PASS TestPreferredShapingAgentSkipsRetired
 ```
 exit: 0
+
+### S-69
+A candidate of an app with a build step (`scripts.build` in its root
+`package.json`) that fails to build is not verified, whatever its checks say.
+The message names the command and the first error line. The candidate cannot
+pass by changing or removing the app's build script.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildFailureIsNotVerified
+PASS TestVerifyBuildFailureIsNotVerified
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildScriptIsFrozen
+PASS TestVerifyBuildScriptIsFrozen
+```
+exit: 0
+
+### S-70
+An app without a build step is verified as before, a Go module included, and
+needs no build tool. Undo and restore do not build the recorded version again.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyWithoutBuildStepPasses
+PASS TestVerifyWithoutBuildStepPasses
+```
+exit: 0
+
+### S-71
+A missing build tool refuses the candidate and names the command that installs
+it. It is never a pass.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildToolMissingNamesTheFix
+PASS TestVerifyBuildToolMissingNamesTheFix
+```
+exit: 0
+
+### S-72
+The build downloads no dependencies. It uses those installed in the app's own
+source checkout, never those of the candidate. When they are not installed, the
+refusal names the command and the folder; when the candidate changes the
+dependencies, it is refused.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildUsesOnlyInstalledDependencies
+PASS TestVerifyBuildUsesOnlyInstalledDependencies
+```
+exit: 0
