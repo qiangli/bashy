@@ -60,14 +60,6 @@ A blocking question goes to `bashy approve request`, not to the console: it reac
 Use the available roles for decisions within their authority. Decisions
 reserved for the owner must reach the owner.
 
-Nobody reads a question you print.
-
-The steward and the assistant decide technical questions themselves. Only an
-exceeded budget, a security concern, or a go the chain reserves for the
-person (a deploy, for one) travels further up. See the kb page
-`working-rules-for-agents-who-decides-what`, rule 2. The assistant's own job
-is the page `personal-assistant-job-description`.
-
 ## Read the chain
 
 Replace `N` with your sprint number and `AGENT` with a member name.
