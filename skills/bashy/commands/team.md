@@ -8,13 +8,14 @@ metadata:
 # Working directly or with a team
 
 You can use Bashy without a team. In an ordinary session, ask the agent to
-do the work you authorize within its existing permissions. A direct chat
-does not appoint a personal assistant or steward. Reading a role guide,
+do the work you authorize within its existing permissions.
+The personal assistant seat is whichever vendor assistant session is active.
+Reading a role guide,
 using an alias or switching models grants no authority.
 
 Run `bashy team show` to see who holds each role here and `bashy team chain`
 to see where a question goes. Check again after a transfer or a move to a
-different host. Use the current assignment for this user and host. A role
+different host. A role
 or approval from another user does not carry over.
 
 ## Who does the work?
