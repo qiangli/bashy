@@ -2295,3 +2295,12 @@ PASS TestTodayWaitBossRuleAndAggregate
 PASS TestTodayWaitNamesMemberOrSession
 ```
 exit: 0
+
+### A-233
+The Brief’s Assistant entry sends both successive messages to the current holder’s live conversation, including a holder identified by instance ID. Replies belong to the same Assistant chat. An absent named holder gets one steerable launch. A failed launch or a missing instance never starts a one-shot or sends to a different session. Stop interrupts only the current answer.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestLiveAssistantChat && session gotest github.com/qiangli/yoke/pkg/webconsole TestLiveAssistantStop
+PASS TestLiveAssistantChat
+PASS TestLiveAssistantStop
+```
+exit: 0

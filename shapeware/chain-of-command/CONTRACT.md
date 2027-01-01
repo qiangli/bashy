@@ -2087,3 +2087,11 @@ PASS TestReachableStewardSwitch
 PASS TestTeamChatLinkOpensTheMember
 ```
 exit: 0
+
+### A-221
+A Bashy-launched session can request the assistant role. The owner can confirm on a paired phone. An explicit yes applies to the requesting live session only. A refusal, a missing decision, an expired request or a changed session leaves the role untouched. A one-shot cannot take it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestAssistantOwnerConfirmation
+PASS TestAssistantOwnerConfirmation
+```
+exit: 0
