@@ -2318,7 +2318,7 @@ PASS TestBriefRestoredAssistant
 exit: 0
 
 ### A-235
-One name in To with no Cc is the existing 1:1 chat of that seat, not a room: the same conversation, the last 24 hours in front, older lines through the existing link to Messages, and nothing deleted. A line 25 hours old is absent here and still in Messages. The page creates no room for it and `bashy meet dm assistant` and its seats keep their commands.
+One To name with no Cc keeps the existing direct conversation and shows its last 24 hours. Earlier messages opens a read-only view in the same chat using only history the person can already read. A line 25 hours old is hidden until the person opens this link, and hidden again on return. In a group the link shows only that conversation's own earlier lines. Nothing is copied to the public board or deleted. Existing direct chat commands and seats keep working.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestTodayChatSingleToReusesDirectChat
 PASS TestTodayChatSingleToReusesDirectChat
