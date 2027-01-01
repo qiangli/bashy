@@ -2497,7 +2497,7 @@ PASS TestExplicitRoomAuthorityUnchanged
 exit: 0
 
 ### A-249
-Stand-ins record actual group launch arguments and permission settings. Claude receives `--permission-mode plan`. agy receives `--settings` with permissions denying `write_file(*)` and `command(*)`. opencode receives the environment setting `OPENCODE_PERMISSION={"edit":"deny","bash":"deny"}`. None receives an unattended flag. A tool without the required read-only protection cannot run the turn.
+Stand-ins record actual group launch arguments and permission settings. Claude receives `--permission-mode plan` and `--disallowedTools=Bash,Edit,Write,NotebookEdit` without acceptEdits. agy receives `--settings` with permissions denying `write_file(*)` and `command(*)`. opencode receives the environment setting `OPENCODE_PERMISSION={"edit":"deny","bash":"deny"}`. None receives an unattended flag. A tool without the required read-only protection cannot run the turn.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestGroupVendorArguments
 PASS TestGroupVendorArguments
