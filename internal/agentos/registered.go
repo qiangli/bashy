@@ -108,6 +108,7 @@ func loadRegistered(cat *fleet.Catalog, fp string) *registeredIndex {
 		if r.Mode() == "" {
 			continue // a broken record is reported by the CRUD verbs, not run
 		}
+		r = hostRegisteredMode(r, registeredWindows)
 		for _, n := range r.Names() {
 			idx.byName[n] = r
 		}

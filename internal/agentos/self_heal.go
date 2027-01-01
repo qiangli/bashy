@@ -125,7 +125,7 @@ func healRegisteredScript(rec fleet.Command, w io.Writer) fleet.Command {
 	healed := rec
 	healed.Exec = append([]string(nil), rec.Exec...)
 	healed.Exec[i] = want
-	if old == want {
+	if filepath.Clean(old) == filepath.Clean(want) {
 		fmt.Fprintf(w, "bashy: %s: the release source was missing; fetched it again (%s)\n", rec.Name, filepath.Dir(want))
 		return healed
 	}
