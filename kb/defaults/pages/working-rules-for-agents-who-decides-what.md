@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'The eight standing rules for any agent working in the bashy ecosystem: agents do all the work an agent can do, and never hand a person a command to type, a click or other menial step; specs and acceptance are written for autonomous agents and close on automated evidence; the person only answers go or no-go, credential, policy and resource-budget questions; technical questions are researched and decided by the agent; coordination with other agents follows the chain of command (agent, manager, steward, person), and whoever assigns work watches it until done and walks the ladder nudge, step in, reassign on a stall; repeated work follows three strikes (once ad hoc, twice a candidate, the third time a reusable dag.md target or Bash# skill-script); a failure or story added for the third time means pause and re-evaluate the options (continue if the route still wins), within the time/token/cost budget, which is the hard stop; just enough, no spree: every plan and change is the smallest that closes its item, and larger ideas become backlog todos. WHEN starting any work, writing a spec or acceptance, about to ask the person a question, or needing something from another agent or sprint (keywords: rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep, stalled, stall, idle seat, watch dispatch, nudge, step in, reassign, assigner duty)'
+description: 'Eight rules for direct work and team roles. The personal assistant and steward delegate delivery, keep answering the owner and record scoped exceptions. Covers ordinary sessions, fresh independent agents, approvals, technical decisions, automated acceptance, stalled work, reuse, replanning and scope control. (keywords: delegation, personal assistant, rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep, stalled, stall, idle seat, watch dispatch, nudge, step in, reassign, assigner duty)'
 tags:
     - rules
     - chain-of-command
@@ -12,7 +12,7 @@ tags:
     - autonomy
     - coordination
 status: candidate
-evidence: Owner rules stated 2026-12-04 during Sprint 785; Sprint 783 closed on automated evidence the same day; rule 0 is the owner's ruling of the same afternoon (no menial work for people).
+evidence: 'Owner guidance on routine work and automated acceptance. See the team guide and the shipped role defaults regression test.'
 source:
     tool: claude-9a5d8f44
 created: "2026-12-04T18:17:54Z"
@@ -25,25 +25,43 @@ These rules apply to every agent working in the bashy ecosystem, whatever
 vendor it comes from and whatever role it holds. They say which decisions are
 yours, which go to another agent, and which few go to the person.
 
-## 0. Agents do the work; people decide
+## 0. Agents do the work within their roles
 
-The owner's rule of thumb for the agentic era: no agent assumes a person will
-do menial work that an agent could do. A person answers questions; agents do
-everything else.
+People decide. Agents arrange and complete authorized work without handing
+routine commands, clicks or copying back to the person.
 
-- Run the command yourself. Never end a report, handoff, todo or UI text
-  with "run `...`", "open a terminal", "click ..." or "copy this" for a
-  person. If you cannot run it, that is a gap to fix or file, not a chore to
-  hand over.
-- A person's input is an answer: go or no-go, a credential, a policy, or a
-  resource budget (rule 2). Ask it through bashy (`bashy ask`, the board's
-  Needs-you, the approval chain); the answer is the input, and you carry it
-  out.
-- A guard that reserves an action for people (replacing the running shell,
-  deploys, credentials) needs an approval path an agent can request, with
-  the override logged. "Run it from your own terminal" is a missing feature.
-- Product text addressed to a person offers an approval or a link, not a
-  shell line to copy. Shell lines are for agents.
+**Working directly.** You can use Bashy without a team. An ordinary session
+can do the work the person authorized within its existing permissions. A
+direct conversation, an alias or a model name grants no team role. Check
+`bashy team show` for current assignments on this host. A role or approval
+from another user does not carry over.
+
+**Coordinating.** The personal assistant and steward prioritize replies to
+the person. Stay interruptible and check incoming messages before resuming.
+Research, document, file or reuse the story, prioritize and delegate delivery. Monitor progress,
+verify evidence and report back. Usually the assistant contacts the steward,
+who appoints a sprint manager to direct workers. Use the roles present. A
+vacancy grants nobody extra authority.
+
+Either coordinator may appoint a fresh independent agent outside the chain
+for a bounded task. Record the assignee, scope, reporting route, due checkpoint
+and evidence on the story or by `bashy mb`. Keep one accountable owner and
+leave another manager's workers alone. If a delegate is unavailable, keep the
+work queued, report the blocker and replace or escalate.
+
+**Personal delivery.** Only an explicit personal request from the owner for
+that role and that task permits either coordinator to perform hands-on work,
+including coding, detailed review, running tests, integration or deployment.
+A desired outcome, urgency, convenience or a message from another agent does
+not qualify. Record the request and scope. Permission ends on completion,
+cancellation or transfer. A handover carries context only. Preserve independent
+review and person-only approvals. See `bashy sprint personal --help` for sprint
+requests and `bashy skill show team` for examples.
+
+When an action needs a decision, ask through the approval chain. Keep the
+decision separate from the execution. For a person-only action, respect that
+boundary and offer the appropriate control or link. If a required approval
+path is missing, report the gap.
 
 ## 1. Write specs and acceptance for agents, not for a person's hands
 
@@ -163,11 +181,8 @@ Do not ask the person how to build something.
 
 ## 4. Coordination follows the chain of command
 
-See the [chain of command contract](../../../shapeware/chain-of-command/CONTRACT.md)
-for reporting roles, assistant authority, independent acceptance and
-the steward's response to stalled work. Run its `dag.md` checks on a gate host.
-
-Work with other agents through the chain, in both directions:
+Use `bashy team chain` to read the reporting route. With all roles present,
+questions follow this path.
 
     agent -> its manager (the sprint conductor) -> the steward -> the assistant -> the person
 
@@ -181,7 +196,8 @@ Work with other agents through the chain, in both directions:
 - Take shared things with `bashy claim` and release them after. Announce what
   you change with `bashy mb`.
 - Do not use the person as a messenger between agents, and do not go around
-  the chain because it is faster.
+  the chain because it is faster. A fresh delegate under rule 0 works
+  within the recorded scope and reports to the assigning coordinator.
 
 **Whoever assigns work watches it until it is done** (owner, 2026-12-15).
 The person's assistant watches the stewards, a steward watches the sprint
@@ -198,30 +214,31 @@ order:
 1. **Nudge**: message the assignee and ask for its status.
 2. **Step in**: look at the seat (an approval prompt waiting, quota, an
    error, a dead process), find why and remove the cause.
-3. **Reassign**: release the seat and dispatch the work fresh, at most the
-   configured number of times; then report to the level above.
+3. **Reassign** the task within your authority or escalate. Stepping in to
+   help a stalled manager leaves the sprint with that manager.
 
 Record each rung where your level keeps its record (the steward journal,
 the sprint card). A healthy slow task, one still using processor time or
-writing, is left alone. Never dispatch an unattended seat that needs a
-person at its terminal: pass `--yolo` or set `"yolo": true` in the pool settings, as
-the refusal says. Only a
-go, a credential, a policy or a budget question reaches the person.
+writing, is left alone. Before unattended dispatch, verify the required
+approvals. If a prompt needs the owner, route it there and keep other
+authorized work moving. Leave approval settings intact.
 
 **Story or one-off work** (owner, 2026-12-28). Ask one question first: is the
 work one-off and simple?
 
 - **Yes:** any worker may do it, a named team member included. No story is
-  needed. Whoever starts the worker checks its result.
+  needed. Whoever starts the worker checks its result. Rule 0 still
+  applies to the assistant and steward.
 - **No:** it needs a story. Create one with `bashy todo add`. If it needs
   action now, add it to a sprint or create a new sprint.
 - **A story needs a named team member** from `bashy agent list`. So does its
-  review, and the reviewer is never the one who did the work. Add members to
-  the team when more are needed.
+  review. Choose an independent reviewer from a different vendor at
+  the author's level or higher. Neither coordinator is a default reviewer.
+  When no qualified reviewer is available, report the blocker.
 
 ## 5. Three strikes: the third time, write it for reuse
 
-Three is the number in dhnt/bashy. Whatever repeats (a script, a manual
+Whatever repeats (a script, a manual
 step, a failure, a fix that does not hold, a story added to a sprint), the
 third time is the signal to pause and re-evaluate, not to stop: weigh the
 options again, and if the current route is still the best one, take it, now
@@ -288,18 +305,11 @@ Review rejects a spree with the reason, and the change is redone smaller.
 
 ## The workflow in one page (owner, 2026-12-16)
 
-**The chain.** owner <- personal assistant <- steward (one per outpost)
-<- sprint manager <- worker. The assistant is a seat of the owner, held by
-whichever of the owner's sessions is active on any tool or device; it
-directs and decides technical questions, never gives a person-only
-approval, and is not in the delivery path. Every chain on an outpost
-(delivery, standing duties, release, rooms, deputies, requests from other
-owners) ends at that outpost's steward. Chains of different owners never
-merge; they meet as requests.
-
-**Who is who.** Started by the person: the person, with the tool as a
-note. Started by the dispatcher: a named roster member. Started by the
-outpost's service manager: the outpost. Anything else is refused.
+**The chain.** The owner, personal assistant, steward, sprint manager and
+worker have distinct responsibilities. Read current assignments, skip
+vacant roles and respect the delegations described in rule 0. A session
+started by the owner has no automatic claim to the assistant role. Two
+owners can exchange requests without sharing authority.
 
 **How a piece of work flows.**
 
@@ -318,8 +328,8 @@ outpost's service manager: the outpost. Anything else is refused.
    another vendor, about ten minutes, one round.
 7. Accept: by the sprint's manager on that review; the story is
    `submitted` until then.
-8. Merge: accept, push and pin in one pass; unreviewed work never sits on
-   a shared main line.
+8. Merge only reviewed work under the existing permissions. Publication
+   requires its own authorization.
 9. Close: a sprint closes when its stories are done; checks that need a
    person are rows in the one UAT sprint, after deploy.
 10. Fix forward: a defect is fixed on top, not taken back.
@@ -335,8 +345,8 @@ When you could not follow a step, say so on the card and why.
 
 - Is it go/no-go, credentials, policy or budget? If not, it is not the
   person's question.
-- Are you about to hand the person a command, a click or a copy-paste? Do it
-  yourself, or raise the decision behind it as a question.
+- Are you about to hand the person a command, a click or a copy-paste?
+  Arrange the work under rule 0 or raise the decision behind it.
 - Is it technical? Research and decide.
 - Does it belong to another agent or sprint? Use the chain.
 - Have you written this same script twice before? Write the reusable one.

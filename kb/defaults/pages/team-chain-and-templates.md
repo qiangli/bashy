@@ -4,7 +4,7 @@ seq: 60
 form: page
 type: runbook
 title: 'Team chain and templates: find your chain, graft roles, reuse them'
-description: 'Find your chain of command with bashy team chain or bashy inspect context, send blocking questions with bashy approve request, and reuse role sets with bashy team apply/save/templates (shipped starter webapp) — WHEN blocked on a question, building a sprint team, or looking for who you report to (keywords: team, chain of command, conductor, steward, approve request, templates, webapp, architect)'
+description: 'Find current roles, work without a team, delegate to a fresh independent agent and route questions. Includes bashy team chain, bashy approve request and team templates. (keywords: delegation, personal assistant, team, chain of command, conductor, steward, approve request, templates, webapp, architect)'
 tags:
     - team
     - chain-of-command
@@ -19,7 +19,24 @@ updated: "2026-12-05T04:22:15Z"
 
 # Team chain and templates
 
-Find your chain: `bashy inspect context` (the `chain` section) or
+Working directly without a team is supported. An ordinary session may do
+the work its user authorizes. Starting a conversation, choosing an alias or
+changing tools grants no role. Check `bashy team show` for the current user
+and host. A vacancy or another user's assignment gives you no extra rights.
+
+The personal assistant and steward stay responsive to the person and
+delegate delivery through the available managers and workers. Either may
+appoint a fresh independent agent outside the chain for a bounded task.
+Record the assignee, scope, reporting route, due checkpoint and evidence.
+Keep responsibility for follow-up. Avoid duplicate ownership and leave
+another manager's workers alone. If nobody is available, replace or escalate.
+
+Hands-on delivery by either coordinator requires an explicit personal request
+from the owner for that role and task. Record the scope. This exception
+ends on completion, cancellation or transfer. Preserve independent review
+and person-only approvals. See `bashy skill show team` for examples.
+
+Find your chain with `bashy inspect context` (the `chain` section) or
 `bashy team chain [--from ROLE]` — your path to the owner, with holder and
 liveness per link.
 
@@ -27,7 +44,8 @@ A blocking question goes to `bashy approve request`, not to the console: it reac
 
 ## Who is your boss
 
-Every agent has a boss in this order:
+Reporting routes tell agents where to send questions. They do not appoint
+an agent to a role. Follow the first applicable route below.
 1. On a sprint: the sprint's manager (or an explicitly assigned boss).
 2. Outside a sprint: the running agent that gave you the work.
 3. Neither (including a session opened by the owner without a sprint): the running steward.
