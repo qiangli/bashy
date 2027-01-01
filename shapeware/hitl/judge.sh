@@ -12,11 +12,12 @@ trap 'rm -rf "$scratch"' EXIT
 # children get no agent session and no configuration overrides from this
 # process. The Go toolchain and its caches are the venue's (SKILL.md,
 # "Operating the bashy reference"): the mb and inbox adapters compile on first
-# use, and a fresh HOME must download nothing.
+# use, and a fresh HOME must download nothing. The page assertions (A-91) are
+# browser tests, built only with the verifydom tag, and need a Chrome.
 gobin=$(dirname "$(command -v go)")
 run_bashy() {
     env -i PATH="$bin:$gobin:$PATH" HOME="$scratch" TMPDIR="$scratch" \
-        USER=tester LOGNAME=tester BASHY_HINTS=off \
+        USER=tester LOGNAME=tester BASHY_HINTS=off GOFLAGS="-tags=verifydom" \
         GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)" \
         GOTOOLCHAIN=local \
         "$bin/bashy" "$@"
