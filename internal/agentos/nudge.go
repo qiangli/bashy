@@ -575,6 +575,23 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 	if event == "" {
 		event = "SessionStart"
 	}
+	kbHint := ""
+	if event == "SessionStart" {
+		var input struct {
+			Task   string `json:"task"`
+			Prompt string `json:"prompt"`
+			CWD    string `json:"cwd"`
+		}
+		_ = json.Unmarshal(payload, &input)
+		task := input.Task
+		if task == "" {
+			task = input.Prompt
+		}
+		if task == "" {
+			task = os.Getenv("BASHY_KB_TASK")
+		}
+		kbHint = kbSessionContext(task, input.CWD)
+	}
 	reader, retired, err := resolveHintReader(strings.TrimSpace(*as))
 	if err != nil || retired || reader == "" {
 		if err != nil {
@@ -582,7 +599,13 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 		} else if retired {
 			fmt.Fprintf(stderr, "inbox-hook: identity is retired; staying silent\n")
 		}
-		return quiet()
+		if retired {
+			return quiet()
+		}
+		if kbHint == "" {
+			return quiet()
+		}
+		return writeInboxHookHint(fmtName, event, kbHint, stdout)
 	}
 	if session == "" && len(payload) > 0 {
 		var input struct {
@@ -607,10 +630,15 @@ func dispatchInboxHookTo(args []string, stdin io.Reader, stdout, stderr io.Write
 		if prefs := userprefs.StartText(); prefs != "" {
 			hint = strings.TrimSpace(prefs + "\n" + hint)
 		}
+		hint = strings.TrimSpace(hint + "\n" + kbHint)
 	}
 	if hint == "" {
 		return quiet()
 	}
+	return writeInboxHookHint(fmtName, event, hint, stdout)
+}
+
+func writeInboxHookHint(fmtName, event, hint string, stdout io.Writer) int {
 	if fmtName == inboxHookFormatInjectSteps {
 		fmt.Fprintln(stdout, injectStepsHookEnvelope(hint))
 		return 0

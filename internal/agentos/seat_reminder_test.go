@@ -75,12 +75,15 @@ func TestSessionStartRestoresSeatRules(t *testing.T) {
 				t.Errorf("%s must not add seat rules (%q): %q", input, forbidden, got)
 			}
 		}
+		if strings.Contains(got, "manager of sprint") || strings.Contains(got, "Never push") || strings.Contains(got, "Ask before spending") {
+			t.Errorf("%s unexpectedly restored seat rules: %q", input, got)
+		}
 	}
 	if got := hook(nil, `{"hook_event_name":"UserPromptSubmit","source":"compact"}`); got != "" {
 		t.Errorf("UserPromptSubmit must stay silent: %q", got)
 	}
 	board(strings.Replace(card, inboxTestReader, "someone-else", 1))
-	if got := hook(nil, `{"hook_event_name":"SessionStart","source":"compact"}`); strings.Contains(got, "manager of sprint") || strings.Contains(got, "Your seat") {
+	if got := hook(nil, `{"hook_event_name":"SessionStart","source":"compact"}`); strings.Contains(got, "manager of sprint") || strings.Contains(got, "Your seat") || strings.Contains(got, "Never push") {
 		t.Errorf("no seat must not add seat rules: %q", got)
 	}
 	board(`{broken`)

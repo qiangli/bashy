@@ -352,7 +352,7 @@ func schemaMemberCmd() *cobra.Command {
 }
 func schemaKBCmd() *cobra.Command {
 	cmd := kb.NewKBCmd()
-	cmd.AddCommand(newKBRecallCmd(), newKBContextCmd(), newKBAskCmd(), newKBMemoryCmd())
+	cmd.AddCommand(newKBRecallCmd(), newKBContextCmd(), newKBAskCmd(), newKBMemoryCmd(), newKBSessionContextCmd())
 	return cmd
 }
 func schemaToolCmd() *cobra.Command {

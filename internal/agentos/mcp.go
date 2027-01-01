@@ -596,6 +596,7 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 		exposeDB := profile == "all" || slices.Contains(selectedNames, "db_lifecycle") || slices.Contains(selectedNames, "db")
 		exposeMemory := profile == "all" || slices.Contains(selectedNames, "kb_memory")
 		exposeSearch := profile == "all" || slices.Contains(selectedNames, "kb_search")
+		exposeSession := profile == "all" || slices.Contains(selectedNames, "kb_session_context")
 		// Retrieval rides the kb_memory family selector (both verbs live in
 		// the `kb memory` tree) and is also selectable by its own tool name.
 		exposeRetrieve := exposeMemory || slices.Contains(selectedNames, "kb_memory_retrieve")
@@ -604,7 +605,7 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 		// Direct registered tools are selected through Registered, not the
 		// core command list passed to Yoke's registry lookup.
 		opts.Tools = slices.DeleteFunc(opts.Tools, func(name string) bool {
-			return name == "db_lifecycle" || name == "kb_search" || name == "kb_memory" || name == "kb_memory_retrieve" || name == "kb_memory_index_sync" || name == "kb_memory_maintain"
+			return name == "db_lifecycle" || name == "kb_search" || name == "kb_session_context" || name == "kb_memory" || name == "kb_memory_retrieve" || name == "kb_memory_index_sync" || name == "kb_memory_maintain"
 		})
 		for _, command := range last {
 			if slices.Contains(selectedNames, command.Name) {
@@ -647,6 +648,9 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 		if exposeSearch {
 			direct = append(direct, kb.MCPSearchCommand)
 		}
+		if exposeSession {
+			direct = append(direct, mcpKBSessionContext)
+		}
 		if exposeMemory {
 			direct = append(direct, kbmemory.MCPCommand)
 		}
@@ -675,7 +679,7 @@ func mcpOptionsWithRegistry(allow, profile string, loadRegistry func() ([]yokemc
 		// both surfaces share one parser, one Run and one exit code. The
 		// retrieval tools run the same `kb memory retrieve` / `kb memory
 		// index-sync` commands the CLI dispatches.
-		out := append(registered(), dbcmd.MCPCommand(), kb.MCPSearchCommand(), kbmemory.MCPCommand(),
+		out := append(registered(), dbcmd.MCPCommand(), kb.MCPSearchCommand(), mcpKBSessionContext(), kbmemory.MCPCommand(),
 			kbmemory.MCPRetrieveCommand(), kbmemory.MCPSyncIndexCommand(), kbmemory.MCPMaintainCommand(),
 			mcpTypedCalls["agent"](), mcpTypedCalls["llm"](), mcpTypedCalls["offer_ledger"](), mcpTypedCalls["offer_usage_totals"]())
 		return append(out, socialMCPCommands()...)

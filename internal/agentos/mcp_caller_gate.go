@@ -28,7 +28,7 @@ func mcpBoundedTool(name string, outpost bool) bool {
 		return false
 	}
 	switch name {
-	case "db_lifecycle", "kb_search", "kb_memory", "kb_memory_retrieve", "kb_memory_index_sync", "kb_memory_maintain":
+	case "db_lifecycle", "kb_search", "kb_session_context", "kb_memory", "kb_memory_retrieve", "kb_memory_index_sync", "kb_memory_maintain":
 		return true
 	}
 	_, shape := atlas.LookupTypedTool(name)
