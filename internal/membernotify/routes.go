@@ -48,15 +48,13 @@ func (q quietHours) contains(now time.Time) bool {
 	return hour >= q.Start && hour < q.End
 }
 
-func effectiveQuietHours(p preferences) *quietHours {
+func (p preferences) inQuietHours(now time.Time) bool {
 	if p.QuietHours != nil {
-		return p.QuietHours
+		return p.QuietHours.contains(now)
 	}
-	qw, zone, err := userprefs.EffectiveQuietWindow("")
-	if err != nil || qw.Off {
-		return nil
-	}
-	return &quietHours{Start: qw.Start, End: qw.End, Zone: zone}
+	// Alerts without a person-set quiet_time are never held.
+	quiet, set, err := userprefs.InQuietTime("", now)
+	return err == nil && set && quiet
 }
 
 func (p preferences) validate(routes map[string]route) error {
@@ -234,8 +232,7 @@ func deliver(ctx context.Context, store *state.Store, p preferences, routes map[
 	for _, d := range kept {
 		seen[[2]string{d.Route, d.Key}] = true
 	}
-	qh := effectiveQuietHours(p)
-	quietNow := !override && qh != nil && qh.contains(now)
+	quietNow := !override && p.inQuietHours(now)
 	var failed error
 	for _, item := range pending {
 		if quietNow && !item.Urgent {

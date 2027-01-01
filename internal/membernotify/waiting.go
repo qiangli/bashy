@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/qiangli/yoke/pkg/shape/state"
-	"github.com/qiangli/yoke/pkg/userprefs"
 )
 
 var waitingNow = time.Now
@@ -63,18 +62,7 @@ func (w waitingSetting) on() bool {
 }
 
 func (w waitingSetting) quiet(now time.Time) bool {
-	if w.routes.QuietHours != nil {
-		return w.routes.QuietHours.contains(now)
-	}
-	qw, zone, err := userprefs.EffectiveQuietWindow("")
-	if err != nil || qw.Off {
-		return false
-	}
-	loc, err := time.LoadLocation(zone)
-	if err != nil || loc == nil {
-		loc = time.Local
-	}
-	return qw.Contains(now.In(loc))
+	return w.routes.inQuietHours(now)
 }
 
 // WaitNotice returns the sender of desktop notices for a terminal that waits
