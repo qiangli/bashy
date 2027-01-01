@@ -40,6 +40,7 @@
     - A-41 checks that team authorship grants no owner transfer.
     - A-72 keeps the record of the person's own answer off every answer an agent gave.
     - A-73 gives a started session its own name or none, never its starter's.
+    - A-74 makes a session an agent starts without a name an agent that holds nothing, never the person.
 - id: consistent-agent-identity
   effort: 5
   status: tbd

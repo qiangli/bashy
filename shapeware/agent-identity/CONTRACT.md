@@ -31,7 +31,10 @@ that record (A-72). A session that another session starts gets its own
 name or none: the starter's name, instance and session claim do not pass
 to it in `BASHY_AGENT`, `BASHY_AGENT_ID`, `WEAVE_AGENT` or `BASHY_PRINCIPAL`,
 so its messages name it and it does not sit in its starter's seat (A-73).
-The person's name in `BASHY_PRINCIPAL` still passes. An ordinary shell without a harness stays usable.
+The person's name in `BASHY_PRINCIPAL` still passes. A session that an agent
+starts without a name is the agent `unnamed-agent`: never the person, and no
+seat, roster entry, contact rule, claim or message is held under that name
+(A-74). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
 `BASHY_ADHOC_IDENTITY=off` switch keeps anonymous `claim list` available
@@ -598,10 +601,19 @@ PASS TestPersonAnswerIsThePersonsOwn
 exit: 0
 
 ### A-73
-A session started by an agent carries its own name or none, at a one-shot start, an interactive start and a team session start. Started with a name, it posts under that name and is not its starter at the starter's seat; started without one, it carries no agent name at all. The person's name passes unchanged.
+A session started by an agent carries its own name or none, at a one-shot start, an interactive start and a team session start. Started with a name, it posts under that name and is not its starter at the starter's seat; started without one, it carries the one name of A-74 and nothing of its starter. The person's name passes unchanged.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/chat TestStartedSessionCarriesItsOwnNameOrNone && session gotest github.com/qiangli/yoke/pkg/chat TestStartedAgentSpeaksAndSitsAsItself
 PASS TestStartedSessionCarriesItsOwnNameOrNone
 PASS TestStartedAgentSpeaksAndSitsAsItself
+```
+exit: 0
+
+### A-74
+A session that an agent starts without a name is never taken for the person. It is the agent `unnamed-agent` to the caller resolvers, contacts, secrets, the knowledge base and the board, and nothing is held under that name: a seat, a contact rule (also one for every agent), a claim and a restricted value recorded for it stay closed, and rosters and contact rules refuse the name. A person who starts a tool without a name gets no name added.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSessionStartedWithoutANameIsNeverThePerson && session gotest github.com/qiangli/yoke/pkg/chat TestPersonStartingABareToolIsUnchanged
+PASS TestSessionStartedWithoutANameIsNeverThePerson
+PASS TestPersonStartingABareToolIsUnchanged
 ```
 exit: 0
