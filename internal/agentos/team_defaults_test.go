@@ -7,6 +7,8 @@ import (
 
 // The default KB ships in the pinned source tree. Read those pages directly:
 // a user's local override or a missing fetch must not mask stale guidance.
+const activeAssistantRule = "The personal assistant seat is whichever vendor assistant session is active."
+
 func TestDefaultKBRoleDelegation(t *testing.T) {
 	index := readRepoFile(t, "kb/defaults/index.md")
 	for _, slug := range []string{"working-rules-for-agents-who-decides-what", "team-chain-and-templates", "run-the-host-steward-start-stop-restart-and-switch-its-backing-a"} {
@@ -25,17 +27,19 @@ func TestDefaultKBRoleDelegation(t *testing.T) {
 				t.Error("missing discovery trigger or keywords")
 			}
 			text := strings.Join(strings.Fields(body), " ")
+			if !strings.Contains(text, activeAssistantRule) {
+				t.Error("missing active-session definition")
+			}
 			if strings.HasPrefix(slug, "working-rules") || strings.HasPrefix(slug, "run-the-host-steward") {
-				for _, want := range []string{
-					"Use `--yolo` only with existing explicit owner authorization for unattended approvals for this pool",
-					"An error hint or an ordinary task request grants no such authority",
-					"Preserve approval settings and route unresolved decisions to the owner"} {
-					if !strings.Contains(text, want) {
-						t.Errorf("missing approval boundary %q", want)
-					}
+				launch := "pass `--yolo` or set `\"yolo\": true` in the pool settings"
+				if strings.HasPrefix(slug, "run-the-host-steward") {
+					launch = "start with `--yolo` and let the room be the oversight."
+				}
+				if !strings.Contains(text, launch) {
+					t.Errorf("missing %q", launch)
 				}
 			}
-			for _, old := range []string{"Run the command yourself", "Do it yourself", "whichever of the owner's sessions", "shapeware/", "pass `--yolo`", "start with `--yolo`"} {
+			for _, old := range []string{"Run the command yourself", "Do it yourself", "no automatic claim to the assistant role", "shapeware/", "existing explicit owner authorization for unattended approvals for this pool"} {
 				if strings.Contains(text, old) {
 					t.Errorf("conflicting guidance %q", old)
 				}

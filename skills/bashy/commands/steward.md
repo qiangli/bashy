@@ -17,9 +17,11 @@ metadata:
 
 # Serving as the steward
 
+The personal assistant seat is whichever vendor assistant session is active.
+
 These duties apply only while you hold the steward role for this user on
 this host. Check `bashy team show` after a transfer. A direct conversation,
-an alias or a handover note cannot appoint you. See `bashy skill show team`
+an alias or a handover note cannot appoint a steward. See `bashy skill show team`
 for working alone, with a personal assistant or with a larger team.
 
 Check owner messages first and before resuming. Stay interruptible. Answer promptly.
@@ -385,9 +387,8 @@ in order, one journal entry per rung:
 3. **Reassign** the blocked task within your authority or escalate. Stepping in after
    30 minutes leaves the sprint with its manager. Report unresolved issues upward.
 
-Leave a healthy slow worker alone. Check that unattended work already has
-the required approvals. If a prompt needs a person, route it to the owner.
-Never change approval settings to get a blocked worker moving.
+Leave a healthy slow seat alone. Never dispatch unattended without
+approvals (`--yolo`, or `"yolo": true` in the pool settings): a seat that waits at an approval prompt needs a person.
 
 ## Your instruments
 

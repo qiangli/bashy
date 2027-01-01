@@ -4,7 +4,7 @@ seq: 60
 form: page
 type: runbook
 title: 'Team chain and templates: find your chain, graft roles, reuse them'
-description: 'Find current roles, work without a team, delegate to a fresh independent agent and route questions. Includes bashy team chain, bashy approve request and team templates. WHEN looking for who holds a role, routing a question or assembling a sprint team. (keywords: delegation, personal assistant, team, chain of command, conductor, steward, approve request, templates, webapp, architect)'
+description: 'Find current roles, work without a team, delegate to a fresh independent agent and route questions. Includes bashy team chain, bashy approve request and team templates. Covers the active assistant session. WHEN looking for who holds a role, routing a question or assembling a sprint team. (keywords: delegation, personal assistant, team, chain of command, conductor, steward, approve request, templates, webapp, architect)'
 tags:
     - team
     - chain-of-command
@@ -20,8 +20,9 @@ updated: "2026-12-05T04:22:15Z"
 # Team chain and templates
 
 Working directly without a team is supported. An ordinary session may do
-the work its user authorizes. Starting a conversation, choosing an alias or
-changing tools grants no role. Check `bashy team show` for the current user
+the work its user authorizes.
+The personal assistant seat is whichever vendor assistant session is active.
+Check `bashy team show` for the current user
 and host. A vacancy or another user's assignment gives you no extra rights.
 
 The personal assistant and steward stay responsive to the person and

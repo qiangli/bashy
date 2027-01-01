@@ -14,6 +14,7 @@ func newTeamCmd() *cobra.Command {
 	teamctl.Register(cmd)
 	cmd.Long = cmd.Short + `.
 
+The personal assistant seat is whichever vendor assistant session is active.
 You can work directly with an agent without a team. Run bashy team show to
 see who holds each role here. The personal assistant and steward stay available
 to you and delegate delivery unless you explicitly ask that role to do a
