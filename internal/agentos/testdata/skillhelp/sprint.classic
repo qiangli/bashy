@@ -250,6 +250,7 @@ Available Commands:
   move             Move a sprint to a kanban column
   next             Show the highest-priority runnable sprint story
   panel            Manage judge panels for sprint decisions
+  personal         Record one explicit owner request for personal delivery by the assistant or steward
   ping             Interrupt the conductor responsible for a sprint
   plan             Schedule sprint stories using measured claim-to-submit times
   plant            Queue a private planted review case
