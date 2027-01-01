@@ -282,6 +282,12 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 		fmt.Fprintln(os.Stderr, err)
 		return 126
 	}
+	if usage, ok := registeredUsage(rec, args); ok {
+		if _, err := fmt.Fprintln(os.Stdout, usage); err != nil {
+			return 1
+		}
+		return 0
+	}
 	argv, err := registeredRuntime().Argv(context.Background(), rec, args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "bashy: %s: %v\n", rec.Name, err)
@@ -307,6 +313,18 @@ func runRegisteredFrontDoor(rec fleet.Command, args []string) (code int) {
 		return 126
 	}
 	return 0
+}
+
+// registeredUsage is the text a leading --help or -h prints, when HelpArgv
+// would only hand it to a second bashy to print (`-c PRINTF NAME TEXT`). The
+// front door has the text, so it prints it here: on a command line, an install
+// line such as `irm URL | iex` makes Windows Defender refuse to start it.
+func registeredUsage(rec fleet.Command, args []string) (string, bool) {
+	argv := rec.HelpArgv(bashySelfPath(), args)
+	if len(argv) != 6 || argv[2] != "-c" {
+		return "", false // not help, or a tool record's `commands show`
+	}
+	return argv[5], true
 }
 
 // scriptSyntaxProbe parses a script body without running it (`bashy -n -c
