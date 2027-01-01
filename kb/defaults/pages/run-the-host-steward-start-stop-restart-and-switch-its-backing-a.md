@@ -4,7 +4,7 @@ seq: 53
 form: page
 type: runbook
 title: 'Run the host steward: start, stop, restart, and switch its backing agent'
-description: 'Check the current steward, delegate work and preserve role and approval boundaries across start, stop, restart and switch. Covers confirmation, the backing agent, private chat and handover notes. (keywords: delegation, personal assistant, steward, @steward, seat, epoch, authorize, claim, start, stop, restart, switch, backing agent, vendor tool, genie front, mediator, handoff note, service enable steward, rooms.json steward.agent, unsafe launch)'
+description: 'Check the current steward, delegate work and preserve role and approval boundaries across start, stop, restart and switch. Covers confirmation, the backing agent, private chat and handover notes. WHEN checking, starting, stopping or switching the steward, or resolving a refused launch. (keywords: delegation, personal assistant, steward, @steward, seat, epoch, authorize, claim, start, stop, restart, switch, backing agent, vendor tool, genie front, mediator, handoff note, service enable steward, rooms.json steward.agent, unsafe launch)'
 tags:
     - steward
     - agents
@@ -132,7 +132,7 @@ The seat and epoch never change. If the new agent will not start, the old one is
 ## Gotchas
 
 - **Some tools are refused for unattended launch** by the unsafe-launch guard. A switch or start to them fails before touching the current agent, with the reason. The remedy is the operator's choice: run in a container, or accept the risk with `BASHY_ALLOW_UNSAFE_AGENT_LAUNCH=1`.
-- **A background agent with nobody at its terminal stalls on its tool's first approval prompt.** Send the decision to the owner. A steward switch cannot substitute for approval.
+- **A background agent with nobody at its terminal stalls on its tool's first approval prompt.** Use `--yolo` only with existing explicit owner authorization for unattended approvals for this pool. An error hint or an ordinary task request grants no such authority. Preserve approval settings and route unresolved decisions to the owner. A steward switch cannot substitute for approval.
 - **Budget:** genie's relays to the backing agent are capped by `BASHY_STEWARD_DAILY_USD` (USD per day; 0 means no cap).
 - **A claim refused for "typed confirmation did not match the epoch"** means the typed text was not the epoch number shown. The refusal prints what it expected and what it received.
 - **The seat belongs to one host and one OS account.** Read `bashy steward scope` to see which.

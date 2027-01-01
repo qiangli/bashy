@@ -4,7 +4,7 @@ seq: 57
 form: page
 type: decision
 title: 'Working rules for agents: who decides what'
-description: 'Eight rules for direct work and team roles. The personal assistant and steward delegate delivery, keep answering the owner and record scoped exceptions. Covers ordinary sessions, fresh independent agents, approvals, technical decisions, automated acceptance, stalled work, reuse, replanning and scope control. (keywords: delegation, personal assistant, rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep, stalled, stall, idle seat, watch dispatch, nudge, step in, reassign, assigner duty)'
+description: 'Eight rules for direct work and team roles. The personal assistant and steward delegate delivery, keep answering the owner and record scoped exceptions. Covers ordinary sessions, fresh independent agents, approvals, technical decisions, automated acceptance, stalled work, reuse, replanning and scope control. WHEN deciding who does the work, delegating, working without a team or asked to perform a task personally. (keywords: delegation, personal assistant, rules, menial work, terminal, run this command, manual step, go no-go, human in the loop, acceptance, unattended, autonomous, best practice, research, chain of command, conductor, steward, escalate, ask the owner, three strikes, repeated script, reuse, dag target, skill-script, replan, infinite loop, rc after rc, sprint never closes, story spree, just enough, no spree, KISS, MVP, over-engineering, scope creep, stalled, stall, idle seat, watch dispatch, nudge, step in, reassign, assigner duty)'
 tags:
     - rules
     - chain-of-command
@@ -214,14 +214,17 @@ order:
 1. **Nudge**: message the assignee and ask for its status.
 2. **Step in**: look at the seat (an approval prompt waiting, quota, an
    error, a dead process), find why and remove the cause.
-3. **Reassign** the task within your authority or escalate. Stepping in to
-   help a stalled manager leaves the sprint with that manager.
+3. **Reassign** the task within your authority, at most the configured
+   number of times. Then escalate. Stepping in to help a stalled manager
+   leaves the sprint with that manager.
 
 Record each rung where your level keeps its record (the steward journal,
 the sprint card). A healthy slow task, one still using processor time or
 writing, is left alone. Before unattended dispatch, verify the required
-approvals. If a prompt needs the owner, route it there and keep other
-authorized work moving. Leave approval settings intact.
+approvals. Use `--yolo` only with existing explicit owner authorization for unattended
+approvals for this pool. An error hint or an ordinary task request grants
+no such authority. Preserve approval settings and route unresolved
+decisions to the owner.
 
 **Story or one-off work** (owner, 2026-12-28). Ask one question first: is the
 work one-off and simple?
@@ -310,6 +313,11 @@ worker have distinct responsibilities. Read current assignments, skip
 vacant roles and respect the delegations described in rule 0. A session
 started by the owner has no automatic claim to the assistant role. Two
 owners can exchange requests without sharing authority.
+
+**Who is who.** Attribute a launch by a person to that person and record
+the tool separately. A launch by the dispatcher identifies a named roster
+member. A launch by the service manager identifies the outpost. Refuse
+any other origin. Attribution alone grants no team role.
 
 **How a piece of work flows.**
 

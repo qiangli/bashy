@@ -4,7 +4,7 @@ seq: 60
 form: page
 type: runbook
 title: 'Team chain and templates: find your chain, graft roles, reuse them'
-description: 'Find current roles, work without a team, delegate to a fresh independent agent and route questions. Includes bashy team chain, bashy approve request and team templates. (keywords: delegation, personal assistant, team, chain of command, conductor, steward, approve request, templates, webapp, architect)'
+description: 'Find current roles, work without a team, delegate to a fresh independent agent and route questions. Includes bashy team chain, bashy approve request and team templates. WHEN looking for who holds a role, routing a question or assembling a sprint team. (keywords: delegation, personal assistant, team, chain of command, conductor, steward, approve request, templates, webapp, architect)'
 tags:
     - team
     - chain-of-command
