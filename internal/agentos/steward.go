@@ -21,6 +21,7 @@ import (
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/handoff"
 	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/role"
 	"github.com/qiangli/yoke/pkg/steward"
 )
 
@@ -343,7 +344,7 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		if same {
 			// The Meet service may have restarted after the supervisor. Rebind the
 			// durable @steward alias to the live agent before reporting success.
-			if line := steward.EnsureRoom(live.Agent); line != "" {
+			if line := live.ensureRoleRoom(); line != "" {
 				fmt.Fprint(errW, line)
 			}
 			// The idempotent case: a supervisor tick, a second terminal, a
@@ -434,27 +435,29 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 			"Its journal writes will be fenced and `steward ping` will report no steward.")
 	}
 
-	// ─── the room and the inbox ────────────────────────────────────────────
-	sess.Topic = steward.Assignment().Topic()
-	if line := steward.EnsureRoom(sel.Chosen.Name); line != "" {
-		fmt.Fprint(errW, line)
-	}
-	if c, err := steward.SeatContact(); err == nil && c != nil {
-		sess.Room = c.String()
-	}
-	if _, err := bus.EnsureRoleInbox(sess.Topic); err != nil {
-		fmt.Fprintf(errW, "steward: the seat inbox could not be opened (%v) — pings will be stored and unreadable\n", err)
-	}
+	if sess.SeatHeld {
+		// ─── the room and the inbox ────────────────────────────────────────────
+		sess.Topic = steward.Assignment().Topic()
+		if line := sess.ensureRoleRoom(); line != "" {
+			fmt.Fprint(errW, line)
+		}
+		if c, err := steward.SeatContact(); err == nil && c != nil {
+			sess.Room = c.String()
+		}
+		if _, err := bus.EnsureRoleInbox(sess.Topic); err != nil {
+			fmt.Fprintf(errW, "steward: the seat inbox could not be opened (%v) — pings will be stored and unreadable\n", err)
+		}
 
-	// ─── the predecessor's note ────────────────────────────────────────────
-	state, _ := surveyStewardHandoff(opt.StaleAfter, time.Now().UTC())
-	sess.Handoff = state
-	writeStewardHandoffState(errW, state)
+		// ─── the predecessor's note ────────────────────────────────────────────
+		state, _ := surveyStewardHandoff(opt.StaleAfter, time.Now().UTC())
+		sess.Handoff = state
+		writeStewardHandoffState(errW, state)
+	}
 
 	// ─── spawn or run in-process ───────────────────────────────────────────
 	logPath, err := stewardLogPath()
 	if err != nil {
-		_ = steward.ReleaseRoom(sel.Chosen.Name)
+		_ = sess.releaseRoleRoom()
 		return err
 	}
 	sess.LogPath = logPath
@@ -464,7 +467,7 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 	if opt.Foreground {
 		sess.SupervisorPID = os.Getpid()
 		if err := saveStewardSession(sess); err != nil {
-			_ = steward.ReleaseRoom(sel.Chosen.Name)
+			_ = sess.releaseRoleRoom()
 			if sess.SeatHeld && sess.Epoch > 0 && !opt.KeepSeat {
 				_ = releaseHostStewardSeat(sess.Epoch, "steward start: session save failed")
 			}
@@ -472,7 +475,7 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		}
 		if err := reportStewardSession(out, sess, opt.AsJSON, "started"); err != nil {
 			_ = clearStewardSession()
-			_ = steward.ReleaseRoom(sel.Chosen.Name)
+			_ = sess.releaseRoleRoom()
 			if sess.SeatHeld && sess.Epoch > 0 && !opt.KeepSeat {
 				_ = releaseHostStewardSeat(sess.Epoch, "steward start: report failed")
 			}
@@ -483,14 +486,14 @@ func startStewardSession(ctx context.Context, out, errW io.Writer, opt stewardSt
 		return runStewardSupervisor(ctx, errW, opt)
 	}
 	if err := saveStewardSession(sess); err != nil {
-		_ = steward.ReleaseRoom(sel.Chosen.Name)
+		_ = sess.releaseRoleRoom()
 		return err
 	}
 
 	pid, err := spawnStewardChild(opt, logPath)
 	if err != nil {
 		_ = clearStewardSession()
-		_ = steward.ReleaseRoom(sel.Chosen.Name)
+		_ = sess.releaseRoleRoom()
 		return err
 	}
 	sess.SupervisorPID = pid
@@ -773,13 +776,15 @@ func stopStewardSession(errW io.Writer, sess *stewardSession, timeout time.Durat
 			Agent: sess.Agent, StoppedAt: time.Now().UTC(),
 			Detail: "the supervisor exited without recording an outcome; the wrap-up below was performed by `steward stop`",
 		}
-		if line := steward.ReleaseRoom(sess.Agent); line != "" {
+		if line := sess.releaseRoleRoom(); line != "" {
 			o.RoomClosed = !strings.Contains(line, "could not be closed")
 			fmt.Fprint(errW, line)
 		}
-		if rec, err := writeStewardFallbackNote(sess, "the supervisor exited without a wrap-up"); err == nil {
-			o.NoteWritten, o.NoteID, o.NoteBy = true, rec.ID, "fallback"
-			o.NoteDetail = "written by `steward stop` — a pointer at the journal, not a briefing"
+		if sess.SeatHeld {
+			if rec, err := writeStewardFallbackNote(sess, "the supervisor exited without a wrap-up"); err == nil {
+				o.NoteWritten, o.NoteID, o.NoteBy = true, rec.ID, "fallback"
+				o.NoteDetail = "written by `steward stop` — a pointer at the journal, not a briefing"
+			}
 		}
 		if sess.SeatHeld && sess.Epoch > 0 {
 			if err := keepStewardSeat(sess); err != nil {
@@ -1065,6 +1070,9 @@ func stewardRoleBrief(rec *handoff.Record) string {
 }
 
 func stewardBootstrapBrief(sess *stewardSession, opt stewardStartOptions) (string, stewardHandoffState) {
+	if !sess.SeatHeld {
+		return "This is a scratch session (--no-seat). You hold no steward authority. Work only on your assigned task. Do not act on steward mail or handoffs. Owner approvals and independent review still apply. See bashy team --help for roles.", stewardHandoffState{}
+	}
 	state, rec := surveyStewardHandoff(opt.StaleAfter, time.Now().UTC())
 
 	var b strings.Builder
@@ -1078,19 +1086,14 @@ func stewardBootstrapBrief(sess *stewardSession, opt stewardStartOptions) (strin
 	b.WriteString("instructions and rebuild the turn TODO; those instructions may replace the task or the TODO itself.\n")
 	b.WriteString("Only then inspect state and derive the remaining task-specific supervisory checklist.\n\n")
 
+	b.WriteString(role.DeliveryBrief)
 	b.WriteString("FIRST, LOAD THE ROLE:\n")
 	b.WriteString("    bashy steward skill        # your operating contract — read it before acting\n")
 	b.WriteString("    bashy steward status       # the seat, its liveness, and the board\n\n")
 
-	if sess.SeatHeld {
-		fmt.Fprintf(&b, "The seat is HELD in your name at epoch %d, and $%s is already exported into your\n",
-			sess.Epoch, steward.EpochEnv)
-		b.WriteString("environment — every journal write presents it automatically. You do not need to claim anything.\n\n")
-	} else {
-		b.WriteString("THE SEAT IS NOT HELD (started with --no-seat). Every journal write you attempt will be\n")
-		b.WriteString("FENCED, and anyone pinging this host will be told there is no steward. Say so if you are\n")
-		b.WriteString("asked to record anything; do not work around it.\n\n")
-	}
+	fmt.Fprintf(&b, "The seat is HELD in your name at epoch %d, and $%s is already exported into your\n",
+		sess.Epoch, steward.EpochEnv)
+	b.WriteString("environment — every journal write presents it automatically. You do not need to claim anything.\n\n")
 
 	fmt.Fprintf(&b, "YOU ARE REACHABLE at bus topic %s", sess.Topic)
 	if sess.Room != "" {
@@ -1135,7 +1138,7 @@ func stewardBootstrapBrief(sess *stewardSession, opt stewardStartOptions) (strin
 	}
 
 	b.WriteString("THEN RUN YOUR LOOP (the skill has the full version):\n")
-	b.WriteString("  reconcile → read messages → partition authority → appoint conductors → monitor → verify → record.\n")
+	b.WriteString("  read owner messages → reconcile → partition authority → appoint conductors → monitor → verify → record.\n")
 	b.WriteString("Record what you do as you go — `bashy steward record`, `bashy steward decide`. A claim with\n")
 	b.WriteString("nothing to point at projects as UNKNOWN, and a claim nobody checked projects as ASSERTED.\n")
 	b.WriteString("Only `bashy steward verify` makes something verified.\n\n")
@@ -1170,6 +1173,7 @@ func stewardInvestigationBlock() string {
 func stewardWrapUpInstruction(sess *stewardSession) string {
 	var b strings.Builder
 	b.WriteString("STAND DOWN. Your steward session is ending now. Do exactly one thing before you stop:\n\n")
+	b.WriteString("Include open assignments, checkpoints and evidence. Personal execution permission ends on transfer.\n")
 	b.WriteString("Record the handoff note for the next steward — which may well be you, cold, with none of\n")
 	b.WriteString("this context. Run it as a COMMAND; prose in this conversation dies with the session:\n\n")
 	b.WriteString("    bashy handoff --as role:steward \\\n")
@@ -1186,4 +1190,19 @@ func stewardWrapUpInstruction(sess *stewardSession) string {
 	}
 	b.WriteString("Reply when the handoff command has run.\n")
 	return b.String()
+}
+
+// Scratch supervisors cannot bind or release the current steward's room.
+func (s *stewardSession) ensureRoleRoom() string {
+	if !s.SeatHeld {
+		return ""
+	}
+	return steward.EnsureRoom(s.Agent)
+}
+
+func (s *stewardSession) releaseRoleRoom() string {
+	if !s.SeatHeld {
+		return ""
+	}
+	return steward.ReleaseRoom(s.Agent)
 }

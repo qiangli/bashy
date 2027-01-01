@@ -340,7 +340,7 @@ func TestMessageNoticeIsAPointerAndSeparatesTheChannels(t *testing.T) {
 	if strings.Contains(notice, "SECRET") {
 		t.Errorf("the notice carried message bodies:\n%s", notice)
 	}
-	for _, want := range []string{"2 new at the SEAT", "1 new on the MESSAGE BOARD", "bashy steward inbox", "bashy mb"} {
+	for _, want := range []string{role.OwnerFirst, "2 new at the SEAT", "1 new on the MESSAGE BOARD", "bashy steward inbox", "bashy mb"} {
 		if !strings.Contains(notice, want) {
 			t.Errorf("the notice is missing %q:\n%s", want, notice)
 		}
@@ -420,7 +420,7 @@ func TestBootstrapBriefBranchesOnTheNoteState(t *testing.T) {
 
 	// Whatever this host's handoff store holds, the brief must always load the
 	// role, name the seat, and point at the two message verbs rather than paste them.
-	for _, want := range []string{"bashy steward skill", "bashy steward inbox", "bashy mb", "COUNT, never the contents", hostArtifactGuidance} {
+	for _, want := range []string{role.DeliveryBrief, "bashy steward skill", "bashy steward inbox", "bashy mb", "COUNT, never the contents", hostArtifactGuidance} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("the bootstrap brief is missing %q", want)
 		}
@@ -438,6 +438,9 @@ func TestBootstrapBriefBranchesOnTheNoteState(t *testing.T) {
 // to be terminated.
 func TestWrapUpAsksForTheHandoffCommand(t *testing.T) {
 	msg := stewardWrapUpInstruction(&stewardSession{SeatHeld: true})
+	if !strings.Contains(msg, "Personal execution permission ends on transfer") {
+		t.Error("missing handover boundary")
+	}
 	if !strings.Contains(msg, "bashy handoff --as role:steward") {
 		t.Error("the wrap-up does not name the command that actually records a note")
 	}
@@ -1021,7 +1024,7 @@ func TestStewardWrapUpSetsRoleStewardAndUpdatesIndex(t *testing.T) {
 			},
 		}
 
-		sess := &stewardSession{Agent: "old-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
+		sess := &stewardSession{SeatHeld: true, Agent: "old-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
 		if err := stewardWrapUp(io.Discard, fakeChat, sess, stewardStartOptions{StopTimeout: time.Second}, "switch"); err != nil {
 			t.Fatalf("stewardWrapUp: %v", err)
 		}
@@ -1048,7 +1051,7 @@ func TestStewardWrapUpSetsRoleStewardAndUpdatesIndex(t *testing.T) {
 		}
 
 		// Successor started on switch receives that handoff via agentmem.Brief(role:steward).
-		nextBrief, _ := stewardBootstrapBrief(&stewardSession{Agent: "new-steward", Binding: "codex:gpt-5.5", Topic: "steward.host"}, stewardStartOptions{StaleAfter: time.Hour})
+		nextBrief, _ := stewardBootstrapBrief(&stewardSession{Agent: "new-steward", Binding: "codex:gpt-5.5", SeatHeld: true, Topic: "steward.host"}, stewardStartOptions{StaleAfter: time.Hour})
 		if !strings.HasPrefix(nextBrief, "## Latest handoff\n\nhanded over during steward switch") {
 			t.Fatalf("successor bootstrap brief missing prepended handoff:\n%s", nextBrief)
 		}
@@ -1061,7 +1064,7 @@ func TestStewardWrapUpSetsRoleStewardAndUpdatesIndex(t *testing.T) {
 		t.Cleanup(func() { steward.CloseRoom = oldClose })
 
 		fakeChat := &fakeStewardChatSession{live: false}
-		sess := &stewardSession{Agent: "dead-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
+		sess := &stewardSession{SeatHeld: true, Agent: "dead-steward", Binding: "claude:opus5", Cwd: t.TempDir()}
 		if err := stewardWrapUp(io.Discard, fakeChat, sess, stewardStartOptions{StopTimeout: time.Second}, "crashed"); err != nil {
 			t.Fatalf("stewardWrapUp fallback: %v", err)
 		}
@@ -1113,7 +1116,7 @@ func TestStewardCollectNoteRetriesOnceInOneLine(t *testing.T) {
 		}
 	}
 	var errBuf bytes.Buffer
-	sess := &stewardSession{Agent: "codex-steward", Cwd: t.TempDir()}
+	sess := &stewardSession{SeatHeld: true, Agent: "codex-steward", Cwd: t.TempDir()}
 	out := stewardCollectNote(&errBuf, fakeChat, sess, stewardStartOptions{StopTimeout: time.Second}, "stop requested")
 	if len(asks) != 2 || strings.Contains(asks[1], "\n") || !strings.Contains(asks[1], "bashy handoff --as role:steward") {
 		t.Fatalf("asks = %q, want the full instruction then a one-line retry", asks)
@@ -1123,5 +1126,23 @@ func TestStewardCollectNoteRetriesOnceInOneLine(t *testing.T) {
 	}
 	if !strings.Contains(errBuf.String(), "asking once more") {
 		t.Fatalf("retry was not logged: %s", errBuf.String())
+	}
+}
+
+func TestStewardSkillDelegatesDelivery(t *testing.T) {
+	data, err := os.ReadFile("../../skills/bashy/commands/steward.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill := strings.Join(strings.Fields(string(data)), " ")
+	for _, want := range []string{"Check owner messages first", "fresh independent agent", "reporting route, due checkpoint and evidence", "replace or escalate", "explicit personal request", "completion, cancellation or transfer", "different vendor", "Neither assistant nor steward is a default reviewer", "30 minutes"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, stale := range []string{"work directly", "own directly", "work yourself", "when judgment says", "steward-owned direct work"} {
+		if strings.Contains(skill, stale) {
+			t.Errorf("stale permission %q", stale)
+		}
 	}
 }

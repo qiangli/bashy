@@ -1,56 +1,87 @@
 ---
 name: team
-description: 'Find your chain of command on this host and the roles under it. Use when you are blocked on a question, before asking anyone, or when a task needs roles such as an architect or a reviewer grafted under your own seat.'
+description: 'Work directly with an agent or see who holds each team role, how to delegate a task and when a personal request is needed.'
 metadata:
   requires: "has=bashy"
 ---
 
-# team — who you report to, up to the owner
+# Working directly or with a team
 
-See the [chain of command contract](../../../shapeware/chain-of-command/CONTRACT.md)
-for reporting roles, assistant authority, independent acceptance and
-the steward's response to stalled work. Run its `dag.md` checks on a gate host.
+You can use Bashy without a team. In an ordinary session, ask the agent to
+do the work you authorize within its existing permissions. A direct chat
+does not appoint a personal assistant or steward. Reading a role guide,
+using an alias or switching models grants no authority.
 
-Every agent on this host sits in one chain of command:
+Run `bashy team show` to see who holds each role here and `bashy team chain`
+to see where a question goes. Check again after a transfer or a move to a
+different host. Use the current assignment for this user and host. A role
+or approval from another user does not carry over.
 
-    your role → conductor:N (your sprint) → deputy:<scope> (if one covers it)
-              → steward → assistant → owner
+## Who does the work?
 
-`steward`, `assistant` and `owner` are fixed. Any agent may hold `steward`
-or `assistant`, genie included, so a run with no person present still has a
-chain. Custom roles (an architect, a reviewer, a site manager) are grafted
-under that spine and always reach the steward.
+- The personal assistant answers you, researches, records and prioritizes
+  requests, and follows up on results.
+- The steward coordinates work on this host, appoints sprint managers and
+  resolves blockers. Both roles stay interruptible, check your messages
+  before resuming, verify evidence and report back.
+- The sprint manager (conductor) assigns workers and arranges independent
+  review by a different vendor at the author's level or higher. The manager
+  accepts approved work and sends changes back to the author.
+
+The usual route is assistant → steward → sprint manager → workers. Start
+with the role you contacted. If only one coordinating role is filled, it
+can delegate directly. A vacant role grants nobody its powers.
+
+Either coordinator can appoint a fresh independent agent outside that chain
+for a bounded task. A fresh session on the same tool can do the work. Record
+the assignee, scope, reporting route, due checkpoint and evidence on the story
+or by `bashy mb`. Keep one accountable owner and leave another manager's
+workers alone. If nobody is available, keep the task queued, report the
+blocker and replace or escalate. A handover passes context and open work.
+
+## Asking the assistant or steward to do a task personally
+
+Only your explicit personal request for that role and that task permits
+hands-on work such as coding, running tests, detailed review, integration
+or deployment. For example, “Please have the assistant run these tests
+personally” specifies who should do the work. “Get the results quickly”
+leaves the choice of delegate open. Another agent cannot grant the exception.
+
+Record the scope. For a sprint, `bashy sprint personal --help` explains how
+to record a single use or cancel it. The exception ends on completion,
+cancellation or transfer. Existing permissions, independent review and
+person-only approvals still apply. Neither coordinator is a default reviewer.
+
+## Routing questions
 
 A blocking question goes to `bashy approve request`, not to the console: it reaches the first link of your chain that can answer.
 
-Nobody reads a question you print.
-
-The steward and the assistant decide technical questions themselves. Only an
-exceeded budget, a security concern, or a go the chain reserves for the
-person (a deploy, for one) travels further up. See the kb page
-`working-rules-for-agents-who-decides-what`, rule 2.
+Use the available roles for decisions within their authority. Decisions
+reserved for the owner must reach the owner.
 
 ## Read the chain
 
+Replace `N` with your sprint number and `AGENT` with a member name.
+
     bashy team chain                      # your path to the owner, with holders and liveness
-    bashy team chain --from architect:791
+    bashy team chain --from architect:N
     bashy team show [--scope sprint:N]    # the tree on this host and point budget totals
     bashy team chain --json
 
-## Graft roles
+## Add custom roles
 
-    bashy team add architect:791 --reports-to conductor:791 --scope sprint:791 --budget 3
-    bashy team set architect:791 --decides info,decision
-    bashy team assign architect:791 --to <agent>
-    bashy team vacate architect:791
-    bashy team rm architect:791           # its children move up to its parent
+    bashy team add architect:N --reports-to conductor:N --scope sprint:N --budget 3
+    bashy team set architect:N --decides info,decision
+    bashy team assign architect:N --to AGENT
+    bashy team vacate architect:N
+    bashy team rm architect:N           # its children move up to its parent
 
 Every write checks the graft rule: the parent exists, there is no cycle, the
 role reaches `steward`, and the depth is at most 6. The person and the
 steward may add anywhere; an agent only at or below a role it holds. A
 refusal names the cause and the command that fixes it, and exits non-zero.
 
-A custom role is a board address: `bashy mb send architect:791 "…"` reaches
+A custom role is a board address: `bashy mb send architect:N "…"` reaches
 its holder, and its role inbox keeps the mail across a handover.
 
 ## Stop and start all agents of this computer
@@ -83,11 +114,11 @@ your claims, then
 ## Templates (YAML)
 
     bashy team templates                          # shipped starters + saved templates
-    bashy team apply webapp --scope sprint:791    # architect, ux-designer, code-reviewer under conductor:791
-    bashy team save myteam --scope sprint:791     # snapshot this scope's roles for reuse
+    bashy team apply webapp --scope sprint:N    # architect, ux-designer, code-reviewer under conductor:N
+    bashy team save myteam --scope sprint:N     # snapshot this scope's roles for reuse
 
 The shipped starter is `webapp`. Labels get the scope suffix
-(`architect:791`), each role reports to the scope's conductor, and
-`bashy team show --scope sprint:791` totals their point budgets. Apply uses
+(`architect:N`), each role reports to the scope's conductor, and
+`bashy team show --scope sprint:N` totals their point budgets. Apply uses
 the same graft and authority check as `team add`: the conductor of sprint N
 may apply to sprint N only.

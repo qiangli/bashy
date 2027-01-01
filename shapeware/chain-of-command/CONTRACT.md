@@ -2096,3 +2096,70 @@ PASS TestAssistantOwnerConfirmation
 PASS TestPhoneAnswersRequests
 ```
 exit: 0
+
+### A-222
+The personal assistant and steward answer the owner first. They route delivery through managers or appoint a fresh independent agent for one recorded task. Record scope, reporting route, checkpoint and evidence. Keep responsibility until acknowledgement and delivery. Missing delegates require replacement or escalation. Neither seat automatically manages, implements, tests, integrates, releases or performs a detailed review. Only an explicit personal request from the owner for the current holder and task allows that work. Completion, cancellation or transfer ends the exception. Review remains independent and owner-only decisions stay with the owner.
+The existing sprint lease still governs assignment. A fresh session can be commissioned outside the chain with a recorded brief. It gets no implicit authority. Fleet assignments carry the story, delegate, reporting route, checkpoint and required evidence before launch. A sprint without an available qualified reviewer waits for a replacement. Review stays independent of the author, cross-vendor and at the author's band or higher.
+
+For a personal exception use `bashy sprint personal SPRINT STORY --role assistant|steward --action claim|assign|dispatch|review|manage --scope TEXT`. Use the full ID, or `-` for a sprint appointment. A direct owner order or a separate owner-only answer covers one operation within 15 minutes. Use `--cancel` to withdraw an unused order. Research, answers and ordinary delegation require no such order.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryMandate
+PASS TestDeliveryMandate
+```
+exit: 0
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryGuardClaimAndDelegation && session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryGuardWorkerConsumesOneScopedDecision && session gotest github.com/qiangli/yoke/pkg/weave TestAssignCommandSeedsLinksAndInjectsIdentity && session gotest github.com/qiangli/yoke/pkg/weave TestManagerReviewerSelection
+PASS TestDeliveryGuardClaimAndDelegation
+PASS TestDeliveryGuardWorkerConsumesOneScopedDecision
+PASS TestAssignCommandSeedsLinksAndInjectsIdentity
+PASS TestManagerReviewerSelection
+```
+exit: 0
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestHandoffProtectsNamedRoles && session gotest github.com/qiangli/yoke/pkg/weave TestSprintIndependentApproval && session gotest github.com/qiangli/yoke/pkg/weave TestSeatReviewL5WaitsForAnIndependentPeer && session gotest github.com/qiangli/yoke/pkg/todo TestSprintAssignmentRefusalBeforeSave
+PASS TestHandoffProtectsNamedRoles
+PASS TestSprintIndependentApproval
+PASS TestSeatReviewL5WaitsForAnIndependentPeer
+PASS TestSprintAssignmentRefusalBeforeSave
+```
+exit: 0
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestLiveAssistantChat && session gotest github.com/qiangli/yoke/pkg/meet TestRoleDMKeepsRoomAndBriefAcrossHandover && session gotest github.com/qiangli/yoke/pkg/teamctl TestResumeBriefOnlyForOwnerFacingRoles && session gotest ./internal/agentos TestStewardSkillDelegatesDelivery
+PASS TestLiveAssistantChat
+PASS TestRoleDMKeepsRoomAndBriefAcrossHandover
+PASS TestResumeBriefOnlyForOwnerFacingRoles
+PASS TestStewardSkillDelegatesDelivery
+```
+exit: 0
+
+### A-223
+Bashy ships the delegation rule for every user's current assistant and steward, independent of provider, alias or team size. A fresh profile can find the rule in team help without setting up a team. Ordinary chats and independent delegates do not inherit a coordinating role. A change of holder or user cannot carry personal execution authority to the next holder or user. A steward scratch session has no role assignment. Replies, research and ordinary delegation need no extra approval.
+```console
+$ session gotest ./internal/agentos TestStewardGuidanceByProfile
+PASS TestStewardGuidanceByProfile
+```
+exit: 0
+```console
+$ session gotest ./internal/agentos TestStewardScratchSkipsRoleHandoff && session gotest ./internal/agentos TestTeamHelpWithoutTeam && session gotest ./internal/agentos TestDefaultKBRoleDelegation
+PASS TestStewardScratchSkipsRoleHandoff
+PASS TestTeamHelpWithoutTeam
+PASS TestDefaultKBRoleDelegation
+```
+exit: 0
+```console
+$ session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryProfileRoleResolution && session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryProfileOrderScope && session gotest github.com/qiangli/yoke/pkg/weave TestDeliveryProfileStewardSession
+PASS TestDeliveryProfileRoleResolution
+PASS TestDeliveryProfileOrderScope
+PASS TestDeliveryProfileStewardSession
+```
+exit: 0
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestDeliveryFollowsLocalRole && session gotest github.com/qiangli/yoke/pkg/teamctl TestResumeBriefOnlyForOwnerFacingRoles
+PASS TestDeliveryFollowsLocalRole
+PASS TestResumeBriefOnlyForOwnerFacingRoles
+```
+exit: 0
