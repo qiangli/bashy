@@ -56,7 +56,7 @@ type agentInstaller struct {
 func dispatchInstallAgent(args []string) int {
 	fs := flag.NewFlagSet("install-agent", flag.ExitOnError)
 	shellPath := fs.String("shell", "", "shell binary to install (default: this bashy binary)")
-	project := fs.Bool("project", false, "write project-level config instead of user-level (claude: .claude/settings.json; opencode: ./opencode.json)")
+	project := fs.Bool("project", false, "write project-level config instead of user-level (claude: .claude/settings.json; codex: .codex/config.toml for --mcp; opencode: ./opencode.json)")
 	check := fs.Bool("check", false, "verify the wiring instead of writing it (static; no LLM call)")
 	probe := fs.Bool("probe", false, "verify LIVE: run the agent once and confirm its shell is bashy (spends one LLM call)")
 	uninstall := fs.Bool("uninstall", false, "reverse a previous install")
@@ -140,8 +140,9 @@ and --missing-only skips parts already wired.
 
 --dry-run prints the entry instead of writing it; other agents have no MCP
 config writer. muse has no project-level MCP config on record, so --project
-still writes its user-level file and says so; agy --project writes workspace
-.agents/mcp_config.json, .agents/hooks.json and .agents/skills/bashy instead.
+still writes its user-level file and says so; codex --mcp --project writes
+.codex/config.toml (which Codex reads only in a trusted folder); agy --project
+writes workspace .agents/mcp_config.json, .agents/hooks.json and .agents/skills/bashy instead.
 
 --app-approval-user explicitly trusts your local MCP client to present app
 approvals for the named Bashy queue owner. Use it in user-level setup
@@ -1216,6 +1217,13 @@ func codexMCPConfigPath() string {
 	return filepath.Join(home, ".codex", "config.toml")
 }
 
+func codexMCPConfigPathForScope(project bool) string {
+	if project {
+		return filepath.Join(".codex", "config.toml")
+	}
+	return codexMCPConfigPath()
+}
+
 // hasTOMLSection reports whether data contains a section header line exactly
 // equal to [section] (commented headers do not count). No TOML parser: the
 // file may hold arbitrary other tables that must pass through untouched.
@@ -1327,10 +1335,24 @@ func tomlMCPCheck(path string) (bool, bool) {
 }
 
 func codexMCPWriter() mcpWriter {
-	path := func(bool) string { return codexMCPConfigPath() }
-	w := tomlMCPWriter("codex", path, "", true)
+	w := tomlMCPWriter("codex", codexMCPConfigPathForScope, "", true)
+	baseEntry := w.entry
+	w.entry = func(project bool) string {
+		if project {
+			return "# write to .codex/config.toml (Codex reads it only in a trusted folder):\n" + baseEntry(project)
+		}
+		return baseEntry(project)
+	}
+	baseInstall := w.install
+	w.install = func(project bool) (string, error) {
+		msg, err := baseInstall(project)
+		if err == nil && project {
+			msg += " (Codex reads .codex/config.toml only in a trusted folder)"
+		}
+		return msg, err
+	}
 	w.approvalUser = func(user string, allowUpgrade bool) (mcpWriter, func() error) {
-		review := tomlMCPWriter("codex", path, user, allowUpgrade)
+		review := tomlMCPWriter("codex", codexMCPConfigPathForScope, user, allowUpgrade)
 		return review, func() error {
 			return preflightCodexMCPReview(review.entry(false), user, allowUpgrade)
 		}

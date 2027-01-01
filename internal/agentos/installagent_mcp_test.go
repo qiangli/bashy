@@ -396,3 +396,79 @@ func TestInstallAgentWritesLeanProfileAndRecognizesLegacy(t *testing.T) {
 		t.Fatalf("legacy approval strip = %v", got)
 	}
 }
+
+func TestInstallAgentMCPCodexProjectLeavesUserConfigUntouched(t *testing.T) {
+	withFakeSelfExe(t)
+	t.Setenv("BASHY_PREFS", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	userPath := codexMCPConfigPath()
+	const userSeed = "# User-level Codex config\r\n[model]\r\nname = \"o3\"\r\n"
+	if err := os.MkdirAll(filepath.Dir(userPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userPath, []byte(userSeed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	proj := t.TempDir()
+	t.Chdir(proj)
+	projPath := filepath.Join(proj, ".codex", "config.toml")
+
+	dryOut := captureStdout(t, func() {
+		if code := dispatchInstallAgent([]string{"codex", "--mcp", "--project", "--dry-run"}); code != 0 {
+			t.Fatalf("dry-run returned %d", code)
+		}
+	})
+	if !strings.Contains(dryOut, ".codex/config.toml") || !strings.Contains(dryOut, "trusted folder") || !strings.Contains(dryOut, "[mcp_servers.bashy]") {
+		t.Fatalf("dry-run output = %q", dryOut)
+	}
+	if _, err := os.Stat(projPath); !os.IsNotExist(err) {
+		t.Fatalf("dry-run created project config: %v", err)
+	}
+
+	installOut := captureStdout(t, func() {
+		if code := dispatchInstallAgent([]string{"codex", "--mcp", "--project"}); code != 0 {
+			t.Fatalf("install returned %d", code)
+		}
+	})
+	if !strings.Contains(installOut, filepath.Join(".codex", "config.toml")) || !strings.Contains(installOut, "trusted folder") {
+		t.Fatalf("install output missing project path or trusted-folder notice: %q", installOut)
+	}
+	userData, err := os.ReadFile(userPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(userData) != userSeed {
+		t.Fatalf("user config changed:\ngot  %q\nwant %q", userData, userSeed)
+	}
+	projData, err := os.ReadFile(projPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(projData), mcpWriters()["codex"].entry(false)) {
+		t.Fatalf("project config missing [mcp_servers.bashy]: %q", projData)
+	}
+	if !mcpLocalWired("codex", true) {
+		t.Fatal("project-level codex MCP check reported unwired")
+	}
+	if mcpLocalWired("codex", false) {
+		t.Fatal("user-level codex MCP check unexpectedly reported wired")
+	}
+
+	if code := dispatchInstallAgent([]string{"codex", "--mcp", "--project", "--uninstall"}); code != 0 {
+		t.Fatalf("uninstall returned %d", code)
+	}
+	if mcpLocalWired("codex", true) {
+		t.Fatal("project-level codex MCP still wired after uninstall")
+	}
+	userData, err = os.ReadFile(userPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(userData) != userSeed {
+		t.Fatalf("uninstall changed user config:\ngot  %q\nwant %q", userData, userSeed)
+	}
+}
