@@ -39,7 +39,7 @@ after a takeover, a gateway worker and a background run, and for the name in
 `WEAVE_CONDUCTOR` (A-75). The contact scope limits an agent whichever
 signal names it, not `BASHY_AGENT` alone (A-76). The verbs that take or read
 something under a name alone refuse `unnamed-agent` and say how to start a
-session with a name (A-77). A started session has an episode of its own,
+session with a name, and the agent list does not take that name (A-77). A started session has an episode of its own,
 never its starter's, also under its starter's name; two one-shots of one name are two holders, and only a session that is resumed or restored keeps its episode (A-78). A person who starts a tool without a name changes nothing. An ordinary shell without a harness stays usable.
 Refuse a detached assistant on coordination verbs before recording anything.
 Reopening it in a terminal must work. Help remains available. The existing
@@ -645,11 +645,12 @@ PASS TestContactBook
 exit: 0
 
 ### A-77
-Nothing is taken or read under the one name of A-74: sprint take and story claim refuse it as an owner, the lease token saved under it is not read by a name match, and the inbox is not read under it, also when the name is registered as an agent or given by hand. The refusal says how to start the session with a name of its own.
+Nothing is taken or read under the one name of A-74: sprint take and story claim refuse it as an owner, the lease token saved under it is not read by a name match, and the inbox is not read under it, also when the name is registered as an agent or given by hand. `agent add` refuses it as a name, a nickname or an alias, typed or imported. Each refusal says how to start the session with a name of its own.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/weave TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne && session gotest github.com/qiangli/yoke/pkg/inboxcmd TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne
+$ session gotest github.com/qiangli/yoke/pkg/weave TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne && session gotest github.com/qiangli/yoke/pkg/inboxcmd TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne && session gotest github.com/qiangli/yoke/pkg/fleet TestAgentAddRefusesTheNameOfASessionStartedWithoutOne
 PASS TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne
 PASS TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne
+PASS TestAgentAddRefusesTheNameOfASessionStartedWithoutOne
 ```
 exit: 0
 
