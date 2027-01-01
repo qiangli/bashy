@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qiangli/yoke/pkg/principal"
 	"github.com/qiangli/yoke/pkg/userprefs"
 	"github.com/qiangli/yoke/pkg/weave"
 )
@@ -91,6 +92,13 @@ func TestSessionStartRestoresSeatRules(t *testing.T) {
 func TestSessionStartIncludesUserPrefs(t *testing.T) {
 	isolateUnifiedInbox(t)
 	isolateHintState(t)
+	for _, k := range []string{"BASHY_AGENT", "BASHY_AGENT_ID", "WEAVE_AGENT", "BASHY_INSTANCE", "BASHY_PRINCIPAL", EnvGatewayCap, EnvGatewayCaller} {
+		t.Setenv(k, "")
+	}
+	prevDetect := principal.DetectAgentTool
+	principal.DetectAgentTool = func() (string, bool) { return "", false }
+	t.Cleanup(func() { principal.DetectAgentTool = prevDetect })
+
 	t.Setenv(userprefs.DirEnv, t.TempDir())
 	t.Setenv("TZ", "UTC")
 	if _, err := userprefs.Set(userprefs.SetOptions{Name: "reports", Value: "as a table"}); err != nil {

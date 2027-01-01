@@ -291,8 +291,12 @@ func collectContext() contextReport {
 	}
 	report = fillContext(report, bashyPath)
 	report.Chain = collectChain()
-	if up, err := userprefs.Resolve(""); err == nil {
-		report.UserPrefs = &up
+	if userprefs.IsOwnerCaller("") {
+		if up, err := userprefs.Resolve(""); err == nil {
+			report.UserPrefs = &up
+		} else {
+			report.Notes = append(report.Notes, userprefs.UnreadableNotice)
+		}
 	}
 	report.Skills = coreskills.Applicable(skillsOptions()...)
 	report.Actions = collectInspectActionCounts()
@@ -373,7 +377,12 @@ func fillContext(report contextReport, bashyPath string) contextReport {
 		{Purpose: "recall/leave shared repo knowledge for other agents", Command: bashyPath + " graph recall QUERY"},
 		{Purpose: "skills applicable on this host (read one: skills show NAME; run attested: skills run NAME)", Command: bashyPath + " skills list"},
 		{Purpose: "canonical read/respond/monitor protocol for agent communication", Command: bashyPath + " skills show inbox"},
-		{Purpose: "person's preferences (language, time_zone, working_hours, quiet_time, and custom entries)", Command: bashyPath + " prefs list --json"},
+	}
+	if userprefs.IsOwnerCaller("") {
+		report.RecommendedCommands = append(report.RecommendedCommands, contextCommand{
+			Purpose: "person's preferences (language, time_zone, working_hours, quiet_time, and custom entries)",
+			Command: bashyPath + " prefs list --json",
+		})
 	}
 	report.Notes = []string{
 		"Replaces first-hop probes: `system` = uname/hostname/id, `tools` = which/tool discovery, `environment` = env — an agent need not run env/uname/hostname/id/which itself.",

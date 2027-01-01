@@ -19,6 +19,7 @@ import (
 	"github.com/qiangli/yoke/pkg/ask"
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/meet"
+	"github.com/qiangli/yoke/pkg/principal"
 	"github.com/qiangli/yoke/pkg/shape/state"
 	"github.com/qiangli/yoke/pkg/todo"
 	"github.com/qiangli/yoke/pkg/userprefs"
@@ -351,6 +352,13 @@ func TestWebStatusRendersLatestRouteSnapshot(t *testing.T) {
 }
 
 func TestQuietTimeFallbackAndUrgentBypass(t *testing.T) {
+	for _, k := range []string{"BASHY_AGENT", "BASHY_AGENT_ID", "WEAVE_AGENT", "BASHY_INSTANCE", "BASHY_PRINCIPAL", ask.PersonProofEnv} {
+		t.Setenv(k, "")
+	}
+	prevDetect := principal.DetectAgentTool
+	principal.DetectAgentTool = func() (string, bool) { return "", false }
+	t.Cleanup(func() { principal.DetectAgentTool = prevDetect })
+
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_PREFS_DIR", t.TempDir())
 	t.Setenv("TZ", "UTC")
@@ -372,26 +380,18 @@ func TestQuietTimeFallbackAndUrgentBypass(t *testing.T) {
 		{Kind: "approval", Ref: "urgent-approval", State: "pending", Subject: "Approval waiting", Urgent: true},
 	}
 	p := preferences{Routes: []string{"desktop", "web"}} // no own QuietHours
+
+	// 1. Without a quiet_time record (assumed default only), 23:30 NEVER silences anything.
 	night := time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC)
-	// Assumed default quiet time (22:00-07:00) suppresses normal alerts, allows urgent ones.
 	if err := deliver(t.Context(), store, p, routes, pending, night, false); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(sent, []string{"urgent-approval"}) {
-		t.Fatalf("night deliveries = %v, want only urgent-approval", sent)
+	if !slices.Equal(sent, []string{"normal-room", "urgent-approval"}) {
+		t.Fatalf("assumed quiet time must not silence 23:30: deliveries = %v, want both", sent)
 	}
-	// Custom quiet_time from userprefs (e.g. 13:00-14:00) is honored when routes has no own setting.
-	sent = nil
-	if err := os.WriteFile(filepath.Join(store.Dir(), "data", deliveriesFile), []byte("[]"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	noon := time.Date(2026, 11, 30, 13, 30, 0, 0, time.UTC)
-	if err := deliver(t.Context(), store, p, routes, pending[:1], noon, false); err != nil {
-		t.Fatal(err)
-	}
-	if len(sent) != 1 {
-		t.Fatalf("noon before custom quiet_time = %v, want 1", sent)
-	}
+
+	// 2. When the person sets quiet_time (e.g. 13:00-14:00), urgent alerts come at once,
+	//    while normal alerts wait and are delivered (not lost) when quiet time ends.
 	sent = nil
 	if err := os.WriteFile(filepath.Join(store.Dir(), "data", deliveriesFile), []byte("[]"), 0o600); err != nil {
 		t.Fatal(err)
@@ -399,10 +399,23 @@ func TestQuietTimeFallbackAndUrgentBypass(t *testing.T) {
 	if _, err := userprefs.Set(userprefs.SetOptions{Name: userprefs.KeyQuietTime, Value: "13:00-14:00"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := deliver(t.Context(), store, p, routes, pending[:1], noon, false); err != nil {
+	duringQuiet := time.Date(2026, 11, 30, 13, 30, 0, 0, time.UTC)
+	if err := deliver(t.Context(), store, p, routes, pending, duringQuiet, false); err != nil {
 		t.Fatal(err)
 	}
-	if len(sent) != 0 {
-		t.Fatalf("noon during custom quiet_time = %v, want 0", sent)
+	if !slices.Equal(sent, []string{"urgent-approval"}) {
+		t.Fatalf("during person-set quiet_time = %v, want only urgent-approval", sent)
+	}
+	// After quiet time ends, normal-room is still pending and delivered.
+	sent = nil
+	afterQuiet := time.Date(2026, 11, 30, 14, 5, 0, 0, time.UTC)
+	if err := deliver(t.Context(), store, p, routes, pending, afterQuiet, false); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sent, []string{"normal-room"}) {
+		t.Fatalf("after quiet_time ends = %v, want normal-room delivered", sent)
+	}
+	if web, err := webItems(store, pending); err != nil || len(web) != 2 {
+		t.Fatalf("web items after quiet_time ends = %+v, err=%v (want 2 kept)", web, err)
 	}
 }

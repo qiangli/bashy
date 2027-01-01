@@ -74,6 +74,10 @@ func TestWaitingNoticeSetting(t *testing.T) {
 	check("off, routes replaced", false)
 	runNotify(t, "waiting", "on")
 	check("on", true)
+	// Assumed default quiet time never silences waiting notices (even at 23:30).
+	now = time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC)
+	check("assumed quiet time at 23:30", true)
+	now = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	routes(preferences{QuietHours: &quietHours{Start: now.Add(-time.Hour).Format("15:04"), End: now.Add(time.Hour).Format("15:04"), Zone: "UTC"}})
 	check("quiet hours", false)
 	if out := runNotify(t, "waiting", "--json"); !strings.Contains(out, `"on":true`) || !strings.Contains(out, `"quiet_hours_now":true`) {
