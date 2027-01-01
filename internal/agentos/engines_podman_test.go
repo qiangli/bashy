@@ -213,6 +213,7 @@ func TestPodmanStoreIsTheSameInEveryPlace(t *testing.T) {
 		{"own", []string{"run", "--rm", "x"}, "yes"},
 		{"shared", []string{"ps"}, "no"},
 		{"own", []string{"--root", "/x", "ps"}, "no"},
+		{"own", []string{"ps", "--root", "/x"}, "no"},
 		{"", []string{"--log-level", "error", "ps"}, ""},
 	} {
 		t.Setenv("BASHY_PODMAN_STORE", tc.mode)
