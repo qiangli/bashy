@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -56,13 +57,15 @@ func isKBSessionOwner() bool {
 		return false
 	}
 	if human, ok := strings.CutPrefix(raw, "dhnt:human/"); ok {
-		name, _, _ := strings.Cut(human, "@")
-		return matchesLocalOwner(name, owners)
+		return matchesLocalOwner(human, owners)
 	}
 	kind, name, urnOwner, err := principal.ParseURN(raw)
 	if err == nil {
 		switch kind {
 		case principal.KindPerson:
+			if urnOwner != "" && urnOwner != principal.LocalOwner {
+				name += "@" + urnOwner
+			}
 			return matchesLocalOwner(name, owners)
 		case principal.KindAgent:
 			return urnOwner == "" || urnOwner == principal.LocalOwner || matchesLocalOwner(urnOwner, owners)
@@ -76,9 +79,13 @@ func isKBSessionOwner() bool {
 func localKBSessionOwners() []string {
 	var out []string
 	add := func(s string) {
-		s = normalizeOwnerToken(s)
-		if s != "" {
-			out = append(out, s)
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s == "" {
+			return
+		}
+		out = append(out, s)
+		if i := strings.LastIndex(s, `\`); i >= 0 && i+1 < len(s) {
+			out = append(out, s[i+1:]) // Windows reports DOMAIN\name
 		}
 	}
 	if u, err := user.Current(); err == nil {
@@ -92,25 +99,11 @@ func localKBSessionOwners() []string {
 	return out
 }
 
-func normalizeOwnerToken(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if idx := strings.LastIndexAny(s, `\/`); idx >= 0 {
-		s = s[idx+1:]
-	}
-	return strings.TrimSpace(s)
-}
-
+// matchesLocalOwner compares whole names: the same name at another address or
+// under another prefix is another person.
 func matchesLocalOwner(candidate string, owners []string) bool {
-	c := normalizeOwnerToken(candidate)
-	if c == "" {
-		return false
-	}
-	for _, o := range owners {
-		if c == o {
-			return true
-		}
-	}
-	return false
+	c := strings.ToLower(strings.TrimSpace(candidate))
+	return c != "" && slices.Contains(owners, c)
 }
 
 func sessionStartKBContext(payload []byte) string {
