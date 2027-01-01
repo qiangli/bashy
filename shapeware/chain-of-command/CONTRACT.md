@@ -2045,6 +2045,27 @@ PASS TestGroupRestartOrder
 ```
 exit: 0
 
+### A-216
+After 30 awake minutes of continuous absence on an open sprint, ask the steward once to look after running work and answer worker questions within existing authority. The manager keeps the sprint and lease. Only the owner may approve a proposed replacement. The manager continues on return. A return, transfer or completed sprint clears the old timer. Keep elapsed time across Bashy restarts. Sleep, a computer-wide pause or stop, and a failed read cannot establish absence. An idle live manager is present. If the steward is unavailable, tell the assistant or, if both are away, the owner.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/team TestManagerCover && session gotest github.com/qiangli/yoke/pkg/team TestManagerCoverAcrossStop && session gotest github.com/qiangli/yoke/pkg/team TestBlockedCover && session gotest github.com/qiangli/yoke/pkg/team TestCutOffManager
+PASS TestManagerCover
+PASS TestManagerCoverAcrossStop
+PASS TestBlockedCover
+PASS TestCutOffManager
+```
+exit: 0
+
+### A-217
+New and pending worker questions follow the recorded chain. During cover an eligible steward may answer. Skip an absent steward or assistant and reach the owner when both are away. Keep the same request, approval rights and risk restrictions. Retrying delivery must neither duplicate a notice nor answer the question.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/ask TestQuestionsSkipAway && session gotest github.com/qiangli/yoke/pkg/ask TestManagerQuestionsDuringCover && session gotest github.com/qiangli/yoke/pkg/ask TestClimbRetriesOwnerNotice
+PASS TestQuestionsSkipAway
+PASS TestManagerQuestionsDuringCover
+PASS TestClimbRetriesOwnerNotice
+```
+exit: 0
+
 ### A-219
 Team and the command show pause progress separately from open or saved sessions and activity. Missing activity stays unknown. An idle agent can have background work. The local owner sees the affected names before a group order. A phone retains chat and Needs you without gaining direct controls.
 ```console
