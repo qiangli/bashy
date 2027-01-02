@@ -1752,7 +1752,7 @@ exit: 0
 
 ### A-178
 Browser. Today, Sprint and Team show the background chosen on the Apps page, "none" included, with their text on a card. A page held beside the chat paints none of its own. The footer stays at the bottom.
-Apps has the same header without the app links, because the list of all apps is its content. The three pages always have the way back to Apps, where Settings and Sign out are, also when apps open in new tabs.
+Apps has the same header without the app links, because the list of all apps is its content. The three pages always have the way back to Apps, where Settings and Sign out are, also when apps open in new tabs. Every other page opened from Apps in the same tab carries the same top-right way back to Apps from one shared console part (A-283).
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestContentPagesUseAppsBackground
 PASS TestContentPagesUseAppsBackground
@@ -2795,5 +2795,15 @@ When a shared store is read from its saved copy, the Brief keeps the saved messa
 ```console
 $ session gotest ./bundled/today TestBriefShowsStaleStore
 PASS TestBriefShowsStaleStore
+```
+exit: 0
+
+## The way back to Apps
+
+### A-283
+Browser. Every page opened from Apps in the same tab — built-in, mounted, proxied (including Outpost admin), shaped, and static site — has the same way back to Apps in the same place, top right, also on a phone (390 px) and under a route prefix, from one shared console part without breaking the page's own header, content policy or live connections. An app opened in new-tab mode (outside Brief, Sprint and Team) or alone on its own port omits that control.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestEveryTileHasWayBackToApps
+PASS TestEveryTileHasWayBackToApps
 ```
 exit: 0
