@@ -2667,3 +2667,23 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMChatMessagesParit
 PASS TestDOMChatMessagesParity
 ```
 exit: 0
+
+## Links instead of files
+
+Chat, groups and Messages carry no file or media on any device. A web link, a path on the computer where the conversation lives or a bashy:// reference is shared as text.
+
+### A-271
+On the computer and on the paired phone, Chat, groups and Messages draw http, https and bashy:// addresses as links with one function. A link shows its true address, opens nothing by itself, loads no preview and fetches nothing; it opens a new tab with rel noopener noreferrer. Other schemes such as javascript:, data: and file:, addresses with a user name, control or invisible characters, and a local path stay plain text. Markdown link text that differs from its address is drawn together with that address. Punctuation ending a sentence is not part of the address.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMChatLinks
+PASS TestDOMChatLinks
+```
+exit: 0
+
+### A-272
+A file dropped or pasted into a Chat or Messages composer is refused with "Send a link or a path instead". Nothing is sent and the written text stays. Pasted text is kept.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMChatFileRefused
+PASS TestDOMChatFileRefused
+```
+exit: 0
