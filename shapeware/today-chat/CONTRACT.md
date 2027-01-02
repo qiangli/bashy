@@ -2653,7 +2653,7 @@ PASS TestDOMConversationPhoneRemoved
 exit: 0
 
 ### A-269
-Through the hub, only the signed-in owner reaches that owner's conversations on the selected computer. Use the existing delivery and check access again on each action. Switching accounts or computers clears the old view. Keep the 32 KiB message and 64 KiB request body limits. Chat has no attachment control. When attachments come, the hub must refuse large files and media before sending.
+Through the hub, only the signed-in owner reaches that owner's conversations on the selected computer. Use the existing delivery and check access again on each action. Switching accounts or computers clears the old view. Keep the 32 KiB message and 64 KiB request body limits. Chat never sends file or media attachments on any device. Share only a link to web storage, a local path or a bashy:// link across computers.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationHubOwner
 PASS TestConversationHubOwner
