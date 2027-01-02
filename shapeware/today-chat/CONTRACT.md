@@ -2591,3 +2591,11 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMGroupWritingAndTi
 PASS TestDOMGroupWritingAndTimeout
 ```
 exit: 0
+
+### A-262
+When a shared store is read from its saved copy, the Brief keeps the saved messages and its page shows one notice: the store, the time of the last successful fetch or “never synced”, and the command a person runs to try again. The inbox and chat reads report it once. It is taken only from the read's structured line; other output of the read or its helpers is not shown. The read does not become a failure.
+```console
+$ session gotest ./bundled/today TestBriefShowsStaleStore
+PASS TestBriefShowsStaleStore
+```
+exit: 0
