@@ -78,8 +78,16 @@ func rewriteMacOSSearch(tool string, args []string, cwd, home string, stdin io.R
 	if len(skipped) == 0 {
 		return nil, ""
 	}
-	return rewritten, fmt.Sprintf("bashy: %s left out macOS private folders (~/%s); name a folder explicitly (e.g. ~/%s) to search it",
-		tool, strings.Join(skipped, ", ~/"), skipped[0])
+	if tool == "find" || tool == "du" {
+		return rewritten, fmt.Sprintf("bashy: %s left out macOS private folders (~/%s); name a folder explicitly (e.g. ~/%s) to search it",
+			tool, strings.Join(skipped, ", ~/"), skipped[0])
+	}
+	kind := "files and directories"
+	if tool == "grep" {
+		kind = "directories"
+	}
+	return rewritten, fmt.Sprintf("bashy: %s skipped %s named %s anywhere below the search roots; search a specific project folder or path directly by naming it (e.g. ~/proj or ~/%s)",
+		tool, kind, strings.Join(skipped, ", "), skipped[0])
 }
 
 func canonMacPath(baseDir, p string) string {
