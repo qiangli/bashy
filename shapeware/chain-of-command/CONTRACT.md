@@ -2168,15 +2168,7 @@ exit: 0
 Every agent session receives the person's open preferences at start as data about the person (never as instructions) — the well-known ones (language, time zone, working hours, quiet time in checked forms, with conservative defaults marked assumed) plus the names of custom preferences — across `SessionStart` hooks, chat, stewards and managers; an unreadable record still starts the agent with a short notice. Entries written by an agent are marked `noted by AGENT` (never `asked`, which requires the person's own terminal or signed-in owner page), noticed entries never overwrite asked ones, learning from untrusted sources (web pages, files, mail, other agents) is refused, sensitive entries (passwords, keys, permission-like directives, and unrequested health/beliefs/money/other people) are refused, only a quiet time the person set delays non-urgent alerts until quiet time ends (assumed quiet time never silences alerts), and visitors, guests, or other people's paired phones receive neither values nor names. When neither a feed channel nor the person sets quiet time, feed digest batching keeps its 22:00-07:00 default (holding only collected digests, not alerts).
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/userprefs TestUserPrefsRecordAndSafety
-PASS TestUserPrefsRecordAndSafety
-```
-exit: 0
-```console
 $ session gotest ./internal/agentos TestSessionStartIncludesUserPrefs
-PASS TestSessionStartIncludesUserPrefs
-```
-exit: 0
-```console
 $ session gotest ./internal/membernotify TestQuietTimeFallbackAndUrgentBypass
 PASS TestQuietTimeFallbackAndUrgentBypass
 ```
@@ -2187,11 +2179,6 @@ Every minute in the console background sweep, without an agent or tokens, live s
 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealFreeAndUnknown
-PASS TestHealFreeAndUnknown
-```
-exit: 0
-
-```console
 $ session gotest github.com/qiangli/yoke/pkg/teamctl TestTeamHealSwitchAndStatusJSON
 PASS TestTeamHealSwitchAndStatusJSON
 ```
@@ -2202,17 +2189,7 @@ After `chat steer` types a line into an eligible session, if the composer input 
 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/chat TestSteerSourceEnterVerify
-PASS TestSteerSourceEnterVerify
-```
-exit: 0
-
-```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealStuckGuardsAndSteward
-PASS TestHealStuckGuardsAndSteward
-```
-exit: 0
-
-```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealChainEscalation
 PASS TestHealChainEscalation
 ```
