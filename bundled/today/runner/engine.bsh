@@ -2068,14 +2068,23 @@ func selfID(calls func(...string) ([]byte, error)) string {
 	return profile.Profile.ID
 }
 
+// runnerLimit bounds one command the page reads.
+var runnerLimit = time.Minute
+
 func runner(args ...string) ([]byte, error) {
-	limit := time.Minute
+	limit := runnerLimit
 	if len(os.Args) > 1 && os.Args[1] == "install" {
 		limit = 10 * time.Minute // on a new computer the first call builds its command
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bashyBinary(), args...)
+	if runtime.GOOS != "windows" {
+		// Ask it to stop first: it then ends git and any credential helper it
+		// started. It is killed if it is still there after the wait.
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.WaitDelay = 5 * time.Second
+	}
 	if len(os.Args) < 2 || (os.Args[1] != "install" && os.Args[1] != "refresh") {
 		// The page does not wait for a command that must be built first.
 		cmd.Env = append(os.Environ(), "BASHY_ADAPTER_BUILD_NOWAIT=1")

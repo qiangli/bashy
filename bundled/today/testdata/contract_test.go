@@ -2732,3 +2732,27 @@ func TestTodayGaugeSnapshot(t *testing.T) {
 		}
 	}
 }
+
+// A command that ran past the limit is asked to stop, not killed, so that bashy
+// can end git and its credential helpers with it.
+func TestRunnerAsksALateCommandToStop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no stop signal")
+	}
+	dir := t.TempDir()
+	stopped, fake := filepath.Join(dir, "stopped"), filepath.Join(dir, "fake-bashy")
+	script := "#!/bin/sh\ntrap 'echo x >\"" + stopped + "\"; kill $!; exit 1' TERM\nsleep 20 >/dev/null 2>&1 &\nwait\n"
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BASHY_SELF", fake)
+	prev := runnerLimit
+	runnerLimit = time.Second
+	defer func() { runnerLimit = prev }()
+	if _, err := runner("inbox"); err == nil {
+		t.Fatal("want the timeout reported")
+	}
+	if _, err := os.Stat(stopped); err != nil {
+		t.Fatalf("the command was not asked to stop: %v", err)
+	}
+}
