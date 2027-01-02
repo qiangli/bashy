@@ -2693,15 +2693,11 @@ exit: 0
 ### A-273
 A conversation with something new from another speaker since the owner last opened it is bold in Messages and in the Chat list. Opening it ends that on every device of the owner, because the mark is kept on the computer, not in the browser. For every conversation in the last list the computer gave, its mark decides, also in a view that stayed open; the browser's own count decides only for a chat outside that list. A direct chat the page shows when it loads counts as opened while the page is visible; a page in the background marks it when it is looked at. The owner's own last message is not new. The read right is enough to mark one read; a device without the right, another person, a foreign Origin and an ID that is not the owner's mark nothing. `bashy meet conversations` shows unread and `bashy meet conversations read ID` clears it.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/meet TestConversationUnread
+$ session gotest github.com/qiangli/yoke/pkg/meet TestConversationUnread && session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationUnread && session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnread && session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnreadTwoViews && session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnreadShownAtLoad
 PASS TestConversationUnread
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationUnread
 PASS TestConversationUnread
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnread
 PASS TestDOMConversationUnread
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnreadTwoViews
 PASS TestDOMConversationUnreadTwoViews
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnreadShownAtLoad
 PASS TestDOMConversationUnreadShownAtLoad
 ```
 exit: 0
@@ -2709,11 +2705,9 @@ exit: 0
 ### A-274
 In a group, @name in a person's message calls exactly the named To members for this one message, by agent id or by the name people see, ignoring case. The others read and stay silent, and the next message without @name goes to the whole To line again. An unknown or ambiguous @name, a Cc name and an e-mail address are plain text, and the To line answers. Before sending, the page says so in one quiet line with who gets the message, for example "No one here is called @Xyz. It goes to Sasha and Gita."; it never blocks sending, and an e-mail address gives no such line. The page says nobody was called only when the message reached no one. An agent's own text with @name starts nobody. Groups still only read and answer, and who may read does not change.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/meet TestRoomMentionCallsOne
+$ session gotest github.com/qiangli/yoke/pkg/meet TestRoomMentionCallsOne && session gotest github.com/qiangli/yoke/pkg/meet TestRoomAgentReplyStartsNoOtherAgent && session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomMentionNote
 PASS TestRoomMentionCallsOne
-$ session gotest github.com/qiangli/yoke/pkg/meet TestRoomAgentReplyStartsNoOtherAgent
 PASS TestRoomAgentReplyStartsNoOtherAgent
-$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomMentionNote
 PASS TestDOMRoomMentionNote
 ```
 exit: 0
