@@ -122,10 +122,12 @@
     - A-227 marks a sprint or a story with one command in a local record of its own that a rewrite of the card cannot lose.
     - A-228 leaves a secret word of every private item out of the overview, panels, live stream and the command's public-only output, and counts public items only.
     - A-229 answers a private story by its address as a missing one, and serves no record that has no public view.
-    - A-230 leaves roles of private sprints and members' work out of the Team record.
+    - A-230 leaves roles of private sprints and every task text out of the Team record; a role in a public sprint stays.
     - A-231 shows the switch on by default, remembered, at computer and phone width, also on the Team page.
     - A-232 states that the switch is a view and grants or refuses nothing.
     - A-233 keeps a story without its own mark private in a public sprint and marks with --with-stories only the stories of that moment.
     - A-234 uses the facet names owner and visitor and answers member and unknown words like visitor.
     - A-235 answers 404 for every record without a visitor view when asked with the visitor facet.
     - A-236 gives a visitor the same answers as a store that holds only the public things.
+    - A-237 leaves a word the owner listed out of the command's public-only output as out of the page.
+    - A-238 has no panel of sprints awaiting a test in the visitor's view.

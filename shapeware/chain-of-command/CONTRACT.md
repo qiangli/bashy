@@ -193,18 +193,27 @@ progress figures, search, a panel's rows, the next story, the live updates
 and the Team page's assignments hold public items only, equal to the
 answers of a store that holds only the public things, and a private story
 asked for by its address answers exactly as one that does not exist. Of a
-public sprint the title, status, goal and public stories stay; the free
-text its card quotes (comments, continuity notes, directives, epic, plan
-reference) is left out, because it can name private things. Paths under a
+public sprint the number, title, status, the names of its manager,
+conductor and reviewer, its story counts and its public stories stay; the
+free text its card quotes (comments, continuity notes, directives, epic,
+plan reference, acceptance text) is left out, because it can name private
+things. The panel of sprints that await the owner's test quotes acceptance
+text and the commits of a delivery: the visitor's view has no such panel.
+Paths under a
 home folder, this computer's name, account names and the words the owner
-listed are left out of every answer. Every other record of the console
+listed are left out of every answer; the command and the page read the
+same marks once for the filter and for those words. Every other record of the console
 asked for with a narrowed facet, the vendor and account strip, requests
 to the person, the agenda, the runbooks, the leaderboards and any record
 added later, answers 404 until it has a filter of its own; nothing is
-served and then hidden by the page. A member who has a public and a
-private assignment keeps the public one. Open, not built: `sprint show
---public-only`, and the same option on `sprint list` and `sprint next`;
-member views by circle or group. A-227 to A-236 state it (Sprint 1006).
+served and then hidden by the page. The Team page shows roles in sprints,
+not tasks: a member keeps its role in a public sprint beside one in a
+private sprint, and the text of a task is left out for a visitor for every
+task, because the record does not tie that text to a story. The visitor's
+view manages nothing: no control to add a member or to change a role. Open,
+not built: `sprint show --public-only`, and the same option on `sprint
+list` and `sprint next`; member views by circle or group. A-227 to A-238
+state it (Sprint 1006).
 
 ## How assertions are judged
 
@@ -2262,7 +2271,7 @@ PASS TestShowPrivateOffLeavesNoPrivateWord
 exit: 0
 
 ### A-230
-With the switch off the Team page's record has no role of a private or unmarked sprint, and a member keeps its name and loses its private sprint and whatever is written about its work. An agent with one public and one private task in the same record keeps the public one. A mark made for another card of the same sprint number shows nothing.
+With the switch off the Team page's record shows roles in sprints and no task: it has no role of a private or unmarked sprint, and a member keeps its name and its public sprint role and loses its private sprint and whatever is written about its work, for every task. An agent with a role in a public and in a private sprint keeps the public one. An agent with one public and one private task in the same public sprint keeps its role in that sprint; the private task's text is absent, and the public task's text is left out too. A mark made for another card of the same sprint number shows nothing.
 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateOffTeamAssignments
@@ -2321,5 +2330,23 @@ The visitor's answers (overview, the sprint and story panels, a story's detail) 
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateEqualsPublicOnlyStore
 PASS TestShowPrivateEqualsPublicOnlyStore
+```
+exit: 0
+
+### A-237
+A word the owner gave to `bashy sprint visibility --redact` is left out of `bashy sprint board --public-only`, as text and as JSON, exactly as it is left out of the page, also in the title of a public sprint; the owner's own output and page keep it.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateRedactWordCommandAndPage
+PASS TestShowPrivateRedactWordCommandAndPage
+```
+exit: 0
+
+### A-238
+A public sprint that is done and awaits the owner's test is in the owner's panel of sprints awaiting a test with its acceptance text and the commits of its delivery. The visitor's view has no such panel: not in the overview, not by the panel's address, which answers like a panel that does not exist, and not in the expanded output of `bashy sprint board --public-only`.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateOffHasNoReadyPanel
+PASS TestShowPrivateOffHasNoReadyPanel
 ```
 exit: 0
