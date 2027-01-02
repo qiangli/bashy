@@ -2645,7 +2645,7 @@ PASS TestConversationPhoneRights
 exit: 0
 
 ### A-268
-Remove the phone while a conversation is open. End its live view at once, clear the private content on the connected page and refuse further reads, updates, sends, renames and reconnects. The owner's open computer page still works.
+Remove the phone while a conversation is open. End its live view at once and refuse further reads, updates, sends, renames and reconnects. An open group clears at once; a direct chat, the Messages list and a closed chat clear within 5 seconds while the page is visible, and at once when the page returns to the foreground. The owner's open computer page still works.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationPhoneRemoved
 PASS TestDOMConversationPhoneRemoved
