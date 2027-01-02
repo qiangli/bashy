@@ -631,7 +631,6 @@ name of what changed, also after a contract review. An app without a build step
 may gain its first one.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildFailureIsNotVerified
-PASS TestVerifyBuildFailureIsNotVerified
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildScriptIsFrozen
 PASS TestVerifyBuildScriptIsFrozen
 ```
@@ -665,7 +664,6 @@ refused before any check. An app with no dependencies and no change needs no
 `node_modules`.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildUsesOnlyInstalledDependencies
-PASS TestVerifyBuildUsesOnlyInstalledDependencies
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildRefusesChangedDependencies
 PASS TestVerifyBuildRefusesChangedDependencies
 ```
@@ -680,9 +678,7 @@ candidate is refused with that reason, before its dependencies are looked at,
 never built open and never passed.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildIsConfined
-PASS TestVerifyBuildIsConfined
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildRefusesLinkedPackage
-PASS TestVerifyBuildRefusesLinkedPackage
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyBuildUnconfinedRefusesBeforeDependencies
 PASS TestVerifyBuildUnconfinedRefusesBeforeDependencies
 ```
@@ -794,14 +790,10 @@ reason stands in its place. The console's draft Save shows the line first and
 saves on the next Save.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestVerifyRecordsAddedBuild
-PASS TestVerifyRecordsAddedBuild
 $ session gotest github.com/qiangli/yoke/pkg/shape/verify TestBuildLineIsEscapedAndCut
-PASS TestBuildLineIsEscapedAndCut
 $ session gotest github.com/qiangli/yoke/pkg/shape TestApproveShowsAddedBuildCommand
-PASS TestApproveShowsAddedBuildCommand
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDraftSaveShowsAddedBuildCommand
-PASS TestDraftSaveShowsAddedBuildCommand
-$ session gotest github.com/qiangli/bashy/internal/agentos TestShapeCLIShowsAddedBuildCommand
+$ session gotest ./internal/agentos TestShapeCLIShowsAddedBuildCommand
 PASS TestShapeCLIShowsAddedBuildCommand
 ```
 exit: 0
@@ -833,11 +825,6 @@ whose `resolved` URL is not `https://registry.npmjs.org/...` is refused with
 the reason.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestViteRefusesWithoutContainment
-PASS TestViteRefusesWithoutContainment
-```
-exit: 0
-
-```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/nodebuild TestLockfileValidation
 PASS TestLockfileValidation
 ```
@@ -861,11 +848,6 @@ open an outbound connection is contained, and a build that exceeds the time
 limit kills and forcibly removes its container so none is left behind.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/nodebuild TestHostileViteConfigContained
-PASS TestHostileViteConfigContained
-```
-exit: 0
-
-```console
 $ session gotest github.com/qiangli/yoke/pkg/shape/nodebuild TestTimeoutCleansUpContainer
 PASS TestTimeoutCleansUpContainer
 ```
@@ -880,17 +862,7 @@ image (`--pull=never`); without a cached image it refuses with zero container
 runs and directs the user to `bashy app run APP`.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestViteLoopbackAndAuth
-PASS TestViteLoopbackAndAuth
-```
-exit: 0
-
-```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestAppRunDownloadConfirmation
-PASS TestAppRunDownloadConfirmation
-```
-exit: 0
-
-```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestViteServeRequiresCachedImage
 PASS TestViteServeRequiresCachedImage
 ```
