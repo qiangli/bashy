@@ -439,3 +439,32 @@ func TestSrcPinFetchForUnstamped(t *testing.T) {
 		t.Fatalf("unstamped, refs stale: fetched %d times, want 1", fetched)
 	}
 }
+
+// bashy never removes a git lock: the refresh is not tried, the lock stays,
+// and the refusal names both steps.
+func TestRefreshSrcPinLeavesIndexLockAndNamesFix(t *testing.T) {
+	home, dir, oldSHA, newSHA := upgradedSrcFixture(t)
+	lock := filepath.Join(dir, ".git", "index.lock")
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	orig := srcPinUpgradeFunc
+	srcPinUpgradeFunc = func(string, string) error { called = true; return nil }
+	t.Cleanup(func() { srcPinUpgradeFunc = orig })
+
+	action, err := refreshSrcPin(home, nil)
+	want := "when no git or bashy process works in " + dir + ", remove " + lock + ", then run `bashy src upgrade bashy " + newSHA + "`"
+	if action != srcPinRefuse || err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("refreshSrcPin = %q, %v; want the refusal to contain %q", action, err, want)
+	}
+	if called {
+		t.Fatal("the move was tried with index.lock present")
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Fatalf("index.lock was removed: %v", err)
+	}
+	if got, _ := ygit.ResolveCommit(dir, "pristine"); got != oldSHA {
+		t.Fatalf("pristine = %q, want %s", got, oldSHA)
+	}
+}
