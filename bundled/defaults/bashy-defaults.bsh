@@ -109,7 +109,9 @@ remove a person's apps; bashy's own web apps are `bashy app`),
 `tray` (examples/tray: the optional desktop tray icon for outpost; registered,
 not built, at install: `bashy tray install` builds it on first use and starts
 it at login, and needs a C toolchain and the platform webview),
-`toolbox` (examples/toolbox: find, attach, check and remove tools), and
+`toolbox` (examples/toolbox: find, attach, check and remove tools), `posting`
+(examples/posting: `bashy posting open` puts a website and its posting sheet
+side by side; the person pastes and posts), and
 `bashy-defaults` itself.
 
 The default kb pages (`kb/defaults` in the pin) need no setup:
@@ -210,6 +212,7 @@ professional|examples/professional/professional.bsh|read,write,exec,net||||||Ins
 household|examples/household/household.bsh|read,write,exec,net||||||Install and use the household starter: shopping, chores, calendar and notes.
 club|examples/club/club.bsh|read,write,exec,net||||||Install and use the club starter: events, RSVPs, members and announcements.
 club-notify|examples/club-notify/club-notify.bsh|read,exec,net||||||Post a club announcement to a team-chat webhook: the sample third-party integration for the starters.
+posting|examples/posting/posting.bsh|read,write,exec||||||Open a website and its private posting sheet side by side; the person pastes and posts.
 shape-lint|bundled/shape-lint/shape-lint.bsh|read,exec||||||Quick static conformance check of a shapeable app folder against the starter bar.
 toolbox|bundled/toolbox/toolbox.bsh|read,write,exec,net||||||Find and manage external tools and MCP servers.
 bashy-defaults|bundled/defaults/bashy-defaults.bsh|read,write,exec"

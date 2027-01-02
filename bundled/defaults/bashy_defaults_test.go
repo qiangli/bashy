@@ -164,6 +164,7 @@ case "$1 $2" in
     : > "$src/examples/club/club.bsh"
     mkdir -p "$src/examples/club-notify" "$src/bundled/shape-lint"
     : > "$src/examples/club-notify/club-notify.bsh"
+    mkdir -p "$src/examples/posting"; : > "$src/examples/posting/posting.bsh"
     : > "$src/bundled/shape-lint/shape-lint.bsh"
     : > "$src/examples/household/household.bsh"
     : > "$src/examples/professional/professional.bsh"
@@ -351,7 +352,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 		t.Fatalf("apply --only: exit %d\n%s", code, more)
 	}
 	out += more
-	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "sprint-drive: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "today: registered", "artisan: registered", "storefront: registered", "professional: registered", "household: registered", "club: registered", "club-notify: registered", "shape-lint: registered", "toolbox: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
+	for _, want := range []string{"fetched the bashy source pin", "outpost-profile: registered", "outpost-check: registered", "sprint-drive: registered", "inventory: registered", "vendor-recheck: registered", "satellite-member: registered", "onboard: registered", "satellite-provision: registered", "media: registered", "film: registered", "showcase: registered", "record: registered", "cast: registered", "chrome: registered", "chrome-open: registered", "plan: registered", "image: registered", "narrate: registered", "song: registered", "animate: registered", "tavily: registered", "brave: registered", "serper: registered", "search-claude: registered", "search-codex: registered", "search-agy: registered", "search-muse: registered", "shape-feed: registered", "ask-route: registered", "share-docs: registered", "share-route-satellite: registered", "backup-pull: registered", "workflow: registered", "triage: registered", "apps: registered", "today: registered", "artisan: registered", "storefront: registered", "professional: registered", "household: registered", "club: registered", "club-notify: registered", "posting: registered", "shape-lint: registered", "toolbox: registered", "bashy-defaults: registered", "kb defaults: 2 page(s)", "song-acestep: registered", "image-klein: registered", "narrate-local: registered", "transcribe-whisperx: registered", "translate-ollama: registered", "animate-prerendered: registered", "animate-echomimic: registered", "film-lipsync: registered", "translate: registered", "song-replicate: registered", "image-replicate: registered", "animate-replicate: registered", "replicate-media: registered"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("apply output missing %q:\n%s", want, out)
 		}
@@ -370,6 +371,7 @@ func TestApplyFetchesRegistersAndReports(t *testing.T) {
 		"household":     "examples/household/household.bsh",
 		"club":          "examples/club/club.bsh",
 		"club-notify":   "examples/club-notify/club-notify.bsh",
+		"posting":       "examples/posting/posting.bsh",
 		"shape-lint":    "bundled/shape-lint/shape-lint.bsh",
 		"toolbox":       "bundled/toolbox/toolbox.bsh",
 		"media":         "examples/media/media.bsh",

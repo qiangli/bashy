@@ -84,6 +84,7 @@ Technical choices stay yours. Say what you checked, and say so when you are stil
 - Before you fill or post anything on a website, ask `bashy apps may-fill URL --json`.
 - `fill`: fill it, then stop; the person checks and presses Submit or Publish.
 - `sheet` (also any unknown, old or disputed site) or `api`: do not type into the site; run its `next_command`.
+- Side by side for posting: `bashy posting open RECIPE PLACE DRAFT FOLDER` opens the site and its sheet; the person pastes and posts.
 
 ## When a person reads it
 
