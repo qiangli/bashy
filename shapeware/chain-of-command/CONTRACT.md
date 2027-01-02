@@ -167,6 +167,54 @@ signed, and the outpost's own services. A program of the owner's own
 account can read the private file, the limit the steering rules name.
 A-121 to A-136 state it (Sprint 975).
 
+The Sprint page and the Team page have a switch "Show private", on by
+default and remembered in the browser. Off, the owner looks at the VISITOR
+facet of the same records; the names are the facets of the relationship
+stamps, owner and visitor, and the page asks with `facet=visitor`. No word
+and `owner` are the owner's whole view; `member` answers like visitor until
+members by circle are built, and so does every unknown word. It is a VIEW
+for the owner who shows or records the pages, NOT an access right: a facet
+narrows what is shown, changes nobody's identity and adds no right;
+whoever may read the page may turn the switch on, and the console's gate
+alone decides who may read. `bashy sprint board --public-only` is the same
+choice on the command. Every sprint and every story is public or private,
+set with `bashy sprint visibility`; the mark is a local record of its own
+beside the sprint store and is on no card and in no story file, and a
+sprint's mark counts only for the card with its uuid. Unknown is private.
+A story needs a visible sprint AND its own public mark: a story of a
+private sprint is private whatever its mark, and a story without a mark is
+private also in a public sprint, whatever repository it lives in.
+`sprint visibility N public --with-stories` marks the stories the sprint
+has at that moment and prints them; a story marked private stays private
+and a story added later is private until marked. For a visitor the server
+leaves private items out of the record before anything is derived from
+it, by one function (record, facet, marks): the list, counts, totals,
+progress figures, search, a panel's rows, the next story, the live updates
+and the Team page's assignments hold public items only, equal to the
+answers of a store that holds only the public things, and a private story
+asked for by its address answers exactly as one that does not exist. Of a
+public sprint the number, title, status, the names of its manager,
+conductor and reviewer, its story counts and its public stories stay; the
+free text its card quotes (comments, continuity notes, directives, epic,
+plan reference, acceptance text) is left out, because it can name private
+things. The panel of sprints that await the owner's test quotes acceptance
+text and the commits of a delivery: the visitor's view has no such panel.
+Paths under a
+home folder, this computer's name, account names and the words the owner
+listed are left out of every answer; the command and the page read the
+same marks once for the filter and for those words. Every other record of the console
+asked for with a narrowed facet, the vendor and account strip, requests
+to the person, the agenda, the runbooks, the leaderboards and any record
+added later, answers 404 until it has a filter of its own; nothing is
+served and then hidden by the page. The Team page shows roles in sprints,
+not tasks: a member keeps its role in a public sprint beside one in a
+private sprint, and the text of a task is left out for a visitor for every
+task, because the record does not tie that text to a story. The visitor's
+view manages nothing: no control to add a member or to change a role. Open,
+not built: `sprint show --public-only`, and the same option on `sprint
+list` and `sprint next`; member views by circle or group. A-227 to A-238
+state it (Sprint 1006).
+
 ## How assertions are judged
 
 Use one isolated work directory and fresh home per run, in order.
@@ -2192,5 +2240,113 @@ $ session gotest github.com/qiangli/yoke/pkg/chat TestSteerSourceEnterVerify
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealStuckGuardsAndSteward
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestHealChainEscalation
 PASS TestHealChainEscalation
+```
+exit: 0
+
+### A-227
+`bashy sprint visibility N public|private [--story ID] [--with-stories]` marks a sprint or a story and changes nothing else: the card is byte for byte as before. The mark is kept in a record of its own beside the sprint store, so it survives another agent's edit of the card and a rewrite of the card by a program that does not know the mark. A sprint's mark counts only for the card with its uuid: the number alone, or another card of the same number, is private.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateMarkSurvivesCardRewrite
+PASS TestShowPrivateMarkSurvivesCardRewrite
+```
+exit: 0
+
+### A-228
+With "Show private" off (`facet=visitor`), a store holding a private sprint, an unmarked sprint, a private story in a public sprint, an unmarked story of another repository and an unmarked later story in a public sprint, a public-marked story in a private sprint, a todo of no sprint and a secret word in every text field gives that word, the id of a private story and a path under the home folder in no answer: the overview, every panel's rows, the live stream's snapshot, and `bashy sprint board --public-only` as JSON and as text. The public sprint keeps its title and its public story; sprint and story totals, the rollup and the sprint's progress count public items only.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateOffLeavesNoPrivateWord
+PASS TestShowPrivateOffLeavesNoPrivateWord
+```
+exit: 0
+
+### A-229
+With the switch off a private story asked for by its address gets the status and the words a story that does not exist gets; with the switch on it is served. The agenda, the needs, the runbooks and the leaderboards answer 404 with the switch off.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateOffLeavesNoPrivateWord
+PASS TestShowPrivateOffLeavesNoPrivateWord
+```
+exit: 0
+
+### A-230
+With the switch off the Team page's record shows roles in sprints and no task: it has no role of a private or unmarked sprint, and a member keeps its name and its public sprint role and loses its private sprint and whatever is written about its work, for every task. An agent with a role in a public and in a private sprint keeps the public one. An agent with one public and one private task in the same public sprint keeps its role in that sprint; the private task's text is absent, and the public task's text is left out too. A mark made for another card of the same sprint number shows nothing.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateOffTeamAssignments
+PASS TestShowPrivateOffTeamAssignments
+```
+exit: 0
+
+### A-231
+In a browser at computer and phone width the Sprint page's switch is on by default and shows the private sprint; turned off, the page and its document hold no private word or id while the public sprint stays, and a search for a private word finds nothing; the choice is still off on a later visit and on the Team page, which a signed-in owner sees as the team and not as the sign-in state and whose own switch turns it on again; back on the Sprint page the owner's whole view has returned (on, off, on); no script error.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMShowPrivateSwitch
+PASS TestDOMShowPrivateSwitch
+```
+exit: 0
+
+### A-232
+The switch is a view and not an access right: the choice travels as a query value any reader of the page may change, it is checked by no gate, and the same reader gets the whole record by leaving it out or by asking for `owner`.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateFacetNames
+PASS TestShowPrivateFacetNames
+```
+exit: 0
+
+### A-233
+A story without a mark of its own is private also in a public sprint. `bashy sprint visibility N public --with-stories` marks the stories the sprint has at that moment and prints them, says that a story marked private stays private, and marks no story of another sprint and no story added later; a public sprint marked without it shows no story.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateUnmarkedStoryIsPrivate
+PASS TestShowPrivateUnmarkedStoryIsPrivate
+```
+exit: 0
+
+### A-234
+The facet names are the relationship stamps': no word and `owner` give the whole board, `visitor` the public one, and `member`, `account`, `anonymous` and an unknown word answer exactly like `visitor`.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateFacetNames
+PASS TestShowPrivateFacetNames
+```
+exit: 0
+
+### A-235
+Asked for with the visitor facet, a record of the console that has no visitor view answers 404: the vendor and account panel, the sessions, steward and resources panels, the accounts, the needs, the role choices, a write, and a record that does not exist yet.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateFacetNames
+PASS TestShowPrivateFacetNames
+```
+exit: 0
+
+### A-236
+The visitor's answers (overview, the sprint and story panels, a story's detail) equal the answers of a store from which every private sprint and story has been removed.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateEqualsPublicOnlyStore
+PASS TestShowPrivateEqualsPublicOnlyStore
+```
+exit: 0
+
+### A-237
+A word the owner gave to `bashy sprint visibility --redact` is left out of `bashy sprint board --public-only`, as text and as JSON, exactly as it is left out of the page, also in the title of a public sprint; the owner's own output and page keep it.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateRedactWordCommandAndPage
+PASS TestShowPrivateRedactWordCommandAndPage
+```
+exit: 0
+
+### A-238
+A public sprint that is done and awaits the owner's test is in the owner's panel of sprints awaiting a test with its acceptance text and the commits of its delivery. The visitor's view has no such panel: not in the overview, not by the panel's address, which answers like a panel that does not exist, and not in the expanded output of `bashy sprint board --public-only`.
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestShowPrivateOffHasNoReadyPanel
+PASS TestShowPrivateOffHasNoReadyPanel
 ```
 exit: 0
