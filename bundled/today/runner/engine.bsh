@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -99,6 +100,9 @@ type composer struct {
 	home string
 	mu   sync.Mutex
 	errs []string
+	// stale is the shared stores the inbox and chat reads showed from their
+	// saved copy, one per store. They are not errors: the reads answered.
+	stale map[string]storeNotice
 
 	chats   []record
 	hasChat bool
@@ -107,6 +111,11 @@ type composer struct {
 
 func (c *composer) read(target any, args ...string) {
 	data, err := c.run(args...)
+	var stale *staleStores
+	if errors.As(err, &stale) {
+		c.addStale(stale.notices)
+		err = nil
+	}
 	if errors.Is(err, errUpdating) {
 		return // not answered yet and nothing cached: shown once the refresh lands
 	}
@@ -136,6 +145,114 @@ func (c *composer) read(target any, args ...string) {
 	}
 }
 
+// A --json read reports a store it read from its saved copy as one line on
+// stderr, this prefix and JSON. It is the only part of a successful command's
+// stderr that today takes: the rest, and whatever a helper wrote, is dropped.
+const storeNoticePrefix = "bashy-store-notice-v1 "
+
+type storeNotice struct {
+	Store    string `json:"store"`
+	LastGood string `json:"last_good,omitempty"` // empty: never synced
+	More     int    `json:"more,omitempty"`      // other stores not in sync
+}
+
+// staleStores is a read that answered and carries notices: the data returned
+// with it is good.
+type staleStores struct{ notices []storeNotice }
+
+func (*staleStores) Error() string { return "a shared store is not in sync" }
+
+// withStale is the error of an answered read that carries notices, or nil.
+func withStale(notices []storeNotice) error {
+	if len(notices) == 0 {
+		return nil
+	}
+	return &staleStores{notices}
+}
+
+func reportsStores(args []string) bool {
+	return len(args) > 0 && args[0] == "inbox" || len(args) > 1 && args[0] == "chat" && args[1] == "read"
+}
+
+// checked keeps a notice only when all of it is well formed.
+func (n storeNotice) checked() (storeNotice, bool) {
+	if n.Store == "" || len(n.Store) > 500 || n.More < 0 || strings.ContainsFunc(n.Store, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return n, false
+	}
+	if u, err := url.Parse(n.Store); err == nil && u.Host != "" {
+		u.User = nil
+		if u.Scheme == "http" || u.Scheme == "https" {
+			u.RawQuery, u.Fragment = "", ""
+		}
+		n.Store = u.String()
+	}
+	if n.LastGood != "" {
+		at, err := time.Parse(time.RFC3339, n.LastGood)
+		if err != nil {
+			return n, false
+		}
+		n.LastGood = at.UTC().Format(time.RFC3339)
+	}
+	return n, true
+}
+
+// splitStoreNotices takes the notice lines out of a command's stderr.
+func splitStoreNotices(stderr []byte) (notices []storeNotice, rest string) {
+	var other []string
+	for _, line := range strings.Split(string(stderr), "\n") {
+		data, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), storeNoticePrefix)
+		if !ok {
+			other = append(other, line)
+			continue
+		}
+		var n storeNotice
+		if json.Unmarshal([]byte(data), &n) == nil {
+			if n, ok = n.checked(); ok {
+				notices = append(notices, n)
+			}
+		}
+	}
+	return notices, strings.Join(other, "\n")
+}
+
+func (c *composer) addStale(notices []storeNotice) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stale == nil {
+		c.stale = map[string]storeNotice{}
+	}
+	for _, n := range notices {
+		if had, ok := c.stale[n.Store]; ok {
+			n.LastGood, n.More = max(n.LastGood, had.LastGood), max(n.More, had.More)
+		}
+		c.stale[n.Store] = n
+	}
+}
+
+// staleLine is the page's one notice for the stores that are not in sync.
+func (c *composer) staleLine() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.stale) == 0 {
+		return ""
+	}
+	n := c.stale[slices.Sorted(maps.Keys(c.stale))[0]]
+	more := len(c.stale) - 1
+	for _, other := range c.stale {
+		more = max(more, other.More)
+	}
+	when := "never synced"
+	if n.LastGood != "" {
+		when = "last successful fetch " + n.LastGood
+	}
+	others := ""
+	if more > 0 {
+		others = fmt.Sprintf(" (and %d more)", more)
+	}
+	return fmt.Sprintf("Not in sync: %s (%s)%s. Saved messages are shown. A person can try again with: bashy profile storage verify --address '%s'",
+		n.Store, when, others, strings.ReplaceAll(n.Store, "'", `'\''`))
+}
+
 // readBudget bounds how long today waits for its reads, so the whole command
 // answers within about three seconds (owner requirement 2026-12-08). Some
 // reads sync over the network first (inbox, contacts) and can take seconds:
@@ -146,9 +263,10 @@ var readBudget = 1400 * time.Millisecond
 var errUpdating = errors.New("still updating")
 
 type pendingRead struct {
-	done chan struct{}
-	data []byte
-	err  error
+	done  chan struct{}
+	data  []byte
+	err   error
+	stale []storeNotice
 }
 
 // fastReads runs each distinct read once, in parallel, caching every answer
@@ -178,7 +296,12 @@ func (f *fastReads) start(args ...string) *pendingRead {
 	f.reads[key] = p
 	go func() {
 		p.data, p.err = f.run(args...)
+		var stale *staleStores
+		if errors.As(p.err, &stale) {
+			p.stale, p.err = stale.notices, nil
+		}
 		if p.err == nil && f.dir != "" && os.MkdirAll(f.dir, 0o700) == nil {
+			f.saveNotices(key, p.stale)
 			// Named for this process, not just the key: a stolen claim (see
 			// refreshHeld) can leave two processes refreshing the same key
 			// at once, and two writers sharing one tmp name could publish a
@@ -210,11 +333,29 @@ func (f *fastReads) call(args ...string) ([]byte, error) {
 	return f.stale(args, errUpdating)
 }
 
+// saveNotices keeps a read's notices beside its cached answer, so that a later
+// look that shows the answer shows them too.
+func (f *fastReads) saveNotices(key string, notices []storeNotice) {
+	path := filepath.Join(f.dir, key+".stale")
+	if len(notices) == 0 {
+		_ = os.Remove(path)
+		return
+	}
+	data, err := json.Marshal(notices)
+	if err != nil {
+		return
+	}
+	tmp := filepath.Join(f.dir, fmt.Sprintf("%s.stale.%d.tmp", key, os.Getpid()))
+	if os.WriteFile(tmp, data, 0o600) == nil {
+		_ = os.Rename(tmp, path)
+	}
+}
+
 // answer returns a finished read; a failed one falls back to its last good
 // answer (marked updating), so a passing failure does not empty a section.
 func (f *fastReads) answer(args []string, p *pendingRead) ([]byte, error) {
 	if p.err == nil {
-		return p.data, nil
+		return p.data, withStale(p.stale)
 	}
 	if errors.Is(p.err, errUpdating) {
 		return f.stale(args, errUpdating)
@@ -230,7 +371,11 @@ func (f *fastReads) stale(args []string, miss error) ([]byte, error) {
 	f.missed = append(f.missed, strings.Join(args, " "))
 	f.mu.Unlock()
 	if data, err := os.ReadFile(filepath.Join(f.dir, readKey(args)+".json")); err == nil {
-		return data, nil
+		var notices []storeNotice
+		if saved, err := os.ReadFile(filepath.Join(f.dir, readKey(args)+".stale")); err == nil {
+			_ = json.Unmarshal(saved, &notices)
+		}
+		return data, withStale(notices)
 	}
 	return nil, miss
 }
@@ -1533,6 +1678,9 @@ func (c *composer) compose(now time.Time, owner, reader, group string) document 
 		Sections: []section{}, CaughtUp: "You are caught up.",
 		Limited: len(c.errs) != 0, LimitedReason: strings.Join(c.errs, "\n"),
 	}
+	if line := c.staleLine(); line != "" {
+		doc.Limited, doc.LimitedReason = true, strings.Join(append([]string{line}, c.errs...), "\n")
+	}
 	if doc.Limited {
 		doc.CaughtUp = ""
 	}
@@ -2068,17 +2216,30 @@ func selfID(calls func(...string) ([]byte, error)) string {
 	return profile.Profile.ID
 }
 
+// runnerLimit bounds one command the page reads.
+var runnerLimit = time.Minute
+
 func runner(args ...string) ([]byte, error) {
-	limit := time.Minute
+	limit := runnerLimit
 	if len(os.Args) > 1 && os.Args[1] == "install" {
 		limit = 10 * time.Minute // on a new computer the first call builds its command
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bashyBinary(), args...)
+	if runtime.GOOS != "windows" {
+		// Ask it to stop first: it then ends git and any credential helper it
+		// started. It is killed if it is still there after the wait.
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.WaitDelay = 5 * time.Second
+	}
 	if len(os.Args) < 2 || (os.Args[1] != "install" && os.Args[1] != "refresh") {
 		// The page does not wait for a command that must be built first.
 		cmd.Env = append(os.Environ(), "BASHY_ADAPTER_BUILD_NOWAIT=1")
+	}
+	var stderr bytes.Buffer
+	if reportsStores(args) {
+		cmd.Stderr = &stderr
 	}
 	b, err := cmd.Output()
 	if ctx.Err() != nil {
@@ -2088,8 +2249,17 @@ func runner(args ...string) ([]byte, error) {
 	if errors.As(err, &exit) && exit.ExitCode() == 75 {
 		return nil, errUpdating
 	}
-	if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
+	notices, rest := splitStoreNotices(stderr.Bytes())
+	if errors.As(err, &exit) {
+		if !reportsStores(args) {
+			rest = string(exit.Stderr)
+		}
+		if rest = strings.TrimSpace(rest); rest != "" {
+			err = fmt.Errorf("%w: %s", err, rest)
+		}
+	}
+	if err == nil {
+		err = withStale(notices)
 	}
 	return b, err
 }
