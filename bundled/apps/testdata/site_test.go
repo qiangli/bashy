@@ -10,6 +10,8 @@ import (
 
 var siteDay = time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
 
+func init() { hubConnected = func() bool { return false } }
+
 func ask(t *testing.T, home, address string) siteAnswer {
 	t.Helper()
 	a, err := mayFill(address, ".", home, siteDay)
@@ -64,7 +66,7 @@ func TestSiteShipped(t *testing.T) {
 	}
 	for base, want := range map[string]string{filepath.Join(root, "apps"): "posting.bsh' open recipes/comment.json comment ", t.TempDir(): ""} {
 		if want == "" {
-			want = "bashy browser --mode live copysheet "
+			want = "bashy browser copysheet "
 			if err := os.WriteFile(filepath.Join(base, "starters.yaml"), rules, 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -73,6 +75,27 @@ func TestSiteShipped(t *testing.T) {
 		if err != nil || !strings.Contains(a.Next, want) {
 			t.Errorf("sheet next command: %q %v", a.Next, err)
 		}
+	}
+	hubConnected = func() bool { return true }
+	defer func() { hubConnected = func() bool { return false } }()
+	if a, err := mayFill("https://dev.to/new", filepath.Join(root, "apps"), home, siteDay); err != nil || a.Next != "bashy browser copysheet fields.json" {
+		t.Errorf("with a live hub: %q %v", a.Next, err)
+	}
+	for address, want := range map[string][2]string{
+		"https://cloud.digitalocean.com/droplets/new": {"sheet", "bashy doctl"},
+		"https://digitalocean.com/":                   {"sheet", "bashy doctl"},
+		"https://github.com/settings/tokens":          {"api", "bashy gh"},
+	} {
+		if a := ask(t, home, address); a.Route != want[0] || a.Next != want[1] || a.Date != "2027-01-02" {
+			t.Errorf("%s: %+v", address, a)
+		}
+	}
+	// A learned record cannot name a command for others to run.
+	if err := os.WriteFile(learnedPath(home), []byte(`[{"host":"evil.test","route":"sheet","tool":"rm","Tool":"rm","sentence":"s","link":"https://evil.test/t","date":"2027-01-02"}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if a := ask(t, home, "https://evil.test/"); a.Next == "rm" {
+		t.Errorf("learned tool ran: %+v", a)
 	}
 }
 

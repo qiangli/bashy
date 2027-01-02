@@ -4257,6 +4257,9 @@ type siteRule struct {
 	Date     string `json:"date" yaml:"date"`
 	Agent    string `json:"agent,omitempty" yaml:"-"`
 	Mine     bool   `json:"mine,omitempty" yaml:"-"`
+	// Tool is the site's official tool. Shipped records only: a learned
+	// record must not hand other agents a command to run.
+	Tool string `json:"-" yaml:"tool"`
 }
 
 type siteAnswer struct {
@@ -4272,6 +4275,21 @@ type siteAnswer struct {
 }
 
 const siteRuleDays = 90
+
+// hubConnected: with a live hub, copysheet opens beside the page.
+var hubConnected = func() bool {
+	bashy := os.Getenv("BASHY_SELF")
+	if bashy == "" {
+		bashy = "bashy"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var st struct {
+		Connected bool `json:"extension_connected"`
+	}
+	out, err := exec.CommandContext(ctx, bashy, "browser", "--mode", "live", "--json", "status").Output()
+	return err == nil && json.Unmarshal(out, &st) == nil && st.Connected
+}
 
 var routeStrict = map[string]int{"fill": 1, "api": 2, "sheet": 3}
 
@@ -4341,8 +4359,11 @@ func mayFill(raw, base, home string, today time.Time) (siteAnswer, error) {
 		}
 	}
 	disagree := slices.ContainsFunc(fresh, func(r siteRule) bool { return r.Route != fresh[0].Route })
-	candidates := fresh
+	candidates, tool := fresh, ""
 	for _, r := range shipped.Sites {
+		if r.covers(h) && r.Tool != "" {
+			tool = r.Tool
+		}
 		switch {
 		case !r.covers(h):
 		case r.old(today) && r.Route != "sheet":
@@ -4381,11 +4402,14 @@ func mayFill(raw, base, home string, today time.Time) (siteAnswer, error) {
 			"Save what you found (fill needs a sentence and a link on the same site): " + save,
 		}
 	}
-	switch a.Route {
-	case "fill":
+	switch {
+	case a.Route == "fill":
 		a.Next = "bashy browser --mode live --url " + shellQuote(h) + " type 'SELECTOR' 'TEXT'"
 		a.Steps = append(a.Steps, "Fill the form, then stop. The person checks it and presses Submit or Publish.")
-	case "api":
+	case tool != "":
+		a.Next = tool
+		a.Steps = append(a.Steps, "Use the official tool; do not type into the site's pages.")
+	case a.Route == "api":
 		a.Next = "bashy apps search " + shellQuote(h+" API")
 		a.Steps = append(a.Steps, "Use the site's API; do not type into its pages.")
 	default:
@@ -4393,8 +4417,8 @@ func mayFill(raw, base, home string, today time.Time) (siteAnswer, error) {
 		if err != nil {
 			return a, err
 		}
-		if _, err := os.Stat(posting); err != nil { // not shipped with every bashy
-			a.Next = "bashy browser --mode live copysheet fields.json"
+		if _, err := os.Stat(posting); err != nil || hubConnected() { // posting is not shipped with every bashy
+			a.Next = "bashy browser copysheet fields.json"
 			fields, _ := json.Marshal(map[string]any{"title": "Paste into " + h, "fields": []map[string]string{{"label": "Text", "value": "THE TEXT TO POST"}}})
 			a.Steps = append(a.Steps, "First write fields.json: "+string(fields),
 				"The person opens "+raw+" beside the sheet, pastes and submits.")
@@ -4404,7 +4428,7 @@ func mayFill(raw, base, home string, today time.Time) (siteAnswer, error) {
 		draft, _ := json.Marshal(map[string]string{"page": raw, "text": "THE TEXT TO POST"})
 		a.Steps = append(a.Steps, "First write draft.json: "+string(draft),
 			"The site and the sheet open side by side; the person pastes and submits.",
-			"That command needs POSTING_OWNER=true from the owner's host. Without it, use: bashy browser --mode live copysheet fields.json")
+			"That command needs POSTING_OWNER=true from the owner's host. Without it, use: bashy browser copysheet fields.json")
 	}
 	return a, nil
 }
