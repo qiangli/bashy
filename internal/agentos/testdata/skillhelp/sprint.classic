@@ -278,6 +278,7 @@ Available Commands:
   transfer         Offer all your open supervision seats to a Brief member, or confirm reading the brief
   unlink           Remove a linked weave run from a sprint — the inverse of `sprint link`
   untrack          Remove a repo todo store from the sprint's derived story index
+  visibility       Mark a sprint or a story public or private for the "Show private" switch
   wait             Wait for a new sprint thread event
   wait             Block until the next event on the sprint card, print one line, exit
   who              Who is working on what, per repo, across every sprint
