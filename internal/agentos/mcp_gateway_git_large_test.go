@@ -24,16 +24,48 @@ func init() {
 		if name == "" {
 			return
 		}
-		var use syscall.Rusage
-		if syscall.Getrusage(syscall.RUSAGE_SELF, &use) != nil {
+		peak, ok := gatewayChildPeak()
+		if !ok {
 			return
-		}
-		peak := int64(use.Maxrss)
-		if runtime.GOOS != "darwin" {
-			peak <<= 10 // kilobytes everywhere but there
 		}
 		_ = os.WriteFile(name, []byte(strconv.FormatInt(peak, 10)), 0600)
 	}
+}
+
+// gatewayChildPeak is the most memory this program has held, in bytes. On
+// Linux ru_maxrss outlives exec: a child would still report the peak of the
+// test that started it, fixture and all. VmHWM counts from the exec, so there
+// the child reads its own. Without that line it leaves no measure, and the
+// test says so, instead of one that is not the child's.
+func gatewayChildPeak() (int64, bool) {
+	if runtime.GOOS == "linux" {
+		status, err := os.ReadFile("/proc/self/status")
+		if err != nil {
+			return 0, false
+		}
+		for _, line := range strings.Split(string(status), "\n") {
+			rest, found := strings.CutPrefix(line, "VmHWM:")
+			if !found {
+				continue
+			}
+			f := strings.Fields(rest)
+			if len(f) != 2 || f[1] != "kB" {
+				return 0, false
+			}
+			kb, err := strconv.ParseInt(f[0], 10, 64)
+			return kb << 10, err == nil
+		}
+		return 0, false
+	}
+	var use syscall.Rusage
+	if syscall.Getrusage(syscall.RUSAGE_SELF, &use) != nil {
+		return 0, false
+	}
+	peak := int64(use.Maxrss)
+	if runtime.GOOS != "darwin" {
+		peak <<= 10 // kilobytes everywhere but there
+	}
+	return peak, true
 }
 
 // TestGatewayLargeFileChild asks through the gateway for a repository in

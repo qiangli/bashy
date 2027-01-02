@@ -277,6 +277,8 @@ func TestSelfInstallRepairsOnlyWhatIsMissing(t *testing.T) {
 		home = t.TempDir()
 		t.Setenv("BASHY_HOME", home)
 		t.Setenv("BASHY_FLEET_DIR", filepath.Join(home, "fleet"))
+		// The apps are the ones written below this fleet folder, not the host's.
+		t.Setenv("BASHY_APPS_DIR", "")
 		t.Setenv("BASHY_SCHEDULE_STATE", "")
 		files := map[string]string{selfDefaultsScript: "old"}
 		for _, name := range []string{"bashy-defaults", "today", "tasks", "media", "club"} {

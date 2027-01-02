@@ -105,6 +105,9 @@ func TestGuardSandbox_NamedMachine(t *testing.T) {
 
 func TestGuardOllama_DefaultInstance(t *testing.T) {
 	setupIsolatedCoord(t)
+	// The test claims the default instance; a host that names another one
+	// (OLLAMA_HOST) must not move the guard away from it.
+	t.Setenv("OLLAMA_HOST", "")
 	t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/holder-agent")
 	t.Setenv("BASHY_EPISODE", "ep-holder")
 
@@ -303,6 +306,10 @@ func TestGuardSandbox_PayloadArgumentsCannotRedirectTheClaim(t *testing.T) {
 
 func TestGuardEngine_Aliases(t *testing.T) {
 	setupIsolatedCoord(t)
+	// The test claims the default instances; the host's own choice of engine
+	// must not move the guard away from them.
+	t.Setenv("OLLAMA_HOST", "")
+	t.Setenv("CONTAINER_CONNECTION", "")
 	t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/holder-agent")
 	t.Setenv("BASHY_EPISODE", "ep-holder")
 
