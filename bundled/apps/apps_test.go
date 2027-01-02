@@ -85,14 +85,12 @@ func TestGoFence(t *testing.T) {
 	}
 	dir := t.TempDir()
 	files := map[string][]byte{"main.go": raw[start : start+end]}
-	for _, name := range []string{"testdata/engine_test.go", "go.mod", "go.sum", "sources.yaml", "starters.yaml"} {
+	for _, name := range []string{"testdata/engine_test.go", "testdata/site_test.go", "go.mod", "go.sum", "sources.yaml", "starters.yaml"} {
 		b, e := os.ReadFile(name)
 		if e != nil {
 			t.Fatal(e)
 		}
-		if name == "testdata/engine_test.go" {
-			name = "engine_test.go"
-		}
+		name = strings.TrimPrefix(name, "testdata/")
 		files[name] = b
 	}
 	for name, b := range files {
