@@ -2380,7 +2380,7 @@ PASS TestRoomNeverShowsDirectChatLines
 exit: 0
 
 ### A-239
-A room agent's turn is one separate local turn built only from that room's transcript: never steered into a live 1:1 session, never carrying the private chat's memory. Before the first send the room page shows a plain visible notice that its agents start fresh, without the 1:1 memory.
+A started copy in a group is one separate local turn built only from that room's transcript, never carrying the private 1:1 chat's memory; for the owner of this computer, an addressed agent with a running session that can take messages receives the group message there (A-275) and answers with what it already knows, while private 1:1 chats are not copied in. Before the first send the room page shows a plain visible notice stating that a running agent answers with what it already knows, an offline one starts fresh, and private 1:1 chats are not copied in.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestRoomTurnBuiltFromRoomTranscriptOnly
 PASS TestRoomTurnBuiltFromRoomTranscriptOnly
@@ -2505,7 +2505,7 @@ PASS TestGroupVendorArguments
 exit: 0
 
 ### A-250
-Before sending to a group the page says “Agents start fresh here and do not get your private 1:1 chats.” and shows “Agents here read and answer. To have work done, write to one agent.”
+Before sending to a group the page says “A running agent answers with what it already knows; an offline agent starts fresh. Your private 1:1 chats are not copied in.” and shows “Agents here read and answer. To have work done, write to one agent.”
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomFreshAgentsNotice
 PASS TestDOMRoomFreshAgentsNotice
@@ -2715,5 +2715,75 @@ $ session gotest github.com/qiangli/yoke/pkg/meet TestRoomAgentReplyStartsNoOthe
 PASS TestRoomAgentReplyStartsNoOtherAgent
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomMentionNote
 PASS TestDOMRoomMentionNote
+```
+exit: 0
+
+## Group delivery to running sessions
+
+### A-275
+When the computer owner sends a message in a group and an addressed To agent has a running session that can take messages, the group message is delivered once to that running session through the same delivery as one-to-one mail, naming the group and the one reply command tied to that message (`--reply-to`), instructing it not to put anything from private chats into the group and not to agree to work without a record. No second copy is started. While waiting, the group shows the waiting state, and when the session answers into that group its reply appears under its name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupRunningSessionGetsMessageOnce
+PASS TestGroupRunningSessionGetsMessageOnce
+```
+exit: 0
+
+### A-276
+When an addressed To agent has no running session that can take messages, the started read-only copy gets only its display name, its agent id, its role and current sprint number or story id (no free-form task or sprint titles), and the line "You are a fresh session of NAME; say so if you do not know something." It may read and answer only, without 1:1 chat memory.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupFreshCopyKnowsIdentity
+PASS TestGroupFreshCopyKnowsIdentity
+```
+exit: 0
+
+### A-277
+Text from a group is mail, never an approval and never more rights than the group gives. Only the person's own messages are delivered as the person's; an agent's text in a group never starts a copy or steers another agent's running session, who may read does not grow, and the group a session may answer in is fixed by the message it got.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupAgentTextStartsNobody
+PASS TestGroupAgentTextStartsNobody
+```
+exit: 0
+
+### A-278
+Delivering a group message into an owner's running session is allowed only for the owner of this computer, never for another member or a visitor. Non-owners keep read-only fresh copies and never reach the running session.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupNonOwnerNeverReachesRunningSession
+PASS TestGroupNonOwnerNeverReachesRunningSession
+```
+exit: 0
+
+### A-279
+When two agents are addressed in To, each gets the message at most once according to its own session state (running session or fresh copy with its own identity), keeps it as unread mail until it has answered, and answers under its own name.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupTwoAddressedAgents
+PASS TestGroupTwoAddressedAgents
+```
+exit: 0
+
+### A-280
+Every addressed agent keeps a group message as unread mail until it has answered, so nothing stays only in the group. When a running session receives the message and ends before answering, no second copy is started and the message remains unread mail for that agent.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupAgentEndsBeforeAnswering
+PASS TestGroupAgentEndsBeforeAnswering
+```
+exit: 0
+
+### A-281
+An answer in a group is tied to the room, the agent, and the exact message it answers; answering one question never clears another, including newer mail. Delivery uses the steer receipt to keep queued, handed-over unconfirmed, answered, and failed distinct. One failed agent never hides another still waiting, and a late answer still arrives.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupTwoQuestionsReplyTiedToMessage
+PASS TestGroupTwoQuestionsReplyTiedToMessage
+```
+exit: 0
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestGroupDeliveryStatesAndMixedFailureLateAnswer
+PASS TestGroupDeliveryStatesAndMixedFailureLateAnswer
+```
+exit: 0
+
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMGroupMixedFailureAndDeliveryStates
+PASS TestDOMGroupMixedFailureAndDeliveryStates
 ```
 exit: 0
