@@ -19,6 +19,7 @@ import (
 
 	"github.com/qiangli/bashy/internal/installpair"
 	"github.com/qiangli/yoke/pkg/binmgr"
+	"github.com/qiangli/yoke/pkg/src"
 )
 
 func requiredProductMemberNames() []string {
@@ -133,6 +134,7 @@ func installProduct(ctx context.Context, members map[string]string, target strin
 		if err != nil {
 			return err
 		}
+		selfRefreshSrcBeforeRestart(ctx, members[binmgr.BinaryName("bashy")], stderr)
 		child := exec.CommandContext(ctx, outpost, "--host", addr, "upgrade", "--local", archive, "--sha256", sum, "--force")
 		child.Stdout, child.Stderr = stdout, stderr
 		if err := child.Run(); err != nil {
@@ -140,6 +142,7 @@ func installProduct(ctx context.Context, members map[string]string, target strin
 		}
 		return os.WriteFile(marker, []byte("installer\n"), 0644)
 	}
+	selfRefreshSrcBeforeRestart(ctx, members[binmgr.BinaryName("bashy")], stderr)
 	if err := installProductFiles(members, target); err != nil {
 		return err
 	}
@@ -359,4 +362,26 @@ func matchingProductBanner(banner, version string) bool {
 		return strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(s), "v"), "-dev")
 	}
 	return normalize(stamp) != "" && normalize(stamp) == normalize(version)
+}
+
+// selfRefreshSrcLimit bounds the refresh an install waits for.
+const selfRefreshSrcLimit = 60 * time.Second
+
+// selfRefreshSrcBeforeRestart lets the new bashy move the source checkout to
+// its release before outpost and its services restart. Their first-use
+// refresh would otherwise do it while the restart kills them, and leave
+// .git/index.lock behind. Offline, refused or too slow: the install goes on.
+func selfRefreshSrcBeforeRestart(ctx context.Context, bashy string, stderr io.Writer) {
+	dir, err := src.CheckoutDestination(src.Home(), "bashy")
+	if err != nil || !isDirPath(filepath.Join(dir, ".git")) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, selfRefreshSrcLimit)
+	defer cancel()
+	child := exec.CommandContext(ctx, bashy, "self", "refresh-src")
+	child.Stdout, child.Stderr = stderr, stderr
+	child.WaitDelay = time.Second
+	if err := child.Run(); err != nil {
+		fmt.Fprintf(stderr, "source pin: not refreshed (%v); later: bashy self refresh-src\n", err)
+	}
 }
