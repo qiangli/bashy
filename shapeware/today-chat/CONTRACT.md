@@ -2631,3 +2631,39 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMClosedConversatio
 PASS TestDOMClosedConversation
 ```
 exit: 0
+
+## One Chat and Messages page for the owner
+
+“Local” in A-236 and A-239 describes where the room and the agent turn live. The owner can reach that same room from the computer, a paired phone or the hub. A-08 continues to reject relayed requests to the paired-device route. The hub uses its own signed-in delivery. A-252 and A-262 keep the way back even where a live terminal is unavailable. A-263 through A-266 use the same owner record everywhere.
+
+### A-267
+On the owner's directly paired phone, apply the existing chat rights to the same conversation list, history and groups. Reading requires chat read access. Creating a group, sending or renaming also requires write access. Pairing alone grants nothing. A visitor, an agent, a different person or a device without the right cannot see the owner's titles or messages or act on a conversation by ID. Terminal permission remains separate.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationPhoneRights
+PASS TestConversationPhoneRights
+```
+exit: 0
+
+### A-268
+Remove the phone while a conversation is open. End its live view at once, clear the private content on the connected page and refuse further reads, updates, sends, renames and reconnects. The owner's open computer page still works.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationPhoneRemoved
+PASS TestDOMConversationPhoneRemoved
+```
+exit: 0
+
+### A-269
+Through the hub, only the signed-in owner reaches that owner's conversations on the selected computer. Use the existing delivery and check access again on each action. Switching accounts or computers clears the old view. Keep the 32 KiB message and 64 KiB request body limits. Chat has no attachment control. When attachments come, the hub must refuse large files and media before sending.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationHubOwner
+PASS TestConversationHubOwner
+```
+exit: 0
+
+### A-270
+Draw and use the same Chat and Messages page on the computer, the directly paired phone and through the hub at 390 and 1280 pixels with equivalent owner rights. Compare direct chat, fresh To and Cc groups, replies, earlier messages, the list and its order, rename, closed history, participant links, named return after reload, drafts, sound and Posts. Groups read and answer only. Fail if a function is missing. The only exception is the live terminal through the hub. Its tab stays, explains where to open it and starts no stream. The directly paired phone has no such exception.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMChatMessagesParity
+PASS TestDOMChatMessagesParity
+```
+exit: 0
