@@ -117,7 +117,7 @@ func (r kbSessionPageReader) Recall(q recall.Query) ([]recall.Hit, error) {
 		return nil, err
 	}
 	pages = slices.DeleteFunc(pages, func(p *kb.Page) bool {
-		return p.Type == "rule" || p.RuleKey != "" || !slices.Contains(q.Forms, p.EffForm())
+		return kb.IsApprovalRule(p) || !slices.Contains(q.Forms, p.EffForm())
 	})
 	var out []recall.Hit
 	for _, h := range kb.Search(kb.VisibleAt(pages, tombs, time.Now()), kb.Query{Terms: kb.Terms(q.Text), K: q.K, All: true}) {
