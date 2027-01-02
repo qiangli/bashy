@@ -69,6 +69,7 @@ paypal|out|it uses the PayPal service
 pdf|none|first-party door; the provider behind it is a separate command
 plan|none|first-party door; the provider behind it is a separate command
 planning|none|first-party code without outside parts
+posting|record|docs/example-licence-records.md
 professional|none|first-party starter app, served on this computer
 record|record|docs/example-licence-records.md
 release-mirror|none|it serves the releases of bashy
