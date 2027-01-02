@@ -228,6 +228,10 @@ assistant, call the local MCP tool `bashy` with
 `{"script":"printf 'Bashy connected\\n'"}` and check for exit code 0 and
 `Bashy connected` on stdout.
 
+**Sharing a Windows PC?** Leave the other person’s Outpost running. Sign in to Windows as yourself and run `whoami.exe` in PowerShell. In a fresh Codex session, ask the local Bashy tool to run `whoami.exe` too. If the Windows accounts differ, stop before opening files and ask the administrator for help.
+
+**Only need the local Bashy tool in Codex?** Run `bashy install-agent codex --mcp` and start a fresh session. If the connection test above prints `Bashy connected` and exits with code 0, try your first local task. You can keep your shell. The full check (`bashy install-agent codex --all --check`) can still exit with code 1 when it reports `mcp: wired` but the shell, hooks or skill are missing.
+
 ## bootstrap
 
 Step 4 (b only). Register the Outpost supervisor from the installed executable.
