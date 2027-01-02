@@ -2735,24 +2735,39 @@ func TestTodayGaugeSnapshot(t *testing.T) {
 
 // A command that ran past the limit is asked to stop, not killed, so that bashy
 // can end git and its credential helpers with it.
+//
+// On a busy computer the limit can pass before the fake has installed its trap,
+// and the request then simply ends the shell. The fake says when it is ready;
+// an attempt where it was not is repeated with a longer limit.
 func TestRunnerAsksALateCommandToStop(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no stop signal")
 	}
 	dir := t.TempDir()
-	stopped, fake := filepath.Join(dir, "stopped"), filepath.Join(dir, "fake-bashy")
-	script := "#!/bin/sh\ntrap 'echo x >\"" + stopped + "\"; kill $!; exit 1' TERM\nsleep 20 >/dev/null 2>&1 &\nwait\n"
+	ready, stopped, fake := filepath.Join(dir, "ready"), filepath.Join(dir, "stopped"), filepath.Join(dir, "fake-bashy")
+	script := "#!/bin/sh\ntrap 'echo x >\"" + stopped + "\"; kill $!; exit 1' TERM\necho x >\"" + ready + "\"\nsleep 20 >/dev/null 2>&1 &\nwait\n"
 	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("BASHY_SELF", fake)
 	prev := runnerLimit
-	runnerLimit = time.Second
 	defer func() { runnerLimit = prev }()
-	if _, err := runner("inbox"); err == nil {
-		t.Fatal("want the timeout reported")
+	limits := []time.Duration{time.Second, 4 * time.Second, 15 * time.Second}
+	for _, limit := range limits {
+		runnerLimit = limit
+		if _, err := runner("inbox"); err == nil {
+			t.Fatal("want the timeout reported")
+		}
+		if _, err := os.Stat(ready); errors.Is(err, os.ErrNotExist) {
+			t.Logf("the command was not ready within %v", limit)
+			continue
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(stopped); err != nil {
+			t.Fatalf("the command was not asked to stop: %v", err)
+		}
+		return
 	}
-	if _, err := os.Stat(stopped); err != nil {
-		t.Fatalf("the command was not asked to stop: %v", err)
-	}
+	t.Fatalf("the command was never ready, with limits %v", limits)
 }
