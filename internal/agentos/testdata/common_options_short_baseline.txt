@@ -1,6 +1,7 @@
 adapter add	-f	--file
 agent add	-f	--file
 agents add	-f	--file
+app run	-y	--yes
 arch	-V	--version
 arch	-h	--help
 at	-V	--version
