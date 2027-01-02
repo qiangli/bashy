@@ -609,8 +609,8 @@ exit: 0
 ### A-73
 A session started by an agent carries its own name or none, at a one-shot start, an interactive start and a team session start. Started with a name, it posts under that name and is not its starter at the starter's seat; started without one, it carries the one name of A-74 and nothing of its starter. The person's name passes unchanged.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/chat TestStartedSessionCarriesItsOwnNameOrNone && session gotest github.com/qiangli/yoke/pkg/chat TestStartedAgentSpeaksAndSitsAsItself
-PASS TestStartedSessionCarriesItsOwnNameOrNone
+$ session gotest github.com/qiangli/yoke/pkg/chat TestStartedSessionCarriesItsOwnNameOrNone
+$ session gotest github.com/qiangli/yoke/pkg/chat TestStartedAgentSpeaksAndSitsAsItself
 PASS TestStartedAgentSpeaksAndSitsAsItself
 ```
 exit: 0
@@ -618,8 +618,8 @@ exit: 0
 ### A-74
 A session that an agent starts without a name is never taken for the person. It is the agent `unnamed-agent` to the caller resolvers, contacts, secrets, the knowledge base and the board, and nothing is held under that name: a seat, a contact rule (also one for every agent), a claim and a restricted value recorded for it stay closed, and rosters and contact rules refuse the name. A person who starts a tool without a name gets no name added.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/chat TestSessionStartedWithoutANameIsNeverThePerson && session gotest github.com/qiangli/yoke/pkg/chat TestPersonStartingABareToolIsUnchanged
-PASS TestSessionStartedWithoutANameIsNeverThePerson
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSessionStartedWithoutANameIsNeverThePerson
+$ session gotest github.com/qiangli/yoke/pkg/chat TestPersonStartingABareToolIsUnchanged
 PASS TestPersonStartingABareToolIsUnchanged
 ```
 exit: 0
@@ -627,10 +627,10 @@ exit: 0
 ### A-75
 Every start builds the started session's names with the one function of A-73: a sprint worker, its successor after a takeover, a gateway worker and a background run carry their own name or the one name of A-74, and nothing of their starter in `BASHY_AGENT`, `BASHY_AGENT_ID`, `WEAVE_AGENT`, `WEAVE_CONDUCTOR`, `BASHY_PRINCIPAL`, the instance or the session claim.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/agentlaunch TestStartedSessionNameAtEveryStart && session gotest github.com/qiangli/yoke/pkg/weave TestWeaveChildEnvDropsLauncherBashyAgentWithoutWorkerIdentity && session gotest github.com/qiangli/yoke/pkg/cligw TestEveryOtherStartDropsTheStarterName && session gotest github.com/qiangli/yoke/pkg/sdlc TestBackgroundStartDropsTheStarterName
-PASS TestStartedSessionNameAtEveryStart
-PASS TestWeaveChildEnvDropsLauncherBashyAgentWithoutWorkerIdentity
-PASS TestEveryOtherStartDropsTheStarterName
+$ session gotest github.com/qiangli/yoke/pkg/agentlaunch TestStartedSessionNameAtEveryStart
+$ session gotest github.com/qiangli/yoke/pkg/weave TestWeaveChildEnvDropsLauncherBashyAgentWithoutWorkerIdentity
+$ session gotest github.com/qiangli/yoke/pkg/cligw TestEveryOtherStartDropsTheStarterName
+$ session gotest github.com/qiangli/yoke/pkg/sdlc TestBackgroundStartDropsTheStarterName
 PASS TestBackgroundStartDropsTheStarterName
 ```
 exit: 0
@@ -638,8 +638,8 @@ exit: 0
 ### A-76
 The contact scope applies to a caller that is an agent by any signal: `BASHY_AGENT`, another name variable, an agent `BASHY_PRINCIPAL`, an instance or a detected harness. Such a caller reaches only the contacts a rule opens to it and cannot run the owner commands. A person at their own terminal, with no agent signal, stays unrestricted.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/contacts/book TestScopeAgentIsNamedByAnyAgentSignal && session gotest github.com/qiangli/yoke/pkg/contacts TestContactBook
-PASS TestScopeAgentIsNamedByAnyAgentSignal
+$ session gotest github.com/qiangli/yoke/pkg/contacts/book TestScopeAgentIsNamedByAnyAgentSignal
+$ session gotest github.com/qiangli/yoke/pkg/contacts TestContactBook
 PASS TestContactBook
 ```
 exit: 0
@@ -647,9 +647,9 @@ exit: 0
 ### A-77
 Nothing is taken or read under the one name of A-74: sprint take and story claim refuse it as an owner, the lease token saved under it is not read by a name match, and the inbox is not read under it, also when the name is registered as an agent or given by hand. `agent add` refuses it as a name, a nickname or an alias, typed or imported. Each refusal says how to start the session with a name of its own.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/weave TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne && session gotest github.com/qiangli/yoke/pkg/inboxcmd TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne && session gotest github.com/qiangli/yoke/pkg/fleet TestAgentAddRefusesTheNameOfASessionStartedWithoutOne
-PASS TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne
-PASS TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne
+$ session gotest github.com/qiangli/yoke/pkg/weave TestNothingIsTakenUnderTheNameOfASessionStartedWithoutOne
+$ session gotest github.com/qiangli/yoke/pkg/inboxcmd TestInboxIsNotReadUnderTheNameOfASessionStartedWithoutOne
+$ session gotest github.com/qiangli/yoke/pkg/fleet TestAgentAddRefusesTheNameOfASessionStartedWithoutOne
 PASS TestAgentAddRefusesTheNameOfASessionStartedWithoutOne
 ```
 exit: 0
@@ -657,12 +657,12 @@ exit: 0
 ### A-78
 A session started through chat (a one-shot, an interactive session, a team or standing session) has an episode of its own in `BASHY_EPISODE` and its starter's in `BASHY_PARENT_EPISODE`, as a sprint worker has. It is not its starter to a holder comparison that accepts an equal episode, also when it is started under its starter's own name. Only a session that is opened again keeps its episode whoever starts it: a session with an instance has the episode of that instance, and a standing session restored under its name has the episode of that name. Every other start gets a fresh episode: a one-shot and a team session are never resumed, so two of them under one name are two holders, whoever starts them. Whatever the start, an episode that would equal the starter's is replaced by a fresh one.
 ```console
-$ session gotest github.com/qiangli/yoke/pkg/chat TestStartedSessionHasItsOwnEpisode && session gotest github.com/qiangli/yoke/pkg/chat TestResumedSessionKeepsItsOwnEpisode && session gotest github.com/qiangli/yoke/pkg/chat TestSessionsOfOneNameAreSeparateHolders && session gotest github.com/qiangli/yoke/pkg/chat TestSessionStartedUnderItsStartersNameIsNotItsStarter && session gotest github.com/qiangli/yoke/pkg/policy/coord TestStartedEnvGivesAnEpisodeOfItsOwn && session gotest github.com/qiangli/yoke/pkg/policy/coord TestStartedEnvNeverGivesTheStartersEpisode
-PASS TestStartedSessionHasItsOwnEpisode
-PASS TestResumedSessionKeepsItsOwnEpisode
-PASS TestSessionsOfOneNameAreSeparateHolders
-PASS TestSessionStartedUnderItsStartersNameIsNotItsStarter
-PASS TestStartedEnvGivesAnEpisodeOfItsOwn
+$ session gotest github.com/qiangli/yoke/pkg/chat TestStartedSessionHasItsOwnEpisode
+$ session gotest github.com/qiangli/yoke/pkg/chat TestResumedSessionKeepsItsOwnEpisode
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSessionsOfOneNameAreSeparateHolders
+$ session gotest github.com/qiangli/yoke/pkg/chat TestSessionStartedUnderItsStartersNameIsNotItsStarter
+$ session gotest github.com/qiangli/yoke/pkg/policy/coord TestStartedEnvGivesAnEpisodeOfItsOwn
+$ session gotest github.com/qiangli/yoke/pkg/policy/coord TestStartedEnvNeverGivesTheStartersEpisode
 PASS TestStartedEnvNeverGivesTheStartersEpisode
 ```
 exit: 0
