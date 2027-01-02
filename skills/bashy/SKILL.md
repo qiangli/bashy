@@ -79,6 +79,12 @@ Look it up, then ask, and only then decide. A guess that turns out wrong costs m
 
 Technical choices stay yours. Say what you checked, and say so when you are still not sure.
 
+## Websites
+
+- Before you fill or post anything on a website, ask `bashy apps may-fill URL --json`.
+- `fill`: fill it, then stop; the person checks and presses Submit or Publish.
+- `sheet` (also any unknown, old or disputed site) or `api`: do not type into the site; run its `next_command`.
+
 ## When a person reads it
 
 This holds for a personal assistant and for every agent that answers a person. Text for another agent stays exact and complete.
