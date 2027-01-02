@@ -177,7 +177,14 @@ func refreshSrcPin(home string, w io.Writer) (string, error) {
 	if action == srcPinSkip || action == srcPinCurrent {
 		return action, nil
 	}
+	lockedIndex := filepath.Join(dir, ".git", "index.lock")
 	refused := func(why string) (string, error) {
+		if _, err := os.Lstat(lockedIndex); err == nil {
+			// bashy never removes a git lock: a living git may hold it.
+			return srcPinRefuse, fmt.Errorf("source checkout %s is not at this release (%s) and was not refreshed: %s exists. "+
+				"To refresh it: when no git or bashy process works in %s, remove %s, then run `bashy src upgrade bashy %s`",
+				dir, shortSHA12(f.Release), lockedIndex, dir, lockedIndex, f.Release)
+		}
 		return srcPinRefuse, fmt.Errorf("source checkout %s is not at this release (%s) and was not refreshed: %s. "+
 			"Adapters and default commands may not match this binary. "+
 			"To refresh it: commit or discard your changes there, then run `bashy src upgrade bashy %s`; "+
@@ -222,6 +229,9 @@ func refreshSrcPin(home string, w io.Writer) (string, error) {
 	}
 	if w != nil {
 		fmt.Fprintf(w, "bashy: refreshing the source checkout %s to this release (%s -> %s)\n", dir, shortSHA12(f.Pristine), shortSHA12(f.Release))
+	}
+	if _, err := os.Lstat(lockedIndex); err == nil {
+		return refused("")
 	}
 	if err := srcPinUpgradeFunc(home, f.Release); err != nil {
 		return refused(err.Error())
