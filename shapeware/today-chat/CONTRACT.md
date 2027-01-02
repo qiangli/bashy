@@ -2687,3 +2687,17 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMChatFileRefused
 PASS TestDOMChatFileRefused
 ```
 exit: 0
+
+## Unread and @name in conversations
+
+### A-273
+A conversation with something new from another speaker since the owner last opened it is bold in Messages and in the Chat list. Opening it ends that on every device of the owner, because the mark is kept on the computer, not in the browser. The owner's own last message is not new. The read right is enough to mark one read; a device without the right, another person, a foreign Origin and an ID that is not the owner's mark nothing. `bashy meet conversations` shows unread and `bashy meet conversations read ID` clears it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestConversationUnread
+PASS TestConversationUnread
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationUnread
+PASS TestConversationUnread
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnread
+PASS TestDOMConversationUnread
+```
+exit: 0
