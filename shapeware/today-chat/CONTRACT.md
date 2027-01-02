@@ -2593,7 +2593,7 @@ PASS TestDOMGroupWritingAndTimeout
 exit: 0
 
 ### A-262
-From a group, tapping an agent's name keeps “Back to the meeting” visible in that agent's Chat and Terminal, including when no terminal is available. One tap returns to the exact group after a reload too. The drafts stay separate. Choosing an agent manually clears the link. Check at 390 and 1280 pixels.
+From a group, tapping an agent's name keeps “Back to the meeting” and the meeting’s short title visible in that agent's Chat and Terminal, including when no terminal is available. One tap returns to the exact group after a reload too. The drafts stay separate. Choosing an agent manually clears the link. Check at 390 and 1280 pixels.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMBackToMeeting
 PASS TestDOMBackToMeeting
@@ -2601,7 +2601,7 @@ PASS TestDOMBackToMeeting
 exit: 0
 
 ### A-263
-The owner can list local direct chats and group conversations together with bashy meet conversations --json. One record per conversation in last-message order, newest first, carries a stable ID, title, recipients, last activity and closed state. Two groups with the same people keep distinct IDs. A short first question supplies the title, falling back to the names.
+The owner can list local direct chats and group conversations together with bashy meet conversations --json. Only direct chats from this owner’s own history belong in that list. The page and command use the same record. One record per conversation in last-message order, newest first, carries a stable ID, title, recipients, last activity and closed state. Two groups with the same people keep distinct IDs. A short first question supplies the title, falling back to the names.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestConversationList
 PASS TestConversationList
