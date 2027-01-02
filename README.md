@@ -80,6 +80,8 @@ what is verified, what should work, and what won't yet, with the evidence for
 each: **[docs/vendor-integration-status.md](docs/vendor-integration-status.md)**.
 The products themselves: [docs/vendor-agent-tools-by-surface.md](docs/vendor-agent-tools-by-surface.md).
 
+**What can it do in your own browser?** Fill forms while keeping secrets private, put a page and copy sheet side by side, read signed-in pages, and leave Submit to you: **[docs/browser-features.md](docs/browser-features.md)**.
+
 **Prefer the terminal?** Paste one line (checksum-verified, into `~/.local/bin`, no sudo).
 Add `--service` / `-Service` to also run Outpost as an unpaired boot service. This uses `sudo` on macOS and Linux. On Windows, run the installer from an elevated PowerShell as the account that will run Outpost.
 

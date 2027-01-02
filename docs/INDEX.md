@@ -1,5 +1,6 @@
 # bashy docs index
 
+- [What Bashy can do in your own browser](browser-features.md) — one plain sentence, one example to ask your assistant, and the agent command for each browser and copy-sheet feature, plus three-line setup for Chrome and Edge and what Bashy never does.
 - [How chat and meet work](chat-meet-workflow.md) — the pieces, the chat paths, where the time goes, and what needs which outpost on; chat and meet exist for agents collaborating through bashy tools on outposts.
 - [dhnt and bashy with vendor agent tools: what is tested](vendor-integration-status.md) — verified, should work, won't work, per vendor and surface, with evidence (2026-12-09)
 - [Vendor agent tools by surface](vendor-agent-tools-by-surface.md) — Anthropic, OpenAI, Google, Meta Muse, OpenCode and Z.ai GLM across terminal, desktop, browser and mobile (2026-12-09)
