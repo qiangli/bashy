@@ -158,8 +158,8 @@ func TestMissingGoAdapterSourceReportsFailureWithUnderlyingText(t *testing.T) {
 	t.Setenv("BASHY_HOME", t.TempDir())
 	t.Setenv("BASHY_ADAPTER_CACHE", filepath.Join(t.TempDir(), "adapters"))
 	t.Setenv(adaptersRootEnv, "")
-	out, errText, code := captureCommandAdapterRun(t, "yoke", "schedule", "schedule", []string{"list", "--json"})
-	if code != 127 || out != "" || !strings.Contains(errText, "adapter yoke/schedule cannot be built") ||
+	out, errText, code := captureCommandAdapterRun(t, "yoke", "graph", "graph", []string{"list", "--json"})
+	if code != 127 || out != "" || !strings.Contains(errText, "adapter yoke/graph cannot be built") ||
 		!strings.Contains(errText, "bashy src fetch bashy") || !strings.Contains(errText, "underlying error:") {
 		t.Fatalf("missing source: code=%d stdout=%q stderr=%q", code, out, errText)
 	}
@@ -260,14 +260,14 @@ func TestCachedGoAdapterFailurePassesThrough(t *testing.T) {
 	t.Setenv(adaptersRootEnv, "")
 	cache := filepath.Join(home, "adapters")
 	t.Setenv(adapterCacheEnvKey, cache)
-	bin := filepath.Join(cache, "yoke", "schedule")
+	bin := filepath.Join(cache, "yoke", "graph")
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho adapter-failed >&2\nexit 7\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, errText, code := captureCommandAdapterRun(t, "yoke", "schedule", "schedule", nil)
+	out, errText, code := captureCommandAdapterRun(t, "yoke", "graph", "graph", nil)
 	if code != 7 || out != "" || errText != "adapter-failed\n" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errText)
 	}

@@ -23,8 +23,10 @@ import (
 	"github.com/qiangli/bash/interp"
 	"github.com/qiangli/bashy/internal/agentos/adapterembed"
 	"github.com/qiangli/bashy/internal/agentos/adapterembed/layout"
+	"github.com/qiangli/coreutils/pkg/schedule"
 	"github.com/qiangli/coreutils/tool"
 	"github.com/qiangli/yoke/pkg/artifact"
+	"github.com/qiangli/yoke/pkg/commandcobra"
 	"github.com/qiangli/yoke/pkg/shape/slot"
 	"github.com/qiangli/yoke/pkg/src"
 	"github.com/qiangli/yoke/pkg/telemetry"
@@ -416,6 +418,13 @@ func runCommandAdapter(folder, entry, invokedAs string, args []string) (code int
 	if guardErr != nil {
 		fmt.Fprintln(os.Stderr, guardErr)
 		return 126
+	}
+	// The scheduler is already linked for schemas and inspection. A fresh
+	// install must not compile it again; explicit sources, shapes and packs win.
+	if !activeSlot && folder == "yoke" && entry == "schedule" && os.Getenv(adaptersRootEnv) == "" {
+		leave := delegate.enter()
+		defer leave()
+		return commandcobra.RunCobraArgs(schedule.NewScheduleCmd(), args, "", nil)
 	}
 	key := folder + "/" + entry
 	if scratchAdapters[key] != nil && os.Getenv(adaptersRootEnv) == "" {

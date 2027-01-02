@@ -107,3 +107,13 @@ deletion, so none is part of this contract step.
     `yoke/dag` adapter does not.
   - `adaptKubeEnvironment` (kubectl path/env conversion) has no copy in
     `custom/kubectl`.
+
+## Schedule bootstrap exception (Sprint 1018)
+
+The default `schedule` front door uses its already-linked Coreutils command
+in process after shaped-slot and pack selection, unless an explicit adapter
+source root is set. This avoids compiling a second scheduler during first
+installation. It imports no command-folder package and uses the standalone
+adapter's common-options/exit-code runner and the existing delegation guard.
+Explicit adapter sources, registered commands, shaped slots and pack programs
+retain their precedence. No schedule service is started by this dispatch change.
