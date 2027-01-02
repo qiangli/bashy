@@ -43,6 +43,12 @@ func testPreferredWish(t *testing.T, user string) {
 	home := t.TempDir()
 	t.Setenv("BASHY_HOME", home)
 	t.Setenv("HOME", home)
+	// The one check is plain sh. Without a runner named by the gate, the
+	// verifier would look for an installed bashy on PATH and skip the check
+	// where there is none.
+	if strings.TrimSpace(os.Getenv("BASHY_SHAPE_RUNNER")) == "" {
+		t.Setenv("BASHY_SHAPE_RUNNER", "/bin/sh")
+	}
 	source := filepath.Join(home, "src", "local", "example")
 	if err := os.MkdirAll(filepath.Join(source, "public"), 0700); err != nil {
 		t.Fatal(err)
