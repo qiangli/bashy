@@ -2340,7 +2340,7 @@ PASS TestRoomCcNeverAnswers
 exit: 0
 
 ### A-237
-In a room, only the distinct names in the To line answer a person's message, each at most once (unless the message names participants with @name, A-274), and only a person's message may start an agent turn: an agent's reply never addresses or wakes another agent, so no cascade runs. A To line that repeats a name answers once, not once per copy.
+In a room, only the distinct names in the To line answer a person's message, each at most once, and only a person's message may start an agent turn: an agent's reply never addresses or wakes another agent, so no cascade runs. A To line that repeats a name answers once, not once per copy.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestRoomDistinctToAnswerOncePerHumanMessage
 PASS TestRoomDistinctToAnswerOncePerHumanMessage
@@ -2703,7 +2703,7 @@ PASS TestDOMConversationUnread
 exit: 0
 
 ### A-274
-In a group, @name in a person's message calls only that participant for this one message, also one in Cc. The others read and stay silent, and the next message without @name goes to the To line again. Only a participant can be called. An unknown or ambiguous @name and an e-mail address are plain text, and the To line answers; the page says nobody was called only when the message reached no one. An agent's own text with @name starts nobody. Groups still only read and answer, and who may read does not change.
+In a group, @name in a person's message calls exactly the named To members for this one message, by agent id or by the name people see, ignoring case. The others read and stay silent, and the next message without @name goes to the whole To line again. An unknown or ambiguous @name, a Cc name and an e-mail address are plain text, and the To line answers; the page says nobody was called only when the message reached no one. An agent's own text with @name starts nobody. Groups still only read and answer, and who may read does not change.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestRoomMentionCallsOne
 PASS TestRoomMentionCallsOne
