@@ -25,7 +25,7 @@ run_bashy() {
 
 case "$mode" in
     test)
-        run_bashy conform run "$contract" --path "$bin" --dir "$scratch" --fresh-home
+        run_bashy conform run "$contract" --timeout 3m --path "$bin" --dir "$scratch" --fresh-home
         ;;
     cert)
         reference="\"$bin/session\""
