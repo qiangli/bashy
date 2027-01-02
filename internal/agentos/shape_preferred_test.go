@@ -2,8 +2,11 @@ package agentos
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +16,8 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/qiangli/yoke/pkg/shape"
+	"github.com/qiangli/yoke/pkg/shape/evidence"
+	"github.com/qiangli/yoke/pkg/shape/selfbin"
 )
 
 type preferredDelegate struct{ agent string }
@@ -105,7 +110,8 @@ func testPreferredWish(t *testing.T, user string) {
 		t.Fatalf("no candidate: %+v", candidate)
 	}
 	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "verify", App: "example", ID: candidate.ID, User: user, Actor: "actor"}); err != nil {
-		t.Fatalf("verify: %v", err)
+		// The home is removed when the test ends: say now what was saved.
+		t.Fatalf("verify: %v\n%s", err, preferredVerifyReport(candidate.ID, user))
 	}
 	if _, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "approve", App: "example", ID: candidate.ID, User: user, Actor: "actor"}); err != nil {
 		t.Fatalf("approve: %v", err)
@@ -127,6 +133,48 @@ func testPreferredWish(t *testing.T, user string) {
 	if st := status.(shape.Status); st.Active == candidate.Rev {
 		t.Fatalf("undo did not restore: active still candidate rev %q", st.Active)
 	}
+}
+
+// preferredVerifyReport tells why a verification failed: the verdict saved
+// with the candidate, every check of its evidence record with status and
+// output, and the program that ran the checks. A check's exit is recorded as
+// its status (pass 0, skip, fail other); a skip's output is the refusal.
+func preferredVerifyReport(id, user string) string {
+	var b strings.Builder
+	configured := strings.TrimSpace(os.Getenv("BASHY_SHAPE_RUNNER"))
+	runner := selfbin.Resolve(configured)
+	found, lookErr := exec.LookPath(runner)
+	fmt.Fprintf(&b, "runner: BASHY_SHAPE_RUNNER=%q resolved=%q found=%q err=%v\nPATH=%s\n", configured, runner, found, lookErr, os.Getenv("PATH"))
+	saved, err := executeShapeCLI(context.Background(), shapeCLIRequest{Verb: "show", App: "example", ID: id, User: user, Actor: "actor"})
+	c, ok := saved.(shape.Candidate)
+	if err != nil || !ok {
+		fmt.Fprintf(&b, "saved candidate not readable: %v (%T)\n", err, saved)
+		return b.String()
+	}
+	fmt.Fprintf(&b, "saved candidate: status=%q rev=%q base=%q\n", c.Status, c.Rev, c.BaseRev)
+	if c.Verdict == nil {
+		b.WriteString("saved verdict: none\n")
+		return b.String()
+	}
+	fmt.Fprintf(&b, "saved verdict: pass=%v detail=%q evidence=%q\n", c.Verdict.Pass, c.Verdict.Detail, c.Verdict.Evidence)
+	if c.Verdict.Evidence == "" {
+		return b.String()
+	}
+	raw, err := os.ReadFile(c.Verdict.Evidence)
+	if err != nil {
+		fmt.Fprintf(&b, "evidence not readable: %v\n", err)
+		return b.String()
+	}
+	var rec evidence.Record
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		fmt.Fprintf(&b, "evidence not parsed: %v\n%s\n", err, raw)
+		return b.String()
+	}
+	fmt.Fprintf(&b, "evidence: verdict=%q reason=%q uncalled=%v checks=%d\n", rec.Verdict, rec.Reason, rec.Uncalled, len(rec.Checks))
+	for _, check := range rec.Checks {
+		fmt.Fprintf(&b, "check %s: status=%s output=%q\n", check.Name, check.Status, check.Detail)
+	}
+	return b.String()
 }
 
 func containsAll(s string, subs ...string) bool {
