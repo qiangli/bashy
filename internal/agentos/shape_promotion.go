@@ -457,7 +457,7 @@ func addShapePromotionCmds(cmd *cobra.Command, o *shapeCLIOptions) {
 			r.User = strings.TrimSpace(os.Getenv("BASHY_PRINCIPAL"))
 		}
 		if r.User == "" {
-			return errors.New("shape: needs --user or BASHY_PRINCIPAL")
+			return shapePrincipalError(c, args)
 		}
 		if r.Actor, err = shapeAuthoredActor(o.Actor); err != nil {
 			return err

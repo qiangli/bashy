@@ -15,6 +15,7 @@ import (
 	"github.com/qiangli/yoke/pkg/social"
 	"github.com/qiangli/yoke/pkg/webconsole"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 type shapeCLIRequest struct {
@@ -241,7 +242,7 @@ func bashyShapeCmd() *cobra.Command {
 					if allStatus {
 						return errors.New("shape: needs --user or BASHY_PRINCIPAL. Run bashy shape status --all --user PRINCIPAL or set BASHY_PRINCIPAL before bashy ui push --default")
 					}
-					return errors.New("shape: needs --user or BASHY_PRINCIPAL")
+					return shapePrincipalError(c, args)
 				}
 				var err error
 				r.Actor, err = shapeAuthoredActor(o.Actor)
@@ -339,4 +340,35 @@ func runShape(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// Suggest an explicit principal; never select an approval identity for the caller.
+func shapePrincipalError(c *cobra.Command, args []string) error {
+	principal := coopauth.SystemUser()
+	if strings.TrimSpace(principal) == "" {
+		principal = "PRINCIPAL"
+	}
+	words := []string{"bashy"}
+	path := strings.Fields(c.CommandPath())
+	if len(path) > 0 && path[0] == "bashy" {
+		path = path[1:]
+	}
+	words = append(words, path...)
+	c.Flags().Visit(func(f *pflag.Flag) {
+		if f.Name == "user" || f.Name == "principal" {
+			return
+		}
+		if slice, ok := f.Value.(pflag.SliceValue); ok {
+			for _, value := range slice.GetSlice() {
+				words = append(words, "--"+f.Name+"="+shellQuote(value))
+			}
+		} else {
+			words = append(words, "--"+f.Name+"="+shellQuote(f.Value.String()))
+		}
+	})
+	words = append(words, "--user", shellQuote(principal), "--")
+	for _, arg := range args {
+		words = append(words, shellQuote(arg))
+	}
+	return fmt.Errorf("shape: needs --user or BASHY_PRINCIPAL. Choose the person whose app you are shaping (use the same name as browser pairing); to use this computer's login name, run: %s", strings.Join(words, " "))
 }
