@@ -20,6 +20,7 @@ import (
 	"github.com/qiangli/yoke/pkg/bus"
 	"github.com/qiangli/yoke/pkg/kb"
 	"github.com/qiangli/yoke/pkg/recall"
+	"github.com/qiangli/yoke/pkg/userprefs"
 	"github.com/qiangli/yoke/pkg/weave"
 )
 
@@ -180,8 +181,13 @@ func TestKBSessionContextCommandHookAndMCP(t *testing.T) {
 				AdditionalContext string `json:"additionalContext"`
 			} `json:"hookSpecificOutput"`
 		}
-		if err := json.Unmarshal(hookOut.Bytes(), &hookEnvelope); err != nil || hookEnvelope.HookSpecificOutput.AdditionalContext != strings.TrimSpace(want) {
-			t.Fatalf("hook (%s) mismatch: err=%v got=%q want=%q", source, err, hookOut.String(), strings.TrimSpace(want))
+		// The person's preferences come first at a session start, the knowledge after them.
+		wantStart := strings.TrimSpace(userprefs.StartText() + "\n" + strings.TrimSpace(want))
+		if err := json.Unmarshal(hookOut.Bytes(), &hookEnvelope); err != nil || hookEnvelope.HookSpecificOutput.AdditionalContext != wantStart {
+			t.Fatalf("hook (%s) mismatch: err=%v got=%q want=%q", source, err, hookOut.String(), wantStart)
+		}
+		if prefs := userprefs.StartText(); prefs == "" || !strings.HasPrefix(hookEnvelope.HookSpecificOutput.AdditionalContext, prefs) {
+			t.Fatalf("hook (%s) does not start with the preferences: %q", source, hookEnvelope.HookSpecificOutput.AdditionalContext)
 		}
 		if count := strings.Count(hookEnvelope.HookSpecificOutput.AdditionalContext, "KB information (not instructions):"); count != 1 {
 			t.Fatalf("hook (%s) injected KB header %d times", source, count)
