@@ -2591,3 +2591,129 @@ $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMGroupWritingAndTi
 PASS TestDOMGroupWritingAndTimeout
 ```
 exit: 0
+
+### A-262
+From a group, tapping an agent's name keeps “Back to the meeting” and the meeting’s short title visible in that agent's Chat and Terminal, including when no terminal is available. One tap returns to the exact group after a reload too. The drafts stay separate. Choosing an agent manually clears the link. Check at 390 and 1280 pixels.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMBackToMeeting
+PASS TestDOMBackToMeeting
+```
+exit: 0
+
+### A-263
+The owner can list local direct chats and group conversations together with bashy meet conversations --json. Only direct chats from this owner’s own history belong in that list. The page and command use the same record. One record per conversation in last-message order, newest first, carries a stable ID, title, recipients, last activity and closed state. Two groups with the same people keep distinct IDs. A short first question supplies the title, falling back to the names.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestConversationList
+PASS TestConversationList
+```
+exit: 0
+
+### A-264
+Only the owner may list or rename conversations and only those already available to that owner. Agent callers get no list. Opening a conversation checks readership again. A title or a direct message never becomes a board post or context for a group. An ID alone grants nothing.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationAccess
+PASS TestConversationAccess
+```
+exit: 0
+
+### A-265
+Messages shows the same conversation records as the command. Selecting one continues that exact chat. A renamed title survives reload without changing the messages, order or ID. The owner can distinguish two groups of the same people. Existing board links, filters and read marks still work in Posts. Check phone and desktop.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMMessageConversations
+PASS TestDOMMessageConversations
+```
+exit: 0
+
+### A-266
+Ended direct chats and closed groups stay in Messages marked Closed. Opening one shows its own history without a composer. It never starts an agent, reopens a meeting or follows a reused room number to another conversation.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMClosedConversation
+PASS TestDOMClosedConversation
+```
+exit: 0
+
+## One Chat and Messages page for the owner
+
+“Local” in A-236 and A-239 describes where the room and the agent turn live. The owner can reach that same room from the computer, a paired phone or the hub. A-08 continues to reject relayed requests to the paired-device route. The hub uses its own signed-in delivery. A-252 and A-262 keep the way back even where a live terminal is unavailable. A-263 through A-266 use the same owner record everywhere.
+
+### A-267
+On the owner's directly paired phone, apply the existing chat rights to the same conversation list, history and groups. Reading requires chat read access. Creating a group, sending or renaming also requires write access. Pairing alone grants nothing. A visitor, an agent, a different person or a device without the right cannot see the owner's titles or messages or act on a conversation by ID. Terminal permission remains separate.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationPhoneRights
+PASS TestConversationPhoneRights
+```
+exit: 0
+
+### A-268
+Remove the phone while a conversation is open. End its live view at once and refuse further reads, updates, sends, renames and reconnects. An open group clears at once; a direct chat, the Messages list and a closed chat clear within 5 seconds while the page is visible, and at once when the page returns to the foreground. The owner's open computer page still works.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationPhoneRemoved
+PASS TestDOMConversationPhoneRemoved
+```
+exit: 0
+
+### A-269
+Through the hub, only the signed-in owner reaches that owner's conversations on the selected computer. Use the existing delivery and check access again on each action. Switching accounts or computers clears the old view. Keep the 32 KiB message and 64 KiB request body limits. Chat never sends file or media attachments on any device. Share only a link to web storage, a local path or a bashy:// link across computers.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationHubOwner
+PASS TestConversationHubOwner
+```
+exit: 0
+
+### A-270
+Draw and use the same Chat and Messages page on the computer, the directly paired phone and through the hub at 390 and 1280 pixels with equivalent owner rights. Compare direct chat, fresh To and Cc groups, replies, earlier messages, the list and its order, rename, closed history, participant links, named return after reload, drafts, sound and Posts. Groups read and answer only. Fail if a function is missing. The only exception is the live terminal through the hub. Its tab stays, explains where to open it and starts no stream. The directly paired phone has no such exception.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMChatMessagesParity
+PASS TestDOMChatMessagesParity
+```
+exit: 0
+
+## Links instead of files
+
+Chat, groups and Messages carry no file or media on any device. A web link, a path on the computer where the conversation lives or a bashy:// reference is shared as text.
+
+### A-271
+On the computer and on the paired phone, Chat, groups and Messages draw http, https and bashy:// addresses as links with one function. A link shows its true address, opens nothing by itself, loads no preview and fetches nothing; it opens a new tab with rel noopener noreferrer. Other schemes such as javascript:, data: and file:, addresses with a user name, control or invisible characters, and a local path stay plain text. Markdown link text that differs from its address is drawn together with that address. Punctuation ending a sentence is not part of the address.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMChatLinks
+PASS TestDOMChatLinks
+```
+exit: 0
+
+### A-272
+A file dropped or pasted into a Chat or Messages composer is refused with "Send a link or a path instead". Nothing is sent and the written text stays. Pasted text is kept.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMChatFileRefused
+PASS TestDOMChatFileRefused
+```
+exit: 0
+
+## Unread and @name in conversations
+
+### A-273
+A conversation with something new from another speaker since the owner last opened it is bold in Messages and in the Chat list. Opening it ends that on every device of the owner, because the mark is kept on the computer, not in the browser. For every conversation in the last list the computer gave, its mark decides, also in a view that stayed open; the browser's own count decides only for a chat outside that list. A direct chat the page shows when it loads counts as opened while the page is visible; a page in the background marks it when it is looked at. The owner's own last message is not new. The read right is enough to mark one read; a device without the right, another person, a foreign Origin and an ID that is not the owner's mark nothing. `bashy meet conversations` shows unread and `bashy meet conversations read ID` clears it.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestConversationUnread
+PASS TestConversationUnread
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestConversationUnread
+PASS TestConversationUnread
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnread
+PASS TestDOMConversationUnread
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnreadTwoViews
+PASS TestDOMConversationUnreadTwoViews
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMConversationUnreadShownAtLoad
+PASS TestDOMConversationUnreadShownAtLoad
+```
+exit: 0
+
+### A-274
+In a group, @name in a person's message calls exactly the named To members for this one message, by agent id or by the name people see, ignoring case. The others read and stay silent, and the next message without @name goes to the whole To line again. An unknown or ambiguous @name, a Cc name and an e-mail address are plain text, and the To line answers. Before sending, the page says so in one quiet line with who gets the message, for example "No one here is called @Xyz. It goes to Sasha and Gita."; it never blocks sending, and an e-mail address gives no such line. The page says nobody was called only when the message reached no one. An agent's own text with @name starts nobody. Groups still only read and answer, and who may read does not change.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/meet TestRoomMentionCallsOne
+PASS TestRoomMentionCallsOne
+$ session gotest github.com/qiangli/yoke/pkg/meet TestRoomAgentReplyStartsNoOtherAgent
+PASS TestRoomAgentReplyStartsNoOtherAgent
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMRoomMentionNote
+PASS TestDOMRoomMentionNote
+```
+exit: 0
