@@ -2326,7 +2326,7 @@ PASS TestTodayChatSingleToReusesDirectChat
 exit: 0
 
 ### A-236
-Browser. Any reader beyond one name in To — a second name in To or any name in Cc — opens one fresh local room whose roster is exactly the selected team members plus the sender, nobody else. An agent in Cc is not asked and its answers are not taken. The chip says “(no answer)” with the title “Gets the conversation when you add it under To”. The To line of a message in a room names its addressees.
+Browser. Adding a second agent opens one fresh local room whose roster is exactly the selected team members plus the sender, nobody else. The line above a message in a room names its addressees. New rooms have no Cc. A room stored with Cc keeps its To and Cc labels; its Cc agents are not asked, their answers are not taken, and the chip says “(no answer)” with the title “Reads this conversation without being asked to answer”.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestRoomForAdditionalReaderHasExactRoster
 PASS TestRoomForAdditionalReaderHasExactRoster
@@ -2441,7 +2441,7 @@ exit: 0
 
 
 ### A-242
-The local page and commands use one team list. The person chooses one or more To names and optional Cc readers. Creating a group, sending to it and reading it work with JSON from the command line. Only selected team members and the sender belong. An agent in Cc is not asked and its answers are not taken. The chip says “(no answer)” with the title “Gets the conversation when you add it under To”. One To and no Cc keeps direct chat.
+The local page and commands use one team list. The person adds one or more agents; the page offers no Cc. Creating a group, sending to it and reading it work with JSON from the command line. Only selected team members and the sender belong. An agent stored in Cc is not asked and its answers are not taken. One agent keeps direct chat.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestLocalChatCommandsJSON
 PASS TestLocalChatCommandsJSON
@@ -2537,7 +2537,7 @@ PASS TestChatSoundBell
 exit: 0
 
 ### A-254
-The original agent dropdown keeps its appearance and behavior, with Conversations appended. Beside it a plus button named New message, titled Write to several agents and at least 44 by 44 pixels on a phone, opens a clean draft with the current direct recipient already in To. No direct history or unsent words appear in it. Cancel returns to that direct chat with its unsent words intact. Sending to just one To without Cc still uses the direct conversation.
+The original agent dropdown keeps its appearance and behavior, with Conversations appended. Beside it a plus button named New message, titled Write to several agents and at least 44 by 44 pixels on a phone, opens a clean draft with the current direct recipient already added. No direct history or unsent words appear in it. Cancel returns to that direct chat with its unsent words intact. Sending to just one agent still uses the direct conversation.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestNewMessageKeepsDirectDraft
 PASS TestNewMessageKeepsDirectDraft
@@ -2561,7 +2561,7 @@ PASS TestGroupNoTerminalOrInput
 exit: 0
 
 ### A-257
-Until its read-only delegation check and real turn pass, members using opencode remain available for direct chat but are absent from group To and Cc. Local group creation by command or page enforces the same limit.
+Until its read-only delegation check and real turn pass, members using opencode remain available for direct chat but are absent from the group's Add list. Local group creation by command or page enforces the same limit.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/meet TestLocalChatExcludesOpencode
 PASS TestLocalChatExcludesOpencode
@@ -2661,7 +2661,7 @@ PASS TestConversationHubOwner
 exit: 0
 
 ### A-270
-Draw and use the same Chat and Messages page on the computer, the directly paired phone and through the hub at 390 and 1280 pixels with equivalent owner rights. Compare direct chat, fresh To and Cc groups, replies, earlier messages, the list and its order, rename, closed history, participant links, named return after reload, drafts, sound and Posts. Groups read and answer only. Fail if a function is missing. The only exception is the live terminal through the hub. Its tab stays, explains where to open it and starts no stream. The directly paired phone has no such exception.
+Draw and use the same Chat and Messages page on the computer, the directly paired phone and through the hub at 390 and 1280 pixels with equivalent owner rights. Compare direct chat, fresh groups, groups stored with Cc, replies, earlier messages, the list and its order, rename, closed history, participant links, named return after reload, drafts, sound and Posts. Groups read and answer only. Fail if a function is missing. The only exception is the live terminal through the hub. Its tab stays, explains where to open it and starts no stream. The directly paired phone has no such exception.
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMChatMessagesParity
 PASS TestDOMChatMessagesParity
@@ -2799,5 +2799,15 @@ Browser. Every page opened from Apps in the same tab — built-in, mounted, prox
 ```console
 $ session gotest github.com/qiangli/yoke/pkg/webconsole TestEveryTileHasWayBackToApps
 PASS TestEveryTileHasWayBackToApps
+```
+exit: 0
+
+## One Add button for a group
+
+### A-284
+Browser. A new group has one Add button and no To, Cc or Bcc. Its list names every eligible team member not yet added, online first, each with a dot and the word online or offline; a missing or unknown status shows as offline. An offline member can be added. Each added member shows its status and can be removed. The same page works under a route prefix and at 390 pixels.
+```console
+$ session gotest github.com/qiangli/yoke/pkg/webconsole TestDOMGroupAddUnifiedOnlineOfflineOrderAndSelection
+PASS TestDOMGroupAddUnifiedOnlineOfflineOrderAndSelection
 ```
 exit: 0
