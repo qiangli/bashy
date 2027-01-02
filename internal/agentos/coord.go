@@ -79,7 +79,7 @@ func coordHandler(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			return interp.ExitStatus(coordExitRefused)
 		}
 		for _, target := range targets {
-			if err := coord.Enforce(handoff.ProjectRoots(target), strings.Join(args, " ")); err != nil {
+			if err := coord.Enforce(gitGuardRoots(argv, target), strings.Join(args, " ")); err != nil {
 				fmt.Fprintf(os.Stderr, "\nbashy: refusing `%s`\n\n%v\n", strings.Join(args, " "), err)
 				return interp.ExitStatus(coordExitRefused)
 			}
@@ -367,6 +367,38 @@ func coordEnabled() bool {
 // `bashy git commit` unchecked again — hence dispatchGit's regression test.
 //
 // Returns 0 to proceed, or the exit code to die with.
+// gitGuardRoots returns the paths an automatic git write guard claims and checks.
+// Push affects the remote and keeps sibling expansion via handoff.ProjectRoots;
+// local git writes only guard the checkout they operate in, and of the siblings
+// those that are worktrees of the same Git directory: they share its refs.
+func gitGuardRoots(argv []string, target string) []string {
+	roots := handoff.ProjectRoots(target)
+	if gitWriteVerb(argv) == "push" {
+		return roots
+	}
+	store := gitCommonDir(target)
+	return slices.DeleteFunc(roots, func(root string) bool {
+		return root != target && (store == "" || gitCommonDir(root) != store)
+	})
+}
+
+// gitCommonDir is the Git directory that the checkout of dir shares with its
+// linked worktrees, or "" where there is none.
+func gitCommonDir(dir string) string {
+	_, records, ok := gitPlaces(dir)
+	if !ok {
+		return ""
+	}
+	return records[len(records)-1]
+}
+
+func gitCheckoutRoot(dir string) string {
+	if root, _, ok := gitPlaces(dir); ok {
+		return root
+	}
+	return projectRootOf(dir)
+}
+
 func coordGuard(args []string) int {
 	if !coordEnabled() {
 		return 0
@@ -378,7 +410,7 @@ func coordGuard(args []string) int {
 		return coordExitRefused
 	}
 	for _, target := range targets {
-		roots := handoff.ProjectRoots(target)
+		roots := gitGuardRoots(args, target)
 		if err := coordEnforceFn(roots, "git "+strings.Join(args, " ")); err != nil {
 			var conf *coord.Conflict
 			if errors.As(err, &conf) {
@@ -532,7 +564,7 @@ func gitProjects(cwd string, args []string, get func(string) string) ([]string, 
 	if target == "" {
 		return nil, false
 	}
-	root := projectRootOf(target)
+	root := gitCheckoutRoot(target)
 	var projects []string
 	if ordinary {
 		projects = append(projects, root)
@@ -544,7 +576,7 @@ func gitProjects(cwd string, args []string, get func(string) string) ([]string, 
 		}
 	}
 	if ordinary && tree != "" && verb == "reset" {
-		if other := projectRootOf(tree); !slices.Contains(projects, other) {
+		if other := gitCheckoutRoot(tree); !slices.Contains(projects, other) {
 			projects = append(projects, other)
 		}
 	}

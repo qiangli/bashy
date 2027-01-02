@@ -244,3 +244,259 @@ func TestInstanceGitGuard(t *testing.T) {
 		t.Fatalf("other instance returned %d", code)
 	}
 }
+
+func TestSeparateClonesInSiblingFoldersWithGoWork(t *testing.T) {
+	isolatedEnv := func(t *testing.T) {
+		t.Helper()
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("BASHY_HOME", filepath.Join(tmp, "bashy"))
+		t.Setenv("BASHY_ASK_DIR", filepath.Join(tmp, "ask"))
+		t.Setenv("XDG_RUNTIME_DIR", filepath.Join(tmp, "runtime"))
+		t.Setenv("BASHY_CLAIM_FORCE", "")
+		t.Setenv("BASHY_CLAIM", "")
+		t.Setenv("GIT_DIR", "")
+		t.Setenv("GIT_WORK_TREE", "")
+		t.Setenv("GIT_INDEX_FILE", "")
+	}
+
+	makeClone := func(t *testing.T, dir, goMod string) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	const yokeMod = "module github.com/qiangli/yoke\n\ngo 1.27.0\n"
+	const bashyGoWorkMod = "module github.com/qiangli/bashy\n\ngo 1.27.0\n\nrequire github.com/qiangli/yoke v0.0.0\n"
+	const bashyReplaceMod = "module github.com/qiangli/bashy\n\ngo 1.27.0\n\nrequire github.com/qiangli/yoke v0.0.0\n\nreplace github.com/qiangli/yoke => ../yoke\n"
+
+	for _, tc := range []struct {
+		name     string
+		yokeRel  string
+		bashyRel string
+		bashyMod string
+		goWork   string
+	}{
+		{
+			name:     "go_work_sibling_folders",
+			yokeRel:  filepath.Join("chatmail", "links", "yoke"),
+			bashyRel: filepath.Join("privswitch", "bashy"),
+			bashyMod: bashyGoWorkMod,
+			goWork:   "go 1.27.0\n\nuse (\n\t./chatmail/links/yoke\n\t./privswitch/bashy\n)\n",
+		},
+		{
+			name:     "go_mod_relative_replace",
+			yokeRel:  "yoke",
+			bashyRel: "bashy",
+			bashyMod: bashyReplaceMod,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolatedEnv(t)
+			setupIsolatedCoord(t)
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			yokeDir := makeClone(t, filepath.Join(base, tc.yokeRel), yokeMod)
+			bashyDir := makeClone(t, filepath.Join(base, tc.bashyRel), tc.bashyMod)
+			if tc.goWork != "" {
+				if err := os.WriteFile(filepath.Join(base, "go.work"), []byte(tc.goWork), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Agent A commits in bashyDir.
+			t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/agent-a")
+			t.Setenv("BASHY_EPISODE", "ep-agent-a")
+			t.Chdir(bashyDir)
+			if code := coordGuard([]string{"commit", "-m", "a"}); code != 0 {
+				t.Fatalf("agent A commit in %s failed with exit %d", bashyDir, code)
+			}
+
+			// Agent B local git writes in yokeDir (a separate clone) all succeed.
+			t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/agent-b")
+			t.Setenv("BASHY_EPISODE", "ep-agent-b")
+			t.Chdir(yokeDir)
+			for _, writeArgs := range [][]string{
+				{"commit", "-m", "b"},
+				{"rebase", "main"},
+				{"merge", "topic"},
+				{"cherry-pick", "abc123"},
+				{"revert", "abc123"},
+				{"am", "patch"},
+				{"reset", "--hard"},
+			} {
+				var code int
+				stderr := captureStderr(t, func() {
+					code = coordGuard(writeArgs)
+				})
+				if code != 0 {
+					t.Fatalf("agent B %v in separate clone %s was blocked (exit %d):\n%s", writeArgs, yokeDir, code, stderr)
+				}
+			}
+
+			// A nested go.mod subdirectory in bashyDir still targets the bashyDir checkout and is refused.
+			nestedMod := filepath.Join(bashyDir, "pkg", "sub")
+			if err := os.MkdirAll(nestedMod, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(nestedMod, "go.mod"), []byte("module example.invalid/sub\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(nestedMod)
+			var code int
+			stderr := captureStderr(t, func() {
+				code = coordGuard([]string{"commit", "-m", "b-nested"})
+			})
+			if code != coordExitRefused {
+				t.Fatalf("nested go.mod subdir commit exit = %d, want %d", code, coordExitRefused)
+			}
+			if !strings.Contains(stderr, "repo:bashy ("+bashyDir+")") {
+				t.Errorf("nested subdir refusal does not name checkout folder next to repo:bashy:\n%s", stderr)
+			}
+
+			// Same checkout (bashyDir) is still refused for Agent B, and names claimed folder next to repo:bashy.
+			t.Chdir(bashyDir)
+			stderr = captureStderr(t, func() {
+				code = coordGuard([]string{"commit", "-m", "b-same"})
+			})
+			if code != coordExitRefused {
+				t.Fatalf("same checkout commit exit = %d, want %d", code, coordExitRefused)
+			}
+			if !strings.Contains(stderr, "repo:bashy ("+bashyDir+")") {
+				t.Errorf("refusal does not name claimed folder next to repo:bashy:\n%s", stderr)
+			}
+
+			// Push from bashyDir keeps sibling expansion and is refused while Agent B holds yokeDir.
+			stderr = captureStderr(t, func() {
+				t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/agent-a")
+				t.Setenv("BASHY_EPISODE", "ep-agent-a")
+				code = coordGuard([]string{"push", "origin", "main"})
+			})
+			if code != coordExitRefused {
+				t.Fatalf("push across linked sibling exit = %d, want %d (stderr:\n%s)", code, coordExitRefused, stderr)
+			}
+
+			// Explicit claim taken over several projects still blocks Agent B in yokeDir.
+			setupIsolatedCoord(t)
+			t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/agent-c")
+			t.Setenv("BASHY_EPISODE", "ep-agent-c")
+			if err := coord.Enforce(handoff.ProjectRoots(bashyDir), "bashy claim"); err != nil {
+				t.Fatalf("explicit multi-project claim failed: %v", err)
+			}
+			t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/agent-b")
+			t.Setenv("BASHY_EPISODE", "ep-agent-b")
+			t.Chdir(yokeDir)
+			stderr = captureStderr(t, func() {
+				code = coordGuard([]string{"commit", "-m", "b-blocked"})
+			})
+			if code != coordExitRefused {
+				t.Fatalf("commit under explicit multi-project claim exit = %d, want %d", code, coordExitRefused)
+			}
+			if !strings.Contains(stderr, "repo:bashy ("+bashyDir+")") {
+				t.Errorf("multi-project refusal does not name claimed folder next to repo:bashy:\n%s", stderr)
+			}
+		})
+	}
+}
+
+// TestGitGuardSharedGitDirectory: a second agent's commit is refused in the
+// same checkout and in a worktree that shares the Git directory of a checkout
+// it depends on through go.work; separate clones are admitted.
+func TestGitGuardSharedGitDirectory(t *testing.T) {
+	const twoMod = "module example.invalid/two\n\ngo 1.27.0\n"
+	const oneMod = "module example.invalid/one\n\ngo 1.27.0\n\nrequire example.invalid/two v0.0.0\n"
+	write := func(t *testing.T, path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// clone makes a checkout with a Git directory of its own.
+	clone := func(t *testing.T, dir, mod string) {
+		t.Helper()
+		write(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+		write(t, filepath.Join(dir, "go.mod"), mod)
+	}
+	// linked makes a worktree whose records lie in the Git directory store.
+	linked := func(t *testing.T, store, dir, mod string) {
+		t.Helper()
+		records := filepath.Join(store, "worktrees", filepath.Base(dir))
+		write(t, filepath.Join(records, "commondir"), "../..\n")
+		write(t, filepath.Join(dir, ".git"), "gitdir: "+records+"\n")
+		write(t, filepath.Join(dir, "go.mod"), mod)
+	}
+	for _, tc := range []struct {
+		name string
+		make func(t *testing.T, base string) (a, b string)
+		want int
+	}{
+		{"same_checkout", func(t *testing.T, base string) (string, string) {
+			one := filepath.Join(base, "one")
+			clone(t, one, oneMod)
+			clone(t, filepath.Join(base, "two"), twoMod)
+			return one, one
+		}, coordExitRefused},
+		{"separate_clones", func(t *testing.T, base string) (string, string) {
+			one, two := filepath.Join(base, "one"), filepath.Join(base, "two")
+			clone(t, one, oneMod)
+			clone(t, two, twoMod)
+			return one, two
+		}, 0},
+		{"linked_and_linked_worktree", func(t *testing.T, base string) (string, string) {
+			one, two := filepath.Join(base, "one"), filepath.Join(base, "two")
+			store := filepath.Join(base, "store.git")
+			linked(t, store, one, oneMod)
+			linked(t, store, two, twoMod)
+			return one, two
+		}, coordExitRefused},
+		{"main_and_linked_worktree", func(t *testing.T, base string) (string, string) {
+			one, two := filepath.Join(base, "one"), filepath.Join(base, "two")
+			clone(t, one, oneMod)
+			linked(t, filepath.Join(one, ".git"), two, twoMod)
+			return one, two
+		}, coordExitRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			t.Setenv("HOME", tmp)
+			t.Setenv("BASHY_HOME", filepath.Join(tmp, "bashy"))
+			t.Setenv("BASHY_ASK_DIR", filepath.Join(tmp, "ask"))
+			t.Setenv("XDG_RUNTIME_DIR", filepath.Join(tmp, "runtime"))
+			for _, name := range []string{"BASHY_CLAIM_FORCE", "BASHY_CLAIM", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+				t.Setenv(name, "")
+			}
+			setupIsolatedCoord(t)
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(base, "go.work"), "go 1.27.0\n\nuse (\n\t./one\n\t./two\n)\n")
+			a, b := tc.make(t, base)
+
+			t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/agent-a")
+			t.Setenv("BASHY_EPISODE", "ep-agent-a")
+			t.Chdir(a)
+			if code := coordGuard([]string{"commit", "-m", "a"}); code != 0 {
+				t.Fatalf("agent A commit in %s: exit %d", a, code)
+			}
+			t.Setenv("BASHY_PRINCIPAL", "dhnt:agent/agent-b")
+			t.Setenv("BASHY_EPISODE", "ep-agent-b")
+			t.Chdir(b)
+			var code int
+			stderr := captureStderr(t, func() { code = coordGuard([]string{"commit", "-m", "b"}) })
+			if code != tc.want {
+				t.Fatalf("agent B commit in %s: exit %d, want %d\n%s", b, code, tc.want, stderr)
+			}
+		})
+	}
+}
