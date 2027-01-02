@@ -232,6 +232,19 @@ records:
       - {field: route, value: {access: account, kind: api, api_endpoint: "https://api.telegram.org/", address: "https://core.telegram.org/bots/api", scope: "Telegram Bot API"}, source: "https://core.telegram.org/bots/api", date: "2026-12-03"}
       - {field: terms, value: {basis: "Telegram Bot Platform Developer Terms"}, source: "https://telegram.org/tos/bot-developers", date: "2026-12-03"}
 
+# What each website allows an agent: bashy apps may-fill URL. Only what our
+# files already record with a link and date; any other site is a sheet.
+sites:
+  - {host: youtube.com, route: api, sentence: "YouTube's developer policies are on record with its API as the way in; nothing allows filling its forms.", link: "https://developers.google.com/youtube/terms/developer-policies", date: "2026-12-03"}
+  - {host: facebook.com, route: sheet, sentence: "Our posting record marks Facebook, Marketplace included, as copy and paste by hand.", link: "https://www.facebook.com/terms.php", date: "2026-12-03"}
+  - {host: instagram.com, route: sheet, sentence: "Our posting record marks Instagram as copy and paste by hand.", link: "https://help.instagram.com/581066165581870", date: "2026-12-03"}
+  - {host: linkedin.com, route: sheet, sentence: "Our posting record marks LinkedIn as copy and paste by hand.", link: "https://www.linkedin.com/legal/user-agreement", date: "2026-12-03"}
+  - {host: tiktok.com, route: sheet, sentence: "Our posting record marks TikTok as copy and paste by hand.", link: "https://www.tiktok.com/legal/page/us/terms-of-service/en", date: "2026-12-03"}
+  - {host: wordpress.com, route: sheet, sentence: "Our posting record marks WordPress.com as copy and paste by hand.", link: "https://wordpress.com/tos/", date: "2026-12-03"}
+  - {host: reddit.com, route: sheet, sentence: "Our record has only the Data API terms for Reddit; nothing allows filling its forms.", link: "https://redditinc.com/policies/data-api-terms", date: "2026-12-03"}
+  - {host: nextdoor.com, route: sheet, sentence: "Our record has only a partner API for Nextdoor; nothing allows filling its forms.", link: "https://legal.nextdoor.com/us-member-agreement-2020/", date: "2026-12-03"}
+  - {host: dev.to, route: sheet, sentence: "Our record of the DEV terms covers reading only; nothing allows filling its forms.", link: "https://dev.to/terms", date: "2026-12-30"}
+  - {host: freelancer.com, route: sheet, sentence: "Freelancer.com automation requires prior express written permission.", link: "https://www.freelancer.com/about/terms", date: "2026-12-19"}
 # Submission policy is per operation. A documented discovery API does not
 # imply publishing access. Use the app record's URL for registered sites.
 # Sheet destinations open beside prepared fields only after a separate go.
